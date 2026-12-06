@@ -69,16 +69,43 @@ function verifyCallbackHash(
     ApiUser: apiUser,
   };
 
-  const paramNames = hashParameters.split(',');
+  const paramNames = hashParameters.split(',').map((n) => n.trim());
+  // Ödeme kararını belirleyen alanlar imzanın kapsamında olmalı; aksi halde
+  // imzalı başka bir callback'in imzasız alanları değiştirilerek kullanılabilir.
+  if (!TOSLA_REQUIRED_HASH_FIELDS.every((f) => paramNames.includes(f))) {
+    return false;
+  }
   const paramValues = paramNames.map((name) => fullData[name] ?? '').join('');
   const hashInput = storeKey + paramValues;
 
   const expected = crypto
     .createHash('sha512')
     .update(hashInput, 'utf8')
-    .digest('base64');
+    .digest();
 
-  return expected === data['Hash'];
+  const received = Buffer.from(data['Hash'] ?? '', 'base64');
+  if (received.length !== expected.length) return false;
+  return crypto.timingSafeEqual(expected, received);
+}
+
+/** Callback imzasında bulunması zorunlu alanlar */
+export const TOSLA_REQUIRED_HASH_FIELDS = [
+  'OrderId',
+  'BankResponseCode',
+  'RequestStatus',
+  'MdStatus'
+] as const;
+
+/** Tosla'ya giden 20 karakterlik sipariş kimliği (UUID'den türetilir) */
+export function toToslaOrderId(orderId: string): string {
+  return orderId.replace(/-/g, '').slice(0, 20);
+}
+
+function hashCovers(data: Record<string, string>, field: string): boolean {
+  return (data['HashParameters'] ?? '')
+    .split(',')
+    .map((n) => n.trim())
+    .includes(field);
 }
 
 interface ToslaRegisterResponse {
@@ -111,7 +138,7 @@ export const toslaPaymentProvider: PaymentProvider = {
 
     // Tosla orderId max 20 karakter — UUID'yi (36 karakter) kısaltıyoruz.
     // Tam UUID'yi echo alanında gönderiyoruz; callback'te geri döner.
-    const toslaOrderId = input.orderId.replace(/-/g, '').slice(0, 20);
+    const toslaOrderId = toToslaOrderId(input.orderId);
 
     const body = {
       clientId:         Number(clientId), // API long (number) bekler
@@ -209,12 +236,24 @@ export const toslaPaymentProvider: PaymentProvider = {
       mdStatus         === '1';
 
     // Tutar: Tosla kuruş gönderir, TRY'ye çevir
-    const amountRaw = data['Amount'];
+    // İmzalanmamış Amount'a güvenme (sipariş tutarı Tosla'ya sunucudan gitti)
+    const amountRaw = hashCovers(data, 'Amount') ? data['Amount'] : undefined;
     const amount    = amountRaw ? parseInt(amountRaw, 10) / 100 : undefined;
 
     // echo alanı tam UUID'yi geri döndürür (bizim gönderdiğimiz).
     // OrderId ise Tosla'ya gönderdiğimiz 20 karakterli kısaltılmış ID'dir.
-    const resolvedOrderId = data['echo'] || data['OrderId'] || '';
+    // echo imzalı değilse, imzalı OrderId ile tutarlı olmalı.
+    const echo = data['echo'] ?? '';
+    const signedOrderId = data['OrderId'] ?? '';
+    if (echo && !hashCovers(data, 'echo') && toToslaOrderId(echo) !== signedOrderId) {
+      return {
+        valid:             false,
+        orderId:           signedOrderId,
+        providerPaymentId: data['TransactionId'] ?? '',
+        status:            'failed',
+      };
+    }
+    const resolvedOrderId = echo || signedOrderId;
 
     return {
       valid:             true,

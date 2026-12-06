@@ -1,3 +1,4 @@
+import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { AdminEventsSalesTable } from '@/components/admin/admin-events-sales-table';
 import { getServerTranslations } from '@/lib/i18n/server';
@@ -7,6 +8,7 @@ import {
 } from '@/lib/services/admin-dashboard';
 
 export default async function AdminPage() {
+  await enforceAdminPageAccess('/admin');
   const { t } = await getServerTranslations();
   const [stats, eventSales] = await Promise.all([
     getAdminStats(),

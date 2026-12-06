@@ -1,6 +1,8 @@
+import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import { getAdminVenues } from '@/lib/services/admin-dashboard';
 
 export default async function AdminVenuesPage() {
+  await enforceAdminPageAccess('/admin/mekanlar');
   const venues = await getAdminVenues();
   return (
     <div className="space-y-6">

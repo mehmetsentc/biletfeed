@@ -1,3 +1,4 @@
+import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { EventEditorForm } from '@/components/admin/event-editor-form';
@@ -15,6 +16,7 @@ interface PageProps {
 }
 
 export default async function AdminEventEditPage({ params }: PageProps) {
+  await enforceAdminPageAccess('/admin/etkinlikler');
   const { id } = await params;
   await ensureDbConnection();
 

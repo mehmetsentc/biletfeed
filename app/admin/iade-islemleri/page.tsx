@@ -1,6 +1,8 @@
+import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import { AdminRefundOpsPanel } from '@/components/admin/admin-refund-ops-panel';
 
-export default function AdminRefundOpsPage() {
+export default async function AdminRefundOpsPage() {
+  await enforceAdminPageAccess('/admin/iade-islemleri');
   return (
     <div className="space-y-6">
       <div>

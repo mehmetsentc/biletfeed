@@ -1,3 +1,4 @@
+import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import { Suspense } from 'react';
 import { getAdminOrders, getAdminOrderEventList, type OrderKategori } from '@/lib/services/admin-dashboard';
 import { Badge } from '@/components/ui/badge';
@@ -32,6 +33,7 @@ function statusLabel(status: string) {
 }
 
 export default async function AdminOrdersPage({ searchParams }: PageProps) {
+  await enforceAdminPageAccess('/admin/siparisler');
   const { eventId = '', kategori = '' } = await searchParams;
 
   const [orders, events] = await Promise.all([

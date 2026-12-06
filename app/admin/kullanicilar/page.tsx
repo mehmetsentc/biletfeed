@@ -1,7 +1,9 @@
+import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import { getAdminUsers } from '@/lib/services/admin-dashboard';
 import { Badge } from '@/components/ui/badge';
 
 export default async function AdminUsersPage() {
+  await enforceAdminPageAccess('/admin/kullanicilar');
   const users = await getAdminUsers();
 
   return (

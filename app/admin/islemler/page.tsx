@@ -1,6 +1,8 @@
+import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import { AdminOrdersPanel } from '@/components/admin/orders-panel';
 
-export default function AdminOrdersPage() {
+export default async function AdminOrdersPage() {
+  await enforceAdminPageAccess('/admin/islemler');
   return (
     <div className="space-y-6 p-6">
       <div>

@@ -1,3 +1,4 @@
+import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import { getAdminAnalytics } from '@/lib/services/admin-dashboard';
 import {
   getTrafficAnalyticsBundle,
@@ -48,6 +49,7 @@ interface PageProps {
 }
 
 export default async function AdminAnalyticsPage({ searchParams }: PageProps) {
+  await enforceAdminPageAccess('/admin/analitik');
   const params = await searchParams;
   const { t } = await getServerTranslations();
   const tab = params.tab === 'traffic' ? 'traffic' : 'business';

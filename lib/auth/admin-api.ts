@@ -9,6 +9,7 @@ import { ROLES, isSuperAdmin } from '@/lib/auth/roles';
 import {
   type AdminPermission,
   hasAdminPermission,
+  ADMIN_NAV_PERMISSIONS,
   resolveAdminPathPermission,
   type AdminAccessContext
 } from '@/lib/auth/admin-permissions';
@@ -77,7 +78,15 @@ export async function enforceAdminPageAccess(pathname: string): Promise<AdminAcc
 
   const permission = resolveAdminPathPermission(pathname);
   if (permission && !hasAdminPermission(ctx.access, permission)) {
-    redirect(adminHref('/?error=forbidden'));
+    // İzinli ilk sayfaya yönlendir (dashboard izni yoksa /admin döngüsünü önler)
+    const fallback = Object.entries(ADMIN_NAV_PERMISSIONS).find(
+      ([path, perm]) => path !== pathname && hasAdminPermission(ctx.access, perm)
+    )?.[0];
+    if (fallback) {
+      const rel = fallback.replace(/^\/admin/, '') || '/';
+      redirect(adminHref(`${rel}${rel.includes('?') ? '&' : '?'}error=forbidden`));
+    }
+    redirect(`${siteHref('/')}?error=unauthorized`);
   }
 
   return ctx.access;

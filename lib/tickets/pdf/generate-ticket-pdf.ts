@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { fetchPublicImageBuffer } from '@/lib/security/safe-url';
 import path from 'path';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
@@ -26,11 +27,8 @@ const LOGO_PATH = path.join(process.cwd(), 'public/brand/logo-dark.png');
 
 async function fetchImageBuffer(url: string): Promise<Buffer | null> {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
-    if (!res.ok) return null;
-    const contentType = res.headers.get('content-type') ?? '';
-    if (!contentType.startsWith('image/')) return null;
-    return Buffer.from(await res.arrayBuffer());
+    // SSRF koruması: organizatör kontrollü kapak URL'si
+    return await fetchPublicImageBuffer(url, { timeoutMs: 8000 });
   } catch {
     return null;
   }

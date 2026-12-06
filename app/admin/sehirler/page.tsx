@@ -1,7 +1,9 @@
+import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import { getAdminCities } from '@/lib/services/admin-dashboard';
 import { CityAdminPanel } from '@/components/admin/city-admin-panel';
 
 export default async function AdminCitiesPage() {
+  await enforceAdminPageAccess('/admin/sehirler');
   const cities = await getAdminCities();
   return (
     <div className="space-y-6">

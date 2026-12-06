@@ -1,10 +1,12 @@
+import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import { FeedAdminDashboard } from '@/components/admin/feed-admin-dashboard';
 
 export const metadata = {
   title: 'Feed Yönetimi'
 };
 
-export default function AdminFeedPage() {
+export default async function AdminFeedPage() {
+  await enforceAdminPageAccess('/admin/feed');
   return (
     <div className="space-y-6">
       <div>

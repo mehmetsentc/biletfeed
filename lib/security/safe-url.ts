@@ -122,3 +122,65 @@ export async function fetchAllowedImageAsBase64(
     clearTimeout(timer);
   }
 }
+
+
+const MAX_REMOTE_IMAGE_BYTES = 15 * 1024 * 1024;
+const MAX_REDIRECTS = 3;
+
+function isPrivateIp(ip: string): boolean {
+  const v = ip.toLowerCase();
+  if (v.startsWith('::ffff:')) return isPrivateIp(v.slice(7));
+  if (v === '::1' || v === '::' || v.startsWith('fc') || v.startsWith('fd') || v.startsWith('fe80')) {
+    return true;
+  }
+  return (
+    PRIVATE_HOST.test(v) ||
+    /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(v) || // CGNAT
+    /^(22[4-9]|2[3-5]\d)\./.test(v) // multicast / reserved
+  );
+}
+
+/** Sunucu tarafı uzak görsel indirme hedefi güvenli mi? (SSRF) */
+async function assertPublicFetchTarget(url: URL): Promise<void> {
+  if (url.protocol !== 'https:') throw new Error('Yalnızca https görsel adresleri');
+  if (isPrivateHostname(url.hostname)) throw new Error('İç ağ adresi reddedildi');
+  const { lookup } = await import('node:dns/promises');
+  const addrs = await lookup(url.hostname.replace(/^\[|\]$/g, ''), { all: true });
+  if (addrs.length === 0 || addrs.some((a) => isPrivateIp(a.address))) {
+    throw new Error('İç ağ adresi reddedildi');
+  }
+}
+
+/**
+ * Herkese açık bir görseli güvenle indir: https, iç ağ / metadata adresleri
+ * (DNS çözümlemesi dahil) ve her yönlendirme adımı kontrol edilir, boyut sınırlı.
+ */
+export async function fetchPublicImageBuffer(
+  raw: string,
+  init: { timeoutMs?: number; userAgent?: string } = {}
+): Promise<Buffer> {
+  let current = new URL(raw);
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    await assertPublicFetchTarget(current);
+    const res = await fetch(current, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(init.timeoutMs ?? 12_000),
+      headers: init.userAgent ? { 'User-Agent': init.userAgent } : undefined
+    });
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location');
+      if (!location) throw new Error('Geçersiz yönlendirme');
+      current = new URL(location, current);
+      continue;
+    }
+    if (!res.ok) throw new Error(`Görsel indirilemedi: ${res.status}`);
+    const type = res.headers.get('content-type') ?? '';
+    if (type && !type.startsWith('image/')) throw new Error('Görsel değil');
+    const declared = Number(res.headers.get('content-length') ?? '0');
+    if (declared > MAX_REMOTE_IMAGE_BYTES) throw new Error('Görsel çok büyük');
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.length > MAX_REMOTE_IMAGE_BYTES) throw new Error('Görsel çok büyük');
+    return buf;
+  }
+  throw new Error('Çok fazla yönlendirme');
+}

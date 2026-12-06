@@ -1,3 +1,4 @@
+import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import { formatEventDate, formatEventTimeRange } from '@/lib/data/mock-events';
@@ -23,6 +24,7 @@ export default async function AdminEventsPage({
     q?: string;
   }>;
 }) {
+  await enforceAdminPageAccess('/admin/etkinlikler');
   const { kategori, sehir, tarih, q } = await searchParams;
 
   const filterInput = {

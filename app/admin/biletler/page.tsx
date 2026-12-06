@@ -1,3 +1,4 @@
+import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import { AdminTicketSearch } from '@/components/admin/ticket-search';
 import { createPageMetadata } from '@/lib/seo/metadata';
 
@@ -6,7 +7,8 @@ export const metadata = createPageMetadata({
   path: '/admin/biletler'
 });
 
-export default function AdminTicketsPage() {
+export default async function AdminTicketsPage() {
+  await enforceAdminPageAccess('/admin/biletler');
   return (
     <div className="space-y-6">
       <div>

@@ -1,3 +1,4 @@
+import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getAccountingOrganizerDetail } from '@/lib/services/accounting-admin';
@@ -101,6 +102,7 @@ export default async function AdminAccountingOrganizerDetailPage({
 }: {
   params: Promise<{ organizerId: string }>;
 }) {
+  await enforceAdminPageAccess('/admin/muhasebe');
   const { organizerId } = await params;
   const detail = await getAccountingOrganizerDetail(organizerId);
   if (!detail) notFound();

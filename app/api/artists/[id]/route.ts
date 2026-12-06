@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { isSameOriginRequest } from '@/lib/auth/csrf';
 import { requireOrganizerSession } from '@/lib/auth/organizer-api';
-import { getArtistById, updateArtist } from '@/lib/services/artist';
+import { canOrganizerEditArtist, getArtistById, updateArtist } from '@/lib/services/artist';
 
 /** GET /api/artists/[id] */
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -43,6 +43,12 @@ export async function PATCH(
   if (!ctx) return NextResponse.json({ error: 'Yetkisiz' }, { status: 401 });
 
   const { id } = await params;
+  if (!(await canOrganizerEditArtist(id, ctx.organizer.id))) {
+    return NextResponse.json(
+      { error: 'Bu sanatçıyı düzenleme yetkiniz yok' },
+      { status: 403 }
+    );
+  }
   const json = await request.json();
   const parsed = patchSchema.safeParse(json);
   if (!parsed.success) {

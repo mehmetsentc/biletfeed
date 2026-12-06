@@ -1,3 +1,4 @@
+import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import {
   getAccountingSummary,
   getAccountingInvoices,
@@ -215,6 +216,7 @@ interface PageProps {
 }
 
 export default async function AdminAccountingPage({ searchParams }: PageProps) {
+  await enforceAdminPageAccess('/admin/muhasebe');
   const params = await searchParams;
   const tab = parseMuhasebeTab(params.tab);
 

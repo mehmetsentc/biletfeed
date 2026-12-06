@@ -3,7 +3,7 @@ import { isSameOriginRequest } from '@/lib/auth/csrf';
 import { requireOrganizerSession } from '@/lib/auth/organizer-api';
 import { uploadArtistImage, isFirebaseStorageUploadConfigured } from '@/lib/firebase/admin-storage';
 import { assertImageUpload } from '@/lib/security/image-upload';
-import { updateArtist } from '@/lib/services/artist';
+import { canOrganizerEditArtist, updateArtist } from '@/lib/services/artist';
 
 const MAX_BYTES = 5 * 1024 * 1024;
 
@@ -23,6 +23,12 @@ export async function POST(
   }
 
   const { id } = await params;
+  if (!(await canOrganizerEditArtist(id, ctx.organizer.id))) {
+    return NextResponse.json(
+      { error: 'Bu sanatçıyı düzenleme yetkiniz yok' },
+      { status: 403 }
+    );
+  }
 
   try {
     const formData = await request.formData();

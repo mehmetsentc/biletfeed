@@ -16,6 +16,7 @@ import {
 import { useTranslations } from '@/components/providers';
 import { girisHref, isOnGirisHost } from '@/lib/config/domain';
 import { storeScannerBearerTokens } from '@/lib/auth/scanner-bearer';
+import { sanitizeRedirectPath } from '@/lib/auth/safe-redirect';
 
 function defaultScannerRedirect(): string {
   if (typeof window !== 'undefined' && isOnGirisHost(window.location.hostname)) {
@@ -86,11 +87,15 @@ export function ScannerGateLoginForm() {
           });
         }
 
-        const redirect =
+        const fallback = defaultScannerRedirect();
+        // Açık yönlendirme / javascript: URL'lerini engelle
+        const redirect = sanitizeRedirectPath(
           searchParams.get('redirect') ||
-          (data.redirect === '/tarayici' || !data.redirect
-            ? defaultScannerRedirect()
-            : data.redirect);
+            (data.redirect === '/tarayici' || !data.redirect
+              ? fallback
+              : data.redirect),
+          fallback
+        );
         window.location.replace(redirect);
       } catch {
         setError(t.gate.connectionError);

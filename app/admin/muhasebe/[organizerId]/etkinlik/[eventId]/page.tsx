@@ -1,3 +1,4 @@
+import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Badge } from '@/components/ui/badge';
@@ -13,6 +14,7 @@ export default async function AdminAccountingOrganizerEventDetailPage({
 }: {
   params: Promise<{ organizerId: string; eventId: string }>;
 }) {
+  await enforceAdminPageAccess('/admin/muhasebe');
   const { organizerId, eventId } = await params;
   const detail = await getAccountingOrganizerEventDetail(organizerId, eventId);
   if (!detail) notFound();

@@ -278,3 +278,35 @@ export async function getFollowedArtists(userId: string): Promise<ArtistRow[]> {
       socialLinks: (f.artist.socialLinks as ArtistSocialLinks) ?? {}
     }));
 }
+
+/** Yeni oluşturulmuş, henüz etkinliğe bağlanmamış sanatçı düzenleme penceresi */
+const ORPHAN_ARTIST_EDIT_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Organizatör bu sanatçıyı düzenleyebilir mi? (IDOR koruması)
+ * Sanatçı kataloğu ortak olduğundan sahiplik alanı yok; kural:
+ * - doğrulanmış (verified) sanatçılar yalnızca admin tarafından düzenlenir
+ * - başka bir organizatörün etkinliğine bağlı sanatçı düzenlenemez
+ * - kendi etkinliğine bağlı ya da son 24 saatte oluşturulmuş bağsız sanatçı düzenlenebilir
+ */
+export async function canOrganizerEditArtist(
+  artistId: string,
+  organizerId: string
+): Promise<boolean> {
+  await ensureDbConnection();
+  const artist = await prisma.artist.findFirst({
+    where: { id: artistId, deletedAt: null },
+    select: {
+      verified: true,
+      createdAt: true,
+      events: { select: { event: { select: { organizerId: true } } } }
+    }
+  });
+  if (!artist || artist.verified) return false;
+
+  const organizerIds = artist.events.map((e) => e.event.organizerId);
+  if (organizerIds.some((id) => id !== organizerId)) return false;
+  if (organizerIds.length > 0) return true;
+
+  return Date.now() - artist.createdAt.getTime() < ORPHAN_ARTIST_EDIT_WINDOW_MS;
+}

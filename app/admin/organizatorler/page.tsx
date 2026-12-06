@@ -1,8 +1,10 @@
+import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import { getAdminOrganizers } from '@/lib/services/admin-dashboard';
 import { OrganizerAdminPanel } from '@/components/admin/organizer-admin-panel';
 import { getDefaultCommissionRate } from '@/lib/services/platform-settings';
 
 export default async function AdminOrganizatorsPage() {
+  await enforceAdminPageAccess('/admin/organizatorler');
   const [organizers, defaultCommissionRate] = await Promise.all([
     getAdminOrganizers(),
     getDefaultCommissionRate()

@@ -1,3 +1,4 @@
+import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { FeedEditorForm } from '@/components/admin/feed-editor-form';
@@ -7,6 +8,7 @@ import { adminHref } from '@/lib/config/domain';
 export const metadata = { title: 'Yeni Feed Haberi' };
 
 export default async function AdminFeedNewPage() {
+  await enforceAdminPageAccess('/admin/feed');
   const categories = await listFeedCategoriesForAdmin();
 
   return (

@@ -1,3 +1,4 @@
+import { serializeJsonLd } from '@/lib/seo/json-ld';
 import { notFound } from 'next/navigation';
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
@@ -160,11 +161,11 @@ export default async function CityEventsPage({ params }: Props) {
     <>
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(breadcrumbJsonLd) }}
       />
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(eventListJsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(eventListJsonLd) }}
       />
       <h1 className="sr-only">{city.name} Etkinlikleri — Konser, Festival ve Daha Fazlası</h1>
       <Suspense fallback={<CityPageLoading cityName={city.name} />}>

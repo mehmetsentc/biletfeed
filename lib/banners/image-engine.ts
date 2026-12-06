@@ -1,18 +1,15 @@
 import sharp from 'sharp';
 import { BANNER_DIMENSIONS } from '@/lib/banners/hero-slide-types';
+import { fetchPublicImageBuffer } from '@/lib/security/safe-url';
 
 const BRAND_ORANGE = '#DFFF00';
 
 async function fetchImageBuffer(url: string): Promise<Buffer> {
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(12_000),
-    headers: { 'User-Agent': 'BiletFeed-BannerEngine/1.0' }
+  // SSRF koruması: organizatör kapak URL'si iç ağa / metadata servisine gidemez
+  return fetchPublicImageBuffer(url, {
+    timeoutMs: 12_000,
+    userAgent: 'BiletFeed-BannerEngine/1.0'
   });
-  if (!res.ok) {
-    throw new Error(`Görsel indirilemedi: ${res.status}`);
-  }
-  const arrayBuffer = await res.arrayBuffer();
-  return Buffer.from(arrayBuffer);
 }
 
 function accentSvg(width: number, height: number): Buffer {

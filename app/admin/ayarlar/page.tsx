@@ -1,8 +1,10 @@
+import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import { SystemSettingsPanel } from '@/components/admin/system-settings-panel';
 import { getAdminSettingsSnapshot } from '@/lib/config/admin-settings-snapshot';
 import { getDefaultCommissionRate } from '@/lib/services/platform-settings';
 
 export default async function AdminSettingsPage() {
+  await enforceAdminPageAccess('/admin/ayarlar');
   const defaultCommissionRate = await getDefaultCommissionRate();
   const snapshot = getAdminSettingsSnapshot(defaultCommissionRate);
 

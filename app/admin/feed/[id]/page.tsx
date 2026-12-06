@@ -1,3 +1,4 @@
+import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Button } from '@/components/ui/button';
@@ -16,6 +17,7 @@ export async function generateMetadata({ params }: PageProps) {
 }
 
 export default async function AdminFeedEditPage({ params }: PageProps) {
+  await enforceAdminPageAccess('/admin/feed');
   const { id } = await params;
   const [post, categories] = await Promise.all([
     getAdminFeedPostById(id),
