@@ -17,7 +17,7 @@ export function ProfileLayoutClient({
   useEffect(() => {
     if (loading || user) return;
     const redirect = encodeURIComponent(pathname || '/profil');
-    router.replace(`/kayit?redirect=${redirect}`);
+    router.replace(`/giris?redirect=${redirect}`);
   }, [loading, user, pathname, router]);
 
   if (loading) {

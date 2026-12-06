@@ -61,62 +61,46 @@ export function InstallAppBanner() {
     }
   };
 
+  // Tam ekran modal yerine içeriği kapatmayan alt banner (Google
+  // "intrusive interstitial" riski yok; iOS Smart App Banner ile çakışmaz)
   return (
     <div
-      role="dialog"
-      aria-modal="true"
+      role="region"
       aria-label="BiletFeed Uygulaması"
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in-0 duration-200"
-      onClick={dismiss}
+      className="fixed inset-x-0 bottom-0 z-[60] border-t border-border bg-background/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 text-foreground shadow-[0_-4px_16px_rgba(0,0,0,0.12)] backdrop-blur animate-in slide-in-from-bottom-4 fade-in-0 duration-200"
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-sm rounded-2xl border border-border bg-background text-foreground shadow-xl animate-in zoom-in-95 fade-in-0 duration-200"
-      >
+      <div className="mx-auto flex max-w-lg items-center gap-3">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={brandAssetUrl('/brand/favicon-192.png')}
+          alt=""
+          width={40}
+          height={40}
+          className="size-10 shrink-0 rounded-[10px] shadow-sm"
+        />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-sm font-semibold">BiletFeed Uygulaması</p>
+          <p className="truncate text-xs text-muted-foreground">
+            Biletlerini ve etkinlik gündemini uygulamada takip et
+          </p>
+        </div>
+        <a
+          href={mobileAppConfig.storeUrls.ios}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={dismiss}
+          className="shrink-0 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
+        >
+          İndir
+        </a>
         <button
           type="button"
           onClick={dismiss}
           aria-label="Kapat"
-          className="absolute right-3 top-3 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          className="shrink-0 rounded-full p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         >
           <X className="size-4" />
         </button>
-
-        <div className="flex flex-col items-center gap-3 px-6 pb-6 pt-8 text-center">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={brandAssetUrl('/brand/favicon-192.png')}
-            alt=""
-            width={56}
-            height={56}
-            className="size-14 shrink-0 rounded-[14px] shadow-sm"
-          />
-          <div>
-            <p className="text-base font-semibold">BiletFeed Uygulaması</p>
-            <p className="mt-1 text-sm text-muted-foreground">
-              Biletlerini ve etkinlik gündemini uygulamada takip et
-            </p>
-          </div>
-
-          <div className="mt-2 flex w-full flex-col gap-2">
-            <a
-              href={mobileAppConfig.storeUrls.ios}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={dismiss}
-              className="w-full rounded-full bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
-            >
-              İndir
-            </a>
-            <button
-              type="button"
-              onClick={dismiss}
-              className="w-full rounded-full px-4 py-2 text-sm font-medium text-muted-foreground transition-colors hover:text-foreground"
-            >
-              Vazgeç
-            </button>
-          </div>
-        </div>
       </div>
     </div>
   );

@@ -12,7 +12,7 @@ import {
 
 export default async function ProfilePage() {
   const session = await verifySessionCookie();
-  if (!session) redirect('/kayit?redirect=/profil');
+  if (!session) redirect('/giris?redirect=/profil');
 
   const [organizers, venues] = await Promise.all([
     getFollowedOrganizersByFirebaseUid(session.uid),
