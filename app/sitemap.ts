@@ -6,6 +6,9 @@ import { isDatabaseConfigured } from '@/lib/db/prisma';
 import { prisma } from '@/lib/db/prisma';
 import { getCategories, getCities } from '@/lib/services/events';
 
+// Build anında dondurulmasın: geçmiş etkinlikler saatlik düşsün
+export const revalidate = 3600;
+
 const staticRoutes = [
   '',
   '/etkinlikler',

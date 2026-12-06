@@ -1,5 +1,6 @@
 'use client';
 
+import { isEventEnded } from '@/lib/events/event-ended';
 import Link from 'next/link';
 import { ExternalLink, Ticket } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -28,10 +29,11 @@ export function EventTicketSidebar({
 
   const ticketUrl = getEventTicketUrl(event);
   const external = isExternalListing(event);
+  const ended = isEventEnded(event);
 
   return (
     <aside className="sticky top-24 space-y-6">
-      {purchasable ? (
+      {purchasable && !ended ? (
         <Button
           size="lg"
           className="h-14 w-full gap-2 rounded-lg bg-primary text-base font-bold text-primary-foreground hover:bg-primary/90"
@@ -56,7 +58,7 @@ export function EventTicketSidebar({
           className="h-14 w-full gap-2 rounded-lg text-base font-bold"
         >
           <Ticket className="size-5" />
-          Bilet satışı henüz açık değil
+          {ended ? 'Etkinlik sona erdi' : 'Bilet satışı henüz açık değil'}
         </Button>
       )}
 

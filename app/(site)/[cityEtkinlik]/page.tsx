@@ -28,6 +28,9 @@ function getCityByParam(param: string) {
   return SUPPORTED_CITIES.find((c) => c.slug === slug) ?? null;
 }
 
+// Yalnızca desteklenen şehirler: bilinmeyen tek-segment yollar gerçek 404 döner
+export const dynamicParams = false;
+
 export async function generateStaticParams() {
   return SUPPORTED_CITIES.map((city) => ({
     cityEtkinlik: `${city.slug}-etkinlikleri`

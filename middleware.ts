@@ -258,6 +258,13 @@ function handleSupportSubdomain(
     return NextResponse.next();
   }
 
+  // Yasal sayfalar ve şifre sıfırlama yalnızca ana sitede (destek alt alanında 404 olmasın)
+  if (isLegalSitePath(pathname) || pathname === '/sifremi-unuttum') {
+    return NextResponse.redirect(
+      new URL(siteHref(`${pathname}${request.nextUrl.search}`), request.url)
+    );
+  }
+
   // destek.biletfeed.com/kategori/sss → /destek/kategori/sss
   const supportPath = pathname.startsWith('/')
     ? `/destek${pathname}`
@@ -289,6 +296,13 @@ function handleOrganizerPanelSubdomain(
       url.searchParams.set(key, value);
     });
     return NextResponse.redirect(url, 308);
+  }
+
+  // Şifre sıfırlama ana sitede (Firebase hesabı ortak) — panelde 404 olmasın
+  if (pathname === '/sifremi-unuttum') {
+    return NextResponse.redirect(
+      new URL(siteHref(`${pathname}${request.nextUrl.search}`), request.url)
+    );
   }
 
   // panel.biletfeed.com/giris → organizatör giriş sayfası

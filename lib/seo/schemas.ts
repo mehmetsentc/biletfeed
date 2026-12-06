@@ -1,4 +1,6 @@
 import { siteConfig } from '@/lib/config/site';
+import { isEventEnded } from '@/lib/events/event-ended';
+export { isEventEnded };
 import type { MockEvent } from '@/lib/data/mock-events';
 import type { MockOrganizer } from '@/lib/data/mock-organizers';
 import { getExternalPlatformLabel, isExternalListing } from '@/lib/events/ticket-url';
@@ -116,14 +118,19 @@ export function buildEventSchema(
           }))
         }
       : {}),
-    offers: {
-      '@type': 'Offer',
-      url: eventUrl,
-      price: event.isFree ? 0 : event.price,
-      priceCurrency: event.currency || 'TRY',
-      availability: 'https://schema.org/InStock',
-      validFrom: (event as { createdAt?: string }).createdAt ?? event.startDate
-    },
+    // Sona ermiş etkinlikte satış teklifi yayınlama (Google'da yanlış "satışta" sonucu)
+    ...(isEventEnded(event)
+      ? {}
+      : {
+          offers: {
+            '@type': 'Offer',
+            url: eventUrl,
+            price: event.isFree ? 0 : event.price,
+            priceCurrency: event.currency || 'TRY',
+            availability: 'https://schema.org/InStock',
+            validFrom: (event as { createdAt?: string }).createdAt ?? event.startDate
+          }
+        }),
     ...(options?.eventRules?.length
       ? {
           additionalProperty: options.eventRules.map((rule) => ({

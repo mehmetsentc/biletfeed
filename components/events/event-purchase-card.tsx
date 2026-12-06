@@ -1,5 +1,6 @@
 'use client';
 
+import { isEventEnded } from '@/lib/events/event-ended';
 import Link from 'next/link';
 import { ExternalLink, ShieldCheck, Ticket } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -28,6 +29,7 @@ export function EventPurchaseCard({
   const t = useTranslations();
   const theme = getEventPlatformTheme(event);
   const external = isExternalListing(event);
+  const ended = isEventEnded(event);
   const ticketUrl = getEventTicketUrl(event);
   const accent = external ? theme.accent : brandTheme.orange;
   const ctaLabel = external ? theme.ctaLabel : t.events.buyTicket;
@@ -67,7 +69,7 @@ export function EventPurchaseCard({
         </div>
 
         <div className={variant === 'embedded' ? 'space-y-4 px-1' : 'space-y-4 p-5'}>
-          {purchasable ? (
+          {purchasable && !ended ? (
             <Button
               size="lg"
               className="h-14 w-full gap-2 rounded-xl text-base font-bold hover:opacity-95"
@@ -92,7 +94,7 @@ export function EventPurchaseCard({
               disabled
               className="h-14 w-full rounded-xl text-base font-bold"
             >
-              Bilet satışı henüz açık değil
+              {ended ? 'Etkinlik sona erdi' : 'Bilet satışı henüz açık değil'}
             </Button>
           )}
 
