@@ -6,6 +6,7 @@
 - [ ] `claude/beautiful-goldberg-saldk7` Preview deploy kontrolü → kullanıcı onayı → `main`'e merge (production)
 - [ ] `firebase/storage.rules` yayınla (`firebase deploy --only storage`)
 - [ ] Bozuk feed kapaklarını yeniden üret (admin)
+- [ ] Admin → Feed → "Son 30 günü oluştur ve yayınla" çalıştır
 - [ ] Production'da `EINVOICE_PROVIDER` değerini doğrula (gib + kimlik bilgisi yoksa faturalar artık "skipped")
 
 ## P1
