@@ -34,7 +34,7 @@
 | `*/15 * * * *` | expire-orders | Süresi dolan siparişler ve koltuk kilitleri |
 | `5 * * * *` | event-reminders-2h | 2 saat hatırlatması |
 | `*/10 * * * *` | gate-open-reminders | Kapı açılış bildirimi |
-| `0 4 * * *` | feed-discovery | AI dergi keşfi |
+| `0 4 * * *` | feed-discovery | Günlük feed otomasyonu (07:00 TR): keşif → AI editör → tekrar/görsel eleme → en yeni 10 haberi yayınla (`lib/services/feed-daily-automation.ts`; `FEED_DAILY_AUTOPUBLISH=off` kapatır, `FEED_DAILY_PUBLISH_LIMIT` kota) |
 
 - **Entegrasyon:** Vercel'de yalnızca Resend (external) kurulu. Neon, Marketplace entegrasyonu değil; `DATABASE_URL` elle girilmiş.
 - **Env (yalnızca isimler; MCP listesi kısaltılmış döndü):** ACCOUNTING_VAT_RATE, AI_ENABLED, COMPANY_IBAN, EINVOICE_* (EFATURA_ENABLED, EFATURA_MOCK, ENABLED, FAIL_SOFT, PASSWORD, PROVIDER, SANDBOX, USERNAME), GEMINI_API_KEY, GEMINI_MODEL, IYZICO_API_KEY/SECRET_KEY/BASE_URL, NEXT_PUBLIC_ADMIN_URL, NEXT_PUBLIC_GIRIS_URL, PARASUT_* (9 adet), PAYMENT_PROVIDER, SCRAPER_AI_ENABLED, TAVILY_API_KEY ve kısaltılan diğerleri. Toplam 54 kayıt görüldü (41 encrypted, 11 sensitive, 2 plain).
