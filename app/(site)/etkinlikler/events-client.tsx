@@ -408,6 +408,7 @@ export default function EventsPageClient({
     <div className="min-h-screen bg-background">
       <div className="h-1 bg-gradient-to-r from-primary via-[var(--bf-orange-400)] to-primary/70" aria-hidden />
       <EventsFeedHeader
+        headingLevel={fixedCitySlug ? 'h2' : 'h1'}
         cityLabel={cityLabel}
         searchValue={searchQuery}
         onSearchChange={(value) => {

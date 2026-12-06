@@ -40,7 +40,7 @@ export interface MockEvent {
   capacity: number;
   tags: string[];
   favoriteCount?: number;
-  /** internal = Bilet Feed checkout, external = kaynak siteye yönlendir */
+  /** internal = BiletFeed checkout, external = kaynak siteye yönlendir */
   listingType?: 'internal' | 'external';
   /** Kamuya satılacak bilet kalmadı (ana sayfada gizlenir) */
   isSoldOut?: boolean;
@@ -78,9 +78,9 @@ export const categories = [
 
 export const cities = [
   { slug: 'istanbul', name: 'İstanbul', image: 'https://images.unsplash.com/photo-1524231757912-21f4fe3a7200?w=600&q=80', count: 0 },
-  { slug: 'ankara', name: 'Ankara', image: 'https://images.unsplash.com/photo-1594756205226-2a5a3d3a1f4d?w=600&q=80', count: 0 },
-  { slug: 'izmir', name: 'İzmir', image: 'https://images.unsplash.com/photo-1539650116574-75c0c8129843?w=600&q=80', count: 0 },
-  { slug: 'antalya', name: 'Antalya', image: 'https://images.unsplash.com/photo-1590073242678-ac664a692696?w=600&q=80', count: 0 },
+  { slug: 'ankara', name: 'Ankara', image: 'https://images.unsplash.com/photo-1540039155733-5bb30b53aa14?w=600&q=80', count: 0 },
+  { slug: 'izmir', name: 'İzmir', image: 'https://images.unsplash.com/photo-1459749411175-04bf5292ceea?w=600&q=80', count: 0 },
+  { slug: 'antalya', name: 'Antalya', image: 'https://images.unsplash.com/photo-1489599849927-2ee91cede3ba?w=600&q=80', count: 0 },
   { slug: 'bursa', name: 'Bursa', image: 'https://images.unsplash.com/photo-1578662996442-48f60103fc96?w=600&q=80', count: 0 },
   { slug: 'eskisehir', name: 'Eskişehir', image: 'https://images.unsplash.com/photo-1512453979798-5ea266f8880c?w=600&q=80', count: 0 }
 ];

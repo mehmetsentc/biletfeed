@@ -18,7 +18,7 @@ import { getServerTranslations } from '@/lib/i18n/server';
 export const metadata = createPageMetadata({
   title: 'Etkinlik Biletleri — Konser, Festival ve Daha Fazlası',
   description:
-    'Türkiye genelinde konser, tiyatro, festival ve spor etkinliklerini keşfedin. Bilet Feed ile etkinlik biletlerinizi güvenle alın.',
+    'Türkiye genelinde konser, tiyatro, festival ve spor etkinliklerini keşfedin. BiletFeed ile etkinlik biletlerinizi güvenle alın.',
   path: '/',
   keywords: [
     'etkinlik bilet',

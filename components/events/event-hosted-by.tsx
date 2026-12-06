@@ -47,7 +47,7 @@ export function EventHostedBy({
           )}
         </div>
         <p className="mt-3 text-sm text-muted-foreground">
-          Bu etkinlik Bilet Feed üzerinden değil, {platformLabel} platformunda
+          Bu etkinlik BiletFeed üzerinden değil, {platformLabel} platformunda
           listelenmektedir.
         </p>
       </section>

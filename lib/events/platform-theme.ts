@@ -56,7 +56,7 @@ const EXTERNAL_THEMES: Record<string, PlatformTheme> = {
 };
 
 const INTERNAL_THEME: PlatformTheme = {
-  label: 'Bilet Feed',
+  label: 'BiletFeed',
   accent: '#DFFF00',
   accentForeground: '#050505',
   accentSoft: 'rgba(223, 255, 0, 0.12)',

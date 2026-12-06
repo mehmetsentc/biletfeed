@@ -14,7 +14,7 @@ import { isSupportedCitySlug } from '@/lib/location/cities';
 export const metadata = createPageMetadata({
   title: 'Etkinlikler',
   description:
-    'İstanbul, Ankara, İzmir ve tüm Türkiye genelindeki konser, festival, tiyatro, stand-up ve spor etkinliklerini keşfedin. Bilet Feed ile etkinlik biletinizi hemen alın.',
+    'İstanbul, Ankara, İzmir ve tüm Türkiye genelindeki konser, festival, tiyatro, stand-up ve spor etkinliklerini keşfedin. BiletFeed ile etkinlik biletinizi hemen alın.',
   path: '/etkinlikler',
   keywords: [
     'etkinlikler',

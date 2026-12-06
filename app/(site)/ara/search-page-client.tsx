@@ -66,7 +66,7 @@ function SearchResults({ events }: { events: MockEvent[] }) {
 export function SearchPageClient({ events }: { events: MockEvent[] }) {
   return (
     <>
-      <PageHero title="Etkinlik Ara" subtitle="Binlerce etkinlik arasından arayın" />
+      <PageHero title="Etkinlik Ara" subtitle="Konser, tiyatro, festival ve daha fazlasını arayın" />
       <Suspense fallback={<div className="container px-4 py-12">Yükleniyor...</div>}>
         <SearchResults events={events} />
       </Suspense>

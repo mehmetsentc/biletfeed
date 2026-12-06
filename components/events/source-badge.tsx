@@ -1,6 +1,6 @@
 import { cn } from '@/lib/utils';
 
-/** Glass platform / source badge (BUBILET, Bilet Feed, etc.) */
+/** Glass platform / source badge (BUBILET, BiletFeed, etc.) */
 export function SourceBadge({
   label,
   className

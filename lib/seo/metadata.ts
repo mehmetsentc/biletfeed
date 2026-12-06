@@ -120,7 +120,7 @@ export function createEventMetadata({
     locationPart,
     category ? `${category} etkinliği` : null,
     pricePart,
-    'Bilet almak için Bilet Feed.'
+    'Bilet almak için BiletFeed.'
   ]
     .filter(Boolean)
     .join(' · ');

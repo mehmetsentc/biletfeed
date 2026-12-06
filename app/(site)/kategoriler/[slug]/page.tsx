@@ -17,7 +17,7 @@ export async function generateMetadata({ params }: Props) {
   const name = cat?.name || 'Kategori';
   return createPageMetadata({
     title: name,
-    description: `Türkiye genelindeki ${name.toLowerCase()} etkinliklerini keşfedin ve bilet alın. Bilet Feed ile en güncel ${name.toLowerCase()} etkinliklerini takip edin.`,
+    description: `Türkiye genelindeki ${name.toLowerCase()} etkinliklerini keşfedin ve bilet alın. BiletFeed ile en güncel ${name.toLowerCase()} etkinliklerini takip edin.`,
     path: `/kategoriler/${slug}`,
     keywords: [name.toLowerCase(), `${name.toLowerCase()} bilet`, `${name.toLowerCase()} etkinlik`, 'bilet al']
   });

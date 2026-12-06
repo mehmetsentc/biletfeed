@@ -83,8 +83,27 @@ export function HomeCityEvents({ initial }: HomeCityEventsProps) {
             {displayName}&apos;da Yaklaşan Etkinlikler
           </h2>
           <p className="mt-2 text-muted-foreground">
-            Biletix, Bubilet, Biletimo ve diğer kaynaklardan güncel etkinlikler
+            Konser, tiyatro, festival ve daha fazlası
           </p>
+          {data.displayTrending.length === 0 && !loading ? (
+            <div className="mt-8 rounded-2xl border border-dashed border-border bg-muted/20 px-6 py-12 text-center">
+              <p className="text-lg font-semibold">
+                {displayName}&apos;da şu an yaklaşan etkinlik yok
+              </p>
+              <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
+                Yeni etkinlikler eklendikçe burada görünecek. Diğer şehirlere göz atabilir
+                veya organizatörleri takip ederek haberdar olabilirsiniz.
+              </p>
+              <div className="mt-6 flex flex-wrap justify-center gap-3">
+                <Link href="/sehirler">
+                  <Button variant="outline">Şehirlere göz at</Button>
+                </Link>
+                <Link href="/organizatorler">
+                  <Button variant="outline">Organizatörler</Button>
+                </Link>
+              </div>
+            </div>
+          ) : null}
           <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {data.displayTrending.slice(0, 6).map((event) => (
               <EventifyCard
@@ -94,7 +113,9 @@ export function HomeCityEvents({ initial }: HomeCityEventsProps) {
               />
             ))}
           </div>
-          <div className="mt-10 flex justify-center">
+          <div
+            className={`mt-10 flex justify-center ${data.displayTrending.length === 0 ? 'hidden' : ''}`}
+          >
             <Link href={`/etkinlikler?sehir=${displaySlug}`}>
               <Button
                 variant="outline"

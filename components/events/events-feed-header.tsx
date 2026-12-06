@@ -71,6 +71,8 @@ interface EventsFeedHeaderProps {
   onOpenFilters?: () => void;
   activeFilterCount?: number;
   sortSelect?: React.ReactNode;
+  /** Sayfada zaten bir H1 varsa (şehir landing) başlık H2 olarak çizilir */
+  headingLevel?: 'h1' | 'h2';
 }
 
 export function EventsFeedHeader({
@@ -82,9 +84,11 @@ export function EventsFeedHeader({
   resultCount,
   onOpenFilters,
   activeFilterCount = 0,
-  sortSelect
+  sortSelect,
+  headingLevel = 'h1'
 }: EventsFeedHeaderProps) {
   const t = useTranslations();
+  const Heading = headingLevel;
 
   return (
     <header className="border-b border-border bg-background">
@@ -93,9 +97,9 @@ export function EventsFeedHeader({
           <div>
             <div className="flex items-center gap-2.5">
               <CalendarDays className="size-7 text-[var(--bf-accent-ink)]" aria-hidden />
-              <h1 className="text-2xl font-bold tracking-tight text-foreground md:text-3xl">
+              <Heading className="text-2xl font-bold tracking-tight text-foreground md:text-3xl">
                 {t.events.title}
-              </h1>
+              </Heading>
             </div>
             <p className="mt-1.5 text-sm text-muted-foreground md:text-base">
               {t.events.upcomingIn(cityLabel)}

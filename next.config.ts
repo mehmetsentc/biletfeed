@@ -28,7 +28,7 @@ const nextConfig: NextConfig = {
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           {
             key: 'Permissions-Policy',
-            value: 'camera=(self), microphone=(), geolocation=()'
+            value: 'camera=(self), microphone=(), geolocation=(self)'
           },
           {
             key: 'Strict-Transport-Security',

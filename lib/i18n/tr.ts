@@ -1,6 +1,6 @@
 export const tr = {
   common: {
-    appName: 'Bilet Feed',
+    appName: 'BiletFeed',
     loading: 'Yükleniyor...',
     error: 'Bir hata oluştu',
     retry: 'Tekrar Dene',
@@ -119,10 +119,10 @@ export const tr = {
     curatedTitle: 'Size özel seçilmiş etkinlikler!',
     curatedSubtitle:
       'İlgi alanlarınıza göre etkinlik önerileri alın ve kaçırmayın.',
-    createEventTitle: 'Bilet Feed ile etkinlik oluşturun',
+    createEventTitle: 'BiletFeed ile etkinlik oluşturun',
     createEventSubtitle: 'Bizimle ortak olun, biletlerinizi satmaya başlayın.',
     bannerDiscover: 'Canlı etkinlikleri keşfet',
-    bannerSubtitle: 'Türkiye genelinde binlerce etkinlik',
+    bannerSubtitle: 'Türkiye genelinde konser, tiyatro ve festivaller',
     bannerFeatured: 'Öne çıkan etkinlikler'
   },
   events: {

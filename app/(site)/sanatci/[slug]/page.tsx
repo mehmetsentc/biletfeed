@@ -25,7 +25,7 @@ export async function generateMetadata({ params }: Props) {
     title: name,
     description: artist?.bio
       ? artist.bio.slice(0, 155)
-      : `${name} sanatçısının etkinliklerini Bilet Feed üzerinden keşfedin ve takip edin.`,
+      : `${name} sanatçısının etkinliklerini BiletFeed üzerinden keşfedin ve takip edin.`,
     path: `/sanatci/${slug}`,
     keywords: [name, `${name} etkinlik`, `${name} bilet`, 'sanatçı']
   });

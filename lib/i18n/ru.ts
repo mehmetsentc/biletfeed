@@ -2,7 +2,7 @@ import type { TranslationKeys } from './tr';
 
 export const ru: TranslationKeys = {
   common: {
-    appName: 'Bilet Feed',
+    appName: 'BiletFeed',
     loading: 'Загрузка...',
     error: 'Произошла ошибка',
     retry: 'Повторить',
@@ -120,10 +120,10 @@ export const ru: TranslationKeys = {
     newsletterButton: 'Подписаться',
     curatedTitle: 'События специально для вас!',
     curatedSubtitle: 'Получайте рекомендации по интересам.',
-    createEventTitle: 'Создавайте события с Bilet Feed',
+    createEventTitle: 'Создавайте события с BiletFeed',
     createEventSubtitle: 'Станьте партнёром и продавайте билеты.',
     bannerDiscover: 'Откройте живые события',
-    bannerSubtitle: 'Тысячи событий по всей Турции',
+    bannerSubtitle: 'Концерты, театр и фестивали по всей Турции',
     bannerFeatured: 'Избранные события'
   },
   events: {

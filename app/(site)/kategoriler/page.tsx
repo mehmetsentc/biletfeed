@@ -6,7 +6,7 @@ import { createPageMetadata } from '@/lib/seo/metadata';
 export const metadata = createPageMetadata({
   title: 'Kategoriler',
   description:
-    'Konser, tiyatro, festival, stand-up, spor ve çocuk etkinlikleri dahil tüm kategorileri keşfedin. İlgi alanınıza göre Bilet Feed\'de etkinlik filtreleyin.',
+    'Konser, tiyatro, festival, stand-up, spor ve çocuk etkinlikleri dahil tüm kategorileri keşfedin. İlgi alanınıza göre BiletFeed\'de etkinlik filtreleyin.',
   path: '/kategoriler',
   keywords: ['etkinlik kategorileri', 'konser', 'tiyatro', 'festival', 'stand-up', 'spor etkinliği']
 });

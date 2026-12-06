@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: Props) {
     title: name,
     description: org?.description
       ? org.description.slice(0, 155)
-      : `${name} tarafından düzenlenen etkinlikleri keşfedin. Bilet Feed üzerinden bilet alın ve ${name} etkinliklerini takip edin.`,
+      : `${name} tarafından düzenlenen etkinlikleri keşfedin. BiletFeed üzerinden bilet alın ve ${name} etkinliklerini takip edin.`,
     path: `/organizator/${slug}`,
     keywords: [name, `${name} etkinlik`, `${name} bilet`, 'etkinlik organizatör']
   });

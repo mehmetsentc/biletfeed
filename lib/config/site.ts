@@ -9,7 +9,7 @@ import {
 import { brandTheme } from '@/lib/config/brand-theme';
 
 export const siteConfig = {
-  name: process.env.NEXT_PUBLIC_APP_NAME || 'Bilet Feed',
+  name: process.env.NEXT_PUBLIC_APP_NAME || 'BiletFeed',
   description:
     process.env.NEXT_PUBLIC_APP_DESCRIPTION ||
     'Etkinlik keşfet, bilet al, unutulmaz anılar biriktir',

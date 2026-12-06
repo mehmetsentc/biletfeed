@@ -11,7 +11,7 @@ import { siteConfig } from '@/lib/config/site';
 export async function generateMetadata(): Promise<Metadata> {
   const { t } = await getServerTranslations();
   return {
-    title: `${t.gate.title} | ${siteConfig.name}`,
+    title: { absolute: `${t.gate.title} | ${siteConfig.name}` },
     description: t.gate.subtitle
   };
 }

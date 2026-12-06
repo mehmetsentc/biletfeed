@@ -53,7 +53,7 @@ export function NahaberEventCard({ event }: { event: MockEvent }) {
 
         {(platformLabel || !external) && (
           <span className="absolute bottom-2.5 left-2.5 rounded-md border border-white/25 bg-white/95 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-[#1a1a1a] shadow-sm">
-            {platformLabel ?? 'Bilet Feed'}
+            {platformLabel ?? 'BiletFeed'}
           </span>
         )}
         </EventCoverFrame>

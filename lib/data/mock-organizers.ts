@@ -66,7 +66,7 @@ export const mockOrganizers: MockOrganizer[] = [
     slug: 'izmir-bb',
     name: 'İzmir Büyükşehir Belediyesi',
     description: 'Şehir festivalleri ve kültür etkinlikleri.',
-    coverImage: 'https://images.unsplash.com/photo-1539650116574-75c0c8129843?w=800&q=80',
+    coverImage: 'https://images.unsplash.com/photo-1459749411175-04bf5292ceea?w=800&q=80',
     followerCount: 42000,
     eventCount: 56,
     verified: true
