@@ -3,13 +3,14 @@ import {
   isFirebaseStorageUploadConfigured,
   uploadAdminImage
 } from '@/lib/firebase/admin-storage';
+import { fetchPublicImageBuffer } from '@/lib/security/safe-url';
 
 const MAX_BYTES = 8 * 1024 * 1024;
 const FETCH_TIMEOUT_MS = 12_000;
 
 const SKIP_HOSTS = new Set(['biletfeed.com', 'www.biletfeed.com']);
 
-function isAlreadyNormalized(url: string): boolean {
+export function isAlreadyNormalized(url: string): boolean {
   if (url.includes('firebasestorage.googleapis.com') || url.includes('storage.googleapis.com')) {
     return true;
   }
@@ -29,31 +30,15 @@ function resolveImageUrl(raw: string, baseUrl: string): string {
   }
 }
 
-async function fetchImageBuffer(url: string): Promise<{ buffer: Buffer; contentType: string }> {
-  const res = await fetch(url, {
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-    headers: {
-      'User-Agent': 'BiletFeed-ImageBot/1.0 (+https://biletfeed.com)',
-      Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8'
-    },
-    redirect: 'follow'
+async function fetchImageBuffer(url: string): Promise<{ buffer: Buffer }> {
+  // SSRF korumalı indirme (iç ağ / metadata adresleri ve yönlendirmeler kontrol edilir)
+  const buffer = await fetchPublicImageBuffer(url, {
+    timeoutMs: FETCH_TIMEOUT_MS,
+    userAgent: 'BiletFeed-ImageBot/1.0 (+https://biletfeed.com)'
   });
-
-  if (!res.ok) {
-    throw new Error(`Görsel indirilemedi (${res.status})`);
-  }
-
-  const contentType = res.headers.get('content-type')?.split(';')[0]?.trim() ?? '';
-  if (contentType.startsWith('text/') || contentType.includes('html')) {
-    throw new Error('URL bir görsel değil');
-  }
-
-  const arrayBuffer = await res.arrayBuffer();
-  const buffer = Buffer.from(arrayBuffer);
   if (buffer.length === 0) throw new Error('Boş görsel');
   if (buffer.length > MAX_BYTES) throw new Error('Görsel çok büyük');
-
-  return { buffer, contentType };
+  return { buffer };
 }
 
 /**
