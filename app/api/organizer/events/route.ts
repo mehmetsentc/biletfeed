@@ -3,8 +3,14 @@ import { z } from 'zod';
 import { isSameOriginRequest } from '@/lib/auth/csrf';
 import {
   resolveOrganizerSession,
+  resolveScannerContext,
   type OrganizerSessionDenyReason
 } from '@/lib/auth/organizer-api';
+import {
+  verifyScannerCapableSession,
+  isScannerScopedSession
+} from '@/lib/auth/session';
+import { prisma } from '@/lib/db/prisma';
 import {
   isOrganizerProfileComplete,
   organizerProfileIncompleteError
@@ -110,6 +116,27 @@ function organizerSessionError(reason: OrganizerSessionDenyReason): NextResponse
 }
 
 export async function GET() {
+  // Kapı kodu oturumu: yalnızca kapsamdaki yayında etkinlik(ler), asgari alanlar
+  const scannerSession = await verifyScannerCapableSession();
+  if (scannerSession && isScannerScopedSession(scannerSession)) {
+    const ctx = await resolveScannerContext();
+    if (!ctx?.scannerOrganizerId) {
+      return NextResponse.json({ error: 'Panel girişi gerekli' }, { status: 401 });
+    }
+    const events = await prisma.event.findMany({
+      where: {
+        organizerId: ctx.scannerOrganizerId,
+        deletedAt: null,
+        status: 'published',
+        ...(ctx.gateEventId ? { id: ctx.gateEventId } : {})
+      },
+      select: { id: true, title: true, status: true, startDate: true },
+      orderBy: { startDate: 'asc' },
+      take: 100
+    });
+    return NextResponse.json({ events });
+  }
+
   const resolved = await resolveOrganizerSession();
   if (!resolved.ok) {
     return organizerSessionError(resolved.reason);

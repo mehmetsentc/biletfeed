@@ -3,6 +3,9 @@ import { z } from 'zod';
 import { isSameOriginRequest } from '@/lib/auth/csrf';
 import {
   verifyOrganizerPanelSession,
+  verifyScannerCapableSession,
+  isScannerScopedSession,
+  type SessionUser,
   buildSessionCookie,
   PANEL_SESSION_COOKIE_NAME,
   SESSION_EXPIRES_MS
@@ -103,7 +106,42 @@ export async function PATCH(request: NextRequest) {
   }
 }
 
+async function scannerScopedProfileResponse(session: SessionUser) {
+  await ensureDbConnection();
+  const user = await resolveScannerUser(session.uid, session.email);
+  if (!user) {
+    return NextResponse.json({ error: 'Kullanıcı bulunamadı' }, { status: 404 });
+  }
+  const organizer = await prisma.organizer.findFirst({
+    where: { id: session.scannerOrganizerId, ownerId: user.id, deletedAt: null },
+    select: { id: true, name: true }
+  });
+  if (!organizer) {
+    return NextResponse.json({ error: 'Panel girişi gerekli' }, { status: 401 });
+  }
+  let gateScope: { eventId: string; eventTitle: string } | null = null;
+  if (session.scannerEventId) {
+    const event = await prisma.event.findFirst({
+      where: { id: session.scannerEventId, organizerId: organizer.id, deletedAt: null },
+      select: { id: true, title: true }
+    });
+    if (event) gateScope = { eventId: event.id, eventTitle: event.title };
+  }
+  return NextResponse.json({
+    organizer: { id: organizer.id, name: organizer.name },
+    user: { email: user.email, displayName: user.displayName },
+    gateScope,
+    scannerOnly: true
+  });
+}
+
 export async function GET() {
+  const scannerSession = await verifyScannerCapableSession();
+  // Kapı kodu oturumu: yalnızca tarayıcının ihtiyaç duyduğu asgari bilgi
+  if (scannerSession && isScannerScopedSession(scannerSession)) {
+    return scannerScopedProfileResponse(scannerSession);
+  }
+
   const session = await verifyOrganizerPanelSession();
   if (!session) {
     return NextResponse.json({ error: 'Panel girişi gerekli' }, { status: 401 });

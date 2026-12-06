@@ -5,7 +5,7 @@ import {
   PANEL_SESSION_COOKIE_NAME,
   getSessionCookieOptions
 } from '@/lib/auth/session-cookie';
-import { SESSION_EXPIRES_MS } from '@/lib/auth/session';
+import { SCANNER_SESSION_MAX_MS } from '@/lib/auth/session';
 import {
   isSixDigitGateInput,
   normalizeScannerGateInput,
@@ -87,10 +87,16 @@ export async function POST(request: NextRequest) {
     gateScopeToken: gateScopeToken ?? null
   });
 
+  const sessionTtlSec = Math.max(
+    60,
+    Math.floor(
+      Math.min(redeemed.expiresAt - Date.now(), SCANNER_SESSION_MAX_MS) / 1000
+    )
+  );
   response.cookies.set(
     PANEL_SESSION_COOKIE_NAME,
     redeemed.sessionCookie,
-    getSessionCookieOptions(SESSION_EXPIRES_MS / 1000)
+    getSessionCookieOptions(sessionTtlSec)
   );
 
   if (gateScopeToken && redeemed.eventId) {

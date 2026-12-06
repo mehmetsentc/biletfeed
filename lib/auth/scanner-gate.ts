@@ -1,6 +1,6 @@
 import { randomInt } from 'crypto';
 import type { UserRole } from '@/types';
-import { buildSessionCookie, SESSION_EXPIRES_MS } from '@/lib/auth/session';
+import { buildScannerSessionCookie } from '@/lib/auth/session';
 import { verifySignedSessionToken } from '@/lib/auth/session-crypto';
 import { getRedisClient } from '@/lib/redis';
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
@@ -336,12 +336,16 @@ export async function redeemScannerGateCode(input: string): Promise<{
 
   if (!resolved) return null;
 
-  const sessionCookie = buildSessionCookie(
-    resolved.uid,
-    resolved.email,
-    resolved.role,
-    SESSION_EXPIRES_MS
-  );
+  // Kapı kodu tam organizatör oturumu DEĞİL: yalnızca tarama yetkili,
+  // kapı kodu süresiyle (en fazla 24 saat) sınırlı oturum.
+  const sessionCookie = buildScannerSessionCookie({
+    uid: resolved.uid,
+    email: resolved.email,
+    role: resolved.role,
+    organizerId: resolved.organizerId,
+    eventId: resolved.eventId,
+    gateExpiresAt: resolved.exp
+  });
 
   return {
     sessionCookie,

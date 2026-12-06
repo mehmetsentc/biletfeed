@@ -1,5 +1,10 @@
 import type { UserRole } from '@/types';
-import { verifyOrganizerPanelSession, sessionHasRole } from '@/lib/auth/session';
+import {
+  verifyOrganizerPanelSession,
+  verifyScannerCapableSession,
+  isScannerScopedSession,
+  sessionHasRole
+} from '@/lib/auth/session';
 import { resolveDbUserForSession } from '@/lib/auth/session-user-resolve';
 import { readGateScopeFromCookies } from '@/lib/auth/scanner-gate-scope';
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
@@ -57,13 +62,36 @@ export type ScannerContext = {
 
 /** QR tarayıcı oturumu — kullanıcı + organizatör tek kaynaktan çözülür */
 export async function resolveScannerContext(): Promise<ScannerContext | null> {
-  const session = await verifyOrganizerPanelSession();
+  const session = await verifyScannerCapableSession();
   if (!session) return null;
 
   await ensureDbConnection();
 
   const user = await resolveScannerUser(session.uid, session.email);
   if (!user) return null;
+
+  // Kapı kodu oturumu: organizatör ve etkinlik token'dan gelir, admin yolu yok
+  if (isScannerScopedSession(session)) {
+    const scopedOrganizer = await prisma.organizer.findFirst({
+      where: {
+        id: session.scannerOrganizerId,
+        ownerId: user.id,
+        deletedAt: null,
+        status: { not: 'suspended' }
+      },
+      select: { id: true }
+    });
+    if (!scopedOrganizer) return null;
+    return {
+      session: { ...session, role: 'ROLE_ORGANIZER' as UserRole },
+      // Rol yükseltmesi yok: tarama yetkisi yalnızca organizatör eşleşmesinden
+      user: { ...user, role: 'ROLE_ORGANIZER' as UserRole },
+      organizer: scopedOrganizer,
+      scannerUserId: user.id,
+      scannerOrganizerId: scopedOrganizer.id,
+      gateEventId: session.scannerEventId
+    };
+  }
 
   const organizer = await prisma.organizer.findFirst({
     where: { ownerId: user.id, deletedAt: null },

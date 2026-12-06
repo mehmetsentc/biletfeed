@@ -1,5 +1,6 @@
 import type { User } from '@/types';
 import { getScannerAuthHeaders } from '@/lib/auth/scanner-bearer';
+import { isGateAuthContext } from '@/lib/auth/panel-auth-context';
 
 async function fetchFromEndpoint(endpoint: string): Promise<User | null> {
   try {
@@ -24,6 +25,9 @@ export async function fetchSessionUser(): Promise<User | null> {
 }
 
 export async function fetchPanelSessionUser(): Promise<User | null> {
-  return fetchFromEndpoint('/api/auth/panel-me');
+  // Kapı terminalinde kapı kodu (scanner) oturumu da tanınsın; panelde tanınmaz
+  return fetchFromEndpoint(
+    isGateAuthContext() ? '/api/auth/panel-me?scope=gate' : '/api/auth/panel-me'
+  );
 }
 
