@@ -462,6 +462,7 @@ export function FeedAdminDashboard() {
     let processed = 0;
     let published = 0;
     let skippedNoCover = 0;
+    let coversRepaired = 0;
     const errors: string[] = [];
     try {
       let remaining = Infinity;
@@ -478,6 +479,8 @@ export function FeedAdminDashboard() {
           published?: number;
           skippedNoCover?: number;
           remainingQueue?: number;
+          coversRepaired?: number;
+          remainingExternalCovers?: number;
           errors?: string[];
         };
         if (!res.ok) {
@@ -487,11 +490,14 @@ export function FeedAdminDashboard() {
         processed += data.processed ?? 0;
         published += data.published ?? 0;
         skippedNoCover = data.skippedNoCover ?? 0;
+        coversRepaired += data.coversRepaired ?? 0;
         errors.push(...(data.errors ?? []));
-        const next = data.remainingQueue ?? 0;
+        const next = (data.remainingQueue ?? 0) + (data.remainingExternalCovers ?? 0);
         setBatchRemaining(next);
+        const progressed =
+          (data.processed ?? 0) + (data.published ?? 0) + (data.coversRepaired ?? 0) > 0;
         // İlerleme yoksa (hepsi hata) sonsuz döngüye girme
-        if (next === 0 || next >= remaining || (data.processed ?? 0) === 0) break;
+        if (next === 0 || next >= remaining || !progressed) break;
         remaining = next;
         guard += 1;
       }
@@ -499,7 +505,7 @@ export function FeedAdminDashboard() {
       setAutoPublishing(false);
       setBatchRemaining(null);
       setAutoPublishSummary(
-        `${processed} taslak oluşturuldu · ${published} haber yayınlandı · ${skippedNoCover} kapaksız taslak beklemede` +
+        `${processed} taslak oluşturuldu · ${published} haber yayınlandı · ${coversRepaired} kapak kalıcı hale getirildi · ${skippedNoCover} kapaksız taslak beklemede` +
           (errors.length ? ` · ${errors.length} hata` : '')
       );
       await load(showMissingOnly, periodDays);

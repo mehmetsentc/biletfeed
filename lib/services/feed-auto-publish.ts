@@ -1,12 +1,46 @@
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { isMissingFeedCoverImage } from '@/lib/feed/constants';
-import { publishFeedPost } from '@/lib/services/feed';
+import { generateBrandedCoverForPost, publishFeedPost } from '@/lib/services/feed';
+import {
+  isAlreadyNormalized,
+  normalizeRemoteImageToStorage
+} from '@/lib/images/normalize-remote-image';
 import { processEditorialQueueItem } from '@/lib/services/feed-editorial';
 
 export const AUTO_PUBLISH_DEFAULT_DAYS = 30;
 const MAX_QUEUE_PER_CALL = 10;
 /** Tek istekte AI işlemine ayrılan süre (fonksiyon zaman aşımından önce dur) */
 const QUEUE_TIME_BUDGET_MS = 200_000;
+/** Yayındaki harici kapakları onarmak için çağrı başına üst sınır */
+const MAX_COVER_REPAIRS_PER_CALL = 12;
+const TOTAL_TIME_BUDGET_MS = 250_000;
+
+/** Kapak kendi depolamamızda mı (Firebase/GCS) ya da site içi yol mu? */
+function isDurableCover(url: string): boolean {
+  const trimmed = url.trim();
+  if (trimmed.startsWith('/')) return true;
+  return isAlreadyNormalized(trimmed);
+}
+
+/**
+ * Harici (ör. Instagram CDN) kapakları kalıcı hale getir: önce Firebase'e
+ * WebP olarak aynala, olmazsa BiletFeed marka kapağı üret.
+ * Süresi dolan imzalı CDN URL'leri ve next/image izinli olmayan hostlar
+ * yayında kırık görsele dönüşür; bu adım bunu engeller.
+ */
+async function ensureDurableCover(post: { id: string; coverImage: string }): Promise<boolean> {
+  if (isMissingFeedCoverImage(post.coverImage)) return false;
+  if (isDurableCover(post.coverImage)) return true;
+
+  const mirrored = await normalizeRemoteImageToStorage(post.coverImage.trim(), 'feed').catch(() => null);
+  if (mirrored && isDurableCover(mirrored)) {
+    await prisma.feedPost.update({ where: { id: post.id }, data: { coverImage: mirrored } });
+    return true;
+  }
+
+  const branded = await generateBrandedCoverForPost(post.id, { force: true }).catch(() => null);
+  return Boolean(branded?.ok);
+}
 
 export type AutoPublishResult = {
   /** Bu çağrıda AI ile taslağa çevrilen kuyruk öğeleri */
@@ -17,6 +51,10 @@ export type AutoPublishResult = {
   skippedNoCover: number;
   /** Pencere içinde hâlâ bekleyen kuyruk öğeleri */
   remainingQueue: number;
+  /** Bu çağrıda kalıcı hale getirilen (aynalanan / marka) yayındaki kapaklar */
+  coversRepaired: number;
+  /** Pencere içinde harici kapakla yayında kalan haberler */
+  remainingExternalCovers: number;
   errors: string[];
 };
 
@@ -36,6 +74,7 @@ export async function autoPublishRecentFeed(
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
   const queueLimit = Math.min(Math.max(options.queueLimit ?? MAX_QUEUE_PER_CALL, 0), MAX_QUEUE_PER_CALL);
   const errors: string[] = [];
+  const startedAt = Date.now();
 
   // 1) Kuyruk → AI taslak
   let processed = 0;
@@ -73,7 +112,12 @@ export async function autoPublishRecentFeed(
       continue;
     }
     if (!post.title.trim() || !post.content.trim()) continue;
+    if (Date.now() - startedAt > TOTAL_TIME_BUDGET_MS) break;
     try {
+      if (!(await ensureDurableCover(post))) {
+        skippedNoCover += 1;
+        continue;
+      }
       await publishFeedPost(post.id);
       published += 1;
     } catch (err) {
@@ -81,9 +125,50 @@ export async function autoPublishRecentFeed(
     }
   }
 
-  const remainingQueue = await prisma.feedEditorialQueue.count({
-    where: { status: 'pending', createdAt: { gte: since } }
+  // 3) Pencere içinde yayında olup kapağı harici kalanları onar
+  const externalCoverWhere = {
+    status: 'published' as const,
+    deletedAt: null,
+    createdAt: { gte: since },
+    coverImage: { startsWith: 'http' },
+    NOT: [
+      { coverImage: { contains: 'firebasestorage.googleapis.com' } },
+      { coverImage: { contains: 'storage.googleapis.com' } }
+    ]
+  };
+  let coversRepaired = 0;
+  let repairFailures = 0;
+  const external = await prisma.feedPost.findMany({
+    where: externalCoverWhere,
+    select: { id: true, title: true, coverImage: true },
+    orderBy: { createdAt: 'desc' },
+    take: MAX_COVER_REPAIRS_PER_CALL
   });
+  for (const post of external) {
+    if (Date.now() - startedAt > TOTAL_TIME_BUDGET_MS) break;
+    try {
+      if (await ensureDurableCover(post)) coversRepaired += 1;
+      else repairFailures += 1;
+    } catch (err) {
+      repairFailures += 1;
+      errors.push(`${post.title}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
 
-  return { processed, published, skippedNoCover, remainingQueue, errors: errors.slice(0, 20) };
+  const [remainingQueue, externalLeft] = await Promise.all([
+    prisma.feedEditorialQueue.count({ where: { status: 'pending', createdAt: { gte: since } } }),
+    prisma.feedPost.count({ where: externalCoverWhere })
+  ]);
+  // Onarılamayanlar tekrar denenmesin diye istemciye "kalan" olarak bildirilmez
+  const remainingExternalCovers = repairFailures > 0 && coversRepaired === 0 ? 0 : externalLeft;
+
+  return {
+    processed,
+    published,
+    skippedNoCover,
+    remainingQueue,
+    coversRepaired,
+    remainingExternalCovers,
+    errors: errors.slice(0, 20)
+  };
 }
