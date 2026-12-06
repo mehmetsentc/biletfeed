@@ -1,90 +1,43 @@
-# Next.js Multi-Tenant Example
+# BiletFeed
 
-A production-ready example of a multi-tenant application built with Next.js 15, featuring custom subdomains for each tenant.
+Türkiye odaklı etkinlik keşfi ve biletleme platformu — [biletfeed.com](https://biletfeed.com).
 
-## Features
+- **Ana site:** etkinlikler, şehir sayfaları, sepet ve ödeme (iyzico), biletlerim, AI destekli etkinlik dergisi (feed)
+- **Organizatör paneli** (`panel.`): etkinlik oluşturma/onaya gönderme, bilet türleri, koltuk planı, kupon, satış ve muhasebe raporları
+- **Kapı terminali** (`giris.`): kapı kodu ile QR bilet tarama
+- **Admin paneli** (`admin.`): etkinlik onayı, kullanıcı/organizatör, sipariş/iade, muhasebe, feed, 25 granüler izin
+- **Destek merkezi** (`destek.`)
 
-- ✅ Custom subdomain routing with Next.js middleware
-- ✅ Tenant-specific content and pages
-- ✅ Shared components and layouts across tenants
-- ✅ Redis for tenant data storage
-- ✅ Admin interface for managing tenants
-- ✅ Emoji support for tenant branding
-- ✅ Support for local development with subdomains
-- ✅ Compatible with Vercel preview deployments
+## Teknoloji
+Next.js 15 (App Router) · React 19 · TypeScript · Tailwind 4 · Prisma 6 + Neon PostgreSQL · Firebase Auth & Storage · iyzico · Paraşüt / GİB e-Fatura · Resend · Capacitor 6 · Vercel
 
-## Tech Stack
+## Hızlı başlangıç
+```bash
+npm ci
+cp .env.example .env.local        # değerleri doldurun (bkz. docs/KURULUM-TR.md)
+docker compose up -d              # yerel Postgres 16
+npm run db:setup                  # şema + seed
+npm run dev
+```
 
-- [Next.js 15](https://nextjs.org/) with App Router
-- [React 19](https://react.dev/)
-- [Upstash Redis](https://upstash.com/) for data storage
-- [Tailwind 4](https://tailwindcss.com/) for styling
-- [shadcn/ui](https://ui.shadcn.com/) for the design system
+Doğrulama:
+```bash
+npx tsc --noEmit
+npm test
+SKIP_MIGRATE=true npx next build
+```
 
-## Getting Started
+## Dağıtım
+- `main` → Vercel **Production**; diğer dallar → **Preview** (SSO korumalı).
+- Build: `tsx scripts/migrate-deploy.ts && prisma generate && next build`. Migration **yalnızca production build'inde** çalışır.
+- Cron'lar `vercel.json` içinde; hepsi `CRON_SECRET` ile korunur.
 
-### Prerequisites
-
-- Node.js 18.17.0 or later
-- pnpm (recommended) or npm/yarn
-- Upstash Redis account (for production)
-
-### Installation
-
-1. Clone the repository:
-
-   ```bash
-   git clone https://github.com/vercel/platforms.git
-   cd platforms
-   ```
-
-2. Install dependencies:
-
-   ```bash
-   pnpm install
-   ```
-
-3. Set up environment variables:
-   Create a `.env.local` file in the root directory with:
-
-   ```
-   KV_REST_API_URL=your_redis_url
-   KV_REST_API_TOKEN=your_redis_token
-   ```
-
-4. Start the development server:
-
-   ```bash
-   pnpm dev
-   ```
-
-5. Access the application:
-   - Main site: http://localhost:3000
-   - Admin panel: http://localhost:3000/admin
-   - Tenants: http://[tenant-name].localhost:3000
-
-## Multi-Tenant Architecture
-
-This application demonstrates a subdomain-based multi-tenant architecture where:
-
-- Each tenant gets their own subdomain (`tenant.yourdomain.com`)
-- The middleware handles routing requests to the correct tenant
-- Tenant data is stored in Redis using a `subdomain:{name}` key pattern
-- The main domain hosts the landing page and admin interface
-- Subdomains are dynamically mapped to tenant-specific content
-
-The middleware (`middleware.ts`) intelligently detects subdomains across various environments (local development, production, and Vercel preview deployments).
-
-## Deployment
-
-This application is designed to be deployed on Vercel. To deploy:
-
-1. Push your repository to GitHub
-2. Connect your repository to Vercel
-3. Configure environment variables
-4. Deploy
-
-For custom domains, make sure to:
-
-1. Add your root domain to Vercel
-2. Set up a wildcard DNS record (`*.yourdomain.com`) on Vercel
+## Dokümantasyon
+| Dosya | İçerik |
+|---|---|
+| [`CLAUDE.md`](CLAUDE.md) | Çalışma kuralları, güvenlik modeli (AI ajanlar ve geliştiriciler için) |
+| [`STATUS.md`](STATUS.md) | Güncel durum, bilinen riskler |
+| [`ROADMAP.md`](ROADMAP.md) | Öncelikli iş listesi |
+| [`CHANGELOG.md`](CHANGELOG.md) | Değişiklikler |
+| [`docs/kb/`](docs/kb/README.md) | Teknik referans: altyapı, sayfalar, ödeme, muhasebe, admin |
+| [`docs/`](docs/) | Konu bazlı eski dokümanlar (kodla doğrulayın) |
