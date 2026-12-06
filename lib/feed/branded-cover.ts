@@ -1,5 +1,6 @@
 import path from 'path';
 import sharp from 'sharp';
+import { ensureSvgFontconfig, SVG_FONT_FAMILY } from '@/lib/fonts/svg-fontconfig';
 import type { FeedPostType } from '@prisma/client';
 import { designTokens } from '@/lib/config/design-tokens';
 import {
@@ -111,11 +112,11 @@ export async function renderBrandedFeedCover(input: BrandedCoverInput): Promise<
   <rect width="100%" height="100%" fill="url(#bg)"/>
   <rect width="100%" height="100%" fill="url(#glow)"/>
   <rect x="0" y="0" width="14" height="100%" fill="${BRAND}"/>
-  <text x="72" y="72" font-family="Arial, Helvetica, sans-serif" font-size="18" font-weight="700" letter-spacing="4" fill="${BRAND}">BILETFEED</text>
+  <text x="72" y="72" font-family="${SVG_FONT_FAMILY}" font-size="18" font-weight="700" letter-spacing="4" fill="${BRAND}">BILETFEED</text>
   <rect x="72" y="96" width="48" height="4" rx="2" fill="${BRAND}"/>
-  <text x="72" y="140" font-family="Arial, Helvetica, sans-serif" font-size="15" font-weight="700" letter-spacing="2" fill="${MUTED}">${label.toUpperCase()}</text>
-  <text x="72" y="${titleStartY}" font-family="Arial, Helvetica, sans-serif" font-size="${titleFontSize}" font-weight="800" fill="${TITLE_COLOR}">${titleTspans}</text>
-  <text x="72" y="${COVER_HEIGHT - 48}" font-family="Arial, Helvetica, sans-serif" font-size="14" fill="${MUTED}">biletfeed.com</text>
+  <text x="72" y="140" font-family="${SVG_FONT_FAMILY}" font-size="15" font-weight="700" letter-spacing="2" fill="${MUTED}">${label.toUpperCase()}</text>
+  <text x="72" y="${titleStartY}" font-family="${SVG_FONT_FAMILY}" font-size="${titleFontSize}" font-weight="800" fill="${TITLE_COLOR}">${titleTspans}</text>
+  <text x="72" y="${COVER_HEIGHT - 48}" font-family="${SVG_FONT_FAMILY}" font-size="14" fill="${MUTED}">biletfeed.com</text>
 </svg>`;
 
   const faviconPath = path.join(process.cwd(), 'public/brand/favicon.png');
@@ -130,6 +131,7 @@ export async function renderBrandedFeedCover(input: BrandedCoverInput): Promise<
     mark = null;
   }
 
+  ensureSvgFontconfig();
   const base = sharp(Buffer.from(svg)).png();
   const composited = mark
     ? base.composite([
