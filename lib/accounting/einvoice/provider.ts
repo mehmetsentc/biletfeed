@@ -40,10 +40,13 @@ export function getEInvoiceProvider(
     if (!config.username || !config.password) {
       if (process.env.NODE_ENV !== 'production') {
         console.warn(
-          '[einvoice] EINVOICE_PROVIDER=gib ama kullanıcı/şifre yok — mock'
+          '[einvoice] EINVOICE_PROVIDER=gib ama kullanıcı/şifre yok — mock (yalnızca development)'
         );
+        return createMockEInvoiceProvider();
       }
-      return createMockEInvoiceProvider();
+      // Production’da sessiz mock yasak — sahte fatura numarası “kesildi” görünmesin
+      console.error('[einvoice] EINVOICE_PROVIDER=gib ama kullanıcı/şifre yok — fatura atlandı');
+      return null;
     }
     return createGibEarsivProvider(config);
   }
@@ -56,6 +59,15 @@ export function getEInvoiceProvider(
     return createHttpEInvoiceProvider(config);
   }
 
+  // provider=mock: production’da yalnızca açıkça EINVOICE_PROVIDER=mock seçildiyse
+  // (varsayılan/boş değer production’da sahte fatura üretmez)
+  if (
+    process.env.NODE_ENV === 'production' &&
+    process.env.EINVOICE_PROVIDER?.trim().toLowerCase() !== 'mock'
+  ) {
+    console.error('[einvoice] EINVOICE_PROVIDER tanımsız/geçersiz — production’da mock yok, fatura atlandı');
+    return null;
+  }
   return createMockEInvoiceProvider();
 }
 

@@ -17,7 +17,11 @@ import { createPaymentAccessToken } from '@/lib/payments/payment-access-token';
 // Muhasebe/pdfkit — checkout serverless bundle'ına girmesin (Vercel ENOENT)
 // Email modülleri dynamic import — statik importlar webpack'i client bundle'a
 // fs/Node.js built-in çekebileceğinden, runtime'da yüklenir
-import { validateCoupon, incrementCouponUsage } from '@/lib/services/coupons';
+import {
+  validateCoupon,
+  incrementCouponUsage,
+  pickCouponForEvent
+} from '@/lib/services/coupons';
 import { notifyTicketPurchase } from '@/lib/services/notifications';
 import { findOrCreateGuestUser } from '@/lib/services/guest-user';
 import { upsertUserBillingProfile } from '@/lib/services/user-billing';
@@ -206,6 +210,7 @@ function assertTicketTypeSellable(
     type?: string | null;
     invitationOnly?: boolean | null;
     price: number;
+    saleStartDate?: Date | null;
   },
   isFree: boolean
 ): void {
@@ -214,6 +219,17 @@ function assertTicketTypeSellable(
   }
   if (!isFree && ticketType.price <= 0) {
     throw new Error(`"${ticketType.name}" şu an satışta değil`);
+  }
+  if (ticketType.saleStartDate && ticketType.saleStartDate.getTime() > Date.now()) {
+    throw new Error(`"${ticketType.name}" satışı henüz başlamadı`);
+  }
+}
+
+/** Sona ermiş etkinliğe bilet satılmaz */
+function assertEventOnSale(event: { startDate: Date; endDate: Date | null }): void {
+  const end = event.endDate ?? event.startDate;
+  if (end.getTime() < Date.now()) {
+    throw new Error('Bu etkinlik sona erdi, bilet satışı kapalı');
   }
 }
 
@@ -233,6 +249,7 @@ export async function loadCheckoutContext(params: {
   if (!user) throw new Error('Kullanıcı bulunamadı');
 
   const event = await loadEventForCheckout(params.eventSlug);
+  assertEventOnSale(event);
 
   const multiIds = params.ticketTypeIds?.filter(Boolean) ?? [];
   const seatUnitIds = params.seatUnitIds?.filter(Boolean) ?? [];
@@ -1083,6 +1100,14 @@ export async function fulfillPaidOrder(params: {
       }
     }
 
+    // Eşzamanlı callback'ler (webhook + kullanıcı yönlendirmesi) aynı siparişi
+    // iki kez biletlendirmesin: sipariş satırını işlem sonuna kadar kilitle.
+    // İkinci istek kilidi bekler, ardından status='paid' görüp çıkar.
+    // (Postgres'te hata işlemi iptal eder; yalnızca geçerli UUID ile çalıştır.)
+    if (UUID_RE.test(resolvedOrderId)) {
+      await tx.$queryRaw`SELECT id FROM orders WHERE id = ${resolvedOrderId}::uuid FOR UPDATE`;
+    }
+
     // Aynı İyzico paymentId ile zaten ödenmiş sipariş varsa tekrar charge/fulfill yok
     if (params.providerPaymentId) {
       const byPayment = await tx.order.findFirst({
@@ -1227,13 +1252,22 @@ export async function fulfillPaidOrder(params: {
             couponCode: true,
             userId: true,
             cartGroupId: true,
-            event: { select: { title: true } }
+            eventId: true,
+            event: { select: { title: true, organizerId: true } }
           }
         });
         if (order?.couponCode) {
-          const coupon = await prisma.coupon.findFirst({
-            where: { code: order.couponCode, deletedAt: null }
+          // Aynı kod başka organizatör/etkinlikte de olabilir: doğru kuponu seç
+          const candidates = await prisma.coupon.findMany({
+            where: {
+              code: order.couponCode.trim().toUpperCase(),
+              deletedAt: null,
+              organizerId: order.event.organizerId,
+              OR: [{ eventId: order.eventId }, { eventId: null }]
+            },
+            select: { id: true, eventId: true }
           });
+          const coupon = pickCouponForEvent(candidates, order.eventId);
           if (coupon) await incrementCouponUsage(coupon.id).catch(() => {});
         }
         if (order) {

@@ -30,6 +30,16 @@ export type ProcessOrderRefundResult = {
   needsBankRefund?: boolean;
 };
 
+class RefundBusyError extends Error {}
+
+/** İade sahiplenmesini geri al (PSP başarısız / eksik banka bilgisi). */
+async function releaseRefundClaim(ticketIds: string[]): Promise<void> {
+  await prisma.purchasedTicket.updateMany({
+    where: { id: { in: ticketIds }, status: 'REFUNDED' },
+    data: { status: 'VALID' }
+  });
+}
+
 async function restoreTicketStockForTickets(
   ticketTypeIds: string[],
   tx: {
@@ -161,6 +171,32 @@ export async function processOrderRefund(
   }
 
   // ── PSP iade ─────────────────────────────────────────────────
+  // Eşzamanlı iade isteği (çift tıklama, iki admin) aynı biletler için iki kez
+  // PSP iadesi yapmasın: biletleri PSP çağrısından ÖNCE atomik olarak sahiplen.
+  const claimIds = cancelTargets.map((t) => t.id);
+  const claimedAll = await prisma
+    .$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM orders WHERE id = ${order.id}::uuid FOR UPDATE`;
+      const claimed = await tx.purchasedTicket.updateMany({
+        where: { id: { in: claimIds }, status: 'VALID', deletedAt: null },
+        data: { status: 'REFUNDED' }
+      });
+      // Hepsi alınamadıysa geri al (kısmi sahiplenme kalmasın)
+      if (claimed.count !== claimIds.length) throw new RefundBusyError();
+      return true;
+    })
+    .catch((err) => {
+      if (err instanceof RefundBusyError) return false;
+      throw err;
+    });
+  if (!claimedAll) {
+    return {
+      ok: false,
+      message: 'Bu biletler için başka bir iade işlemi sürüyor veya tamamlandı'
+    };
+  }
+  const releaseClaim = () => releaseRefundClaim(claimIds);
+
   let providerRefundId: string | undefined;
   let needsBankRefund = false;
 
@@ -175,17 +211,24 @@ export async function processOrderRefund(
     } else if (!order.paymentId) {
       needsBankRefund = true;
     } else {
-      const refundResult = await paymentProvider.refundPayment({
-        orderId: order.id,
-        paymentId: order.paymentId,
-        amount: amountShare,
-        currency: 'TRY',
-        reason: params.reason
-      });
+      let refundResult: Awaited<ReturnType<NonNullable<typeof paymentProvider.refundPayment>>>;
+      try {
+        refundResult = await paymentProvider.refundPayment({
+          orderId: order.id,
+          paymentId: order.paymentId,
+          amount: amountShare,
+          currency: 'TRY',
+          reason: params.reason
+        });
+      } catch (err) {
+        await releaseClaim();
+        throw err;
+      }
       if (!refundResult.ok) {
         if (params.fallbackBankRefund || params.bankDetails) {
           needsBankRefund = true;
         } else {
+          await releaseClaim();
           return {
             ok: false,
             message: refundResult.error ?? 'Ödeme iadesi başarısız',
@@ -202,6 +245,7 @@ export async function processOrderRefund(
 
   if (needsBankRefund) {
     if (!params.bankDetails?.iban || !params.bankDetails.accountHolder) {
+      await releaseClaim();
       return {
         ok: false,
         message:
