@@ -1,6 +1,6 @@
 # Değişiklik Günlüğü
 
-## [Yayınlanmadı] — dal `claude/beautiful-goldberg-saldk7` (2026-12-06)
+## 2026-12-06 — dal `claude/beautiful-goldberg-saldk7` (production'a alındı)
 
 ### Güvenlik
 - **P0:** Doğrulanmamış e-posta ile mevcut hesaba (misafir alıcı, organizatör, admin) bağlanma engellendi; bootstrap süper admin yalnızca doğrulanmış e-postaya. İstemci doğrulama e-postası gönderir; kayıtta da gönderilir.
@@ -9,7 +9,7 @@
 - JSON-LD `</script>` kaçışı; kapı terminali redirect sanitizasyonu; sanatçı düzenlemede sahiplik kontrolü.
 - Tosla callback: zorunlu imza alanları, imzasız `echo`/`Amount`'a güvenmeme, timing-safe karşılaştırma.
 - Admin: tüm sayfalarda sayfa düzeyi izin kontrolü (döngüsüz yönlendirme).
-- Firebase Storage kuralları: istemcinin etkinlik görsellerine yazması kapatıldı (yayın bekliyor).
+- Firebase Storage kuralları: repo dosyası production'daki "tamamen kapalı" kuralla eşitlendi (eski repo dosyası daha gevşekti; yayınlanmadı).
 - Banner render ve bilet PDF görsel indirmede SSRF koruması.
 
 ### Ödeme

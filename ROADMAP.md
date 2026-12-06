@@ -3,8 +3,7 @@
 Öncelik: **P0** acil güvenlik/veri · **P1** yüksek · **P2** orta · **P3** düşük. Tamamlananlar [`CHANGELOG.md`](CHANGELOG.md)'de.
 
 ## Yayına alma (bu dal)
-- [ ] `claude/beautiful-goldberg-saldk7` Preview deploy kontrolü → kullanıcı onayı → `main`'e merge (production)
-- [ ] `firebase/storage.rules` yayınla (`firebase deploy --only storage`)
+- [x] `claude/beautiful-goldberg-saldk7` → `main` (production, 2026-12-06)
 - [ ] Bozuk feed kapaklarını yeniden üret (admin)
 - [ ] Admin → Feed → "Son 30 günü oluştur ve yayınla" çalıştır
 - [ ] Production'da `EINVOICE_PROVIDER` değerini doğrula (gib + kimlik bilgisi yoksa faturalar artık "skipped")

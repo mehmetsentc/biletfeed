@@ -75,7 +75,7 @@
 - **İstemci tarafı:** `lib/firebase/storage.ts` → `uploadEventImage` (client SDK).
 - **Doğrulama:** `lib/security/image-upload.ts` dosyası 5 MB sınırı ve magic-byte kontrolü uyguluyor. Feed görselleri sharp ile WebP'ye çevriliyor.
 - **Storage kuralları:** `firebase/storage.rules` (repodaki sürüm).
-  - ~~`events/...` yollarında giriş yapmış herkes yazabiliyordu.~~ **Repoda düzeltildi (2026-12-06):** istemci yazması kapalı, yükleme yalnızca Admin SDK ile. Kuralların Firebase'e yayınlanması (`firebase deploy --only storage`) ayrıca yapılmalı.
+  - Production'daki yayınlı kural (2026-12-06 Firebase'den okundu): **tüm yollar kapalı**. Repo dosyası bununla eşitlendi. Yüklemeler Admin SDK ile (kuralları atlar), görseller download token'lı URL ile sunulur; istemci SDK'sı Storage kullanmaz. İstemciden yükleme eklenirse kural açılıp `firebase deploy --only storage` ile yayınlanmalı.
   - Production'a yayınlanmış kuralların bu dosyayla aynı olup olmadığı Firebase erişimi olmadığı için doğrulanamadı.
 - **Harici görseller:** Scraper görselleri kaynak sitelerden doğrudan bağlanıyor (hotlink). `next.config.ts` `remotePatterns` Bubilet, Biletix, Passo, Biletino, S3, Unsplash, Cloudinary ve Imgur'a izin veriyor.
 - **Next Image:** AVIF/WebP, `minimumCacheTTL` 7 gün.
