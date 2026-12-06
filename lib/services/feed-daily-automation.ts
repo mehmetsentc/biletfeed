@@ -23,6 +23,11 @@ import {
  * 5) Görsel eleme: gerçek kapak görseli olmayan / kalıcı hale getirilemeyen atlanır
  * 6) Kalan uygun haberlerden en yeni N tanesi yayınlanır (günlük kota)
  *
+ * Temizlik: CANDIDATE_WINDOW_DAYS'ten eski bekleyen kuyruk öğeleri kapatılır ve
+ * yayınlanmamış AI taslakları silinir (soft delete); elenen tekrarlar da silinir.
+ * Böylece kuyruk ve inceleme listesi her gün yalnızca güncel adayları içerir.
+ * Admin'in elle yazdığı taslaklara (aiProvider yok) dokunulmaz.
+ *
  * Kapatmak için: FEED_DAILY_AUTOPUBLISH=off. Kota: FEED_DAILY_PUBLISH_LIMIT (vars. 10).
  */
 
@@ -36,6 +41,8 @@ const PROCESS_BUDGET_MS = 160_000;
 
 export type DailyFeedAutomationResult = {
   enabled: boolean;
+  staleQueueClosed: number;
+  staleDraftsDeleted: number;
   discovered: number;
   queueDuplicates: number;
   processed: number;
@@ -137,6 +144,8 @@ export async function runDailyFeedAutomation(
   const quota = resolveDailyLimit(options.limit);
   const result: DailyFeedAutomationResult = {
     enabled: process.env.FEED_DAILY_AUTOPUBLISH !== 'off',
+    staleQueueClosed: 0,
+    staleDraftsDeleted: 0,
     discovered: 0,
     queueDuplicates: 0,
     processed: 0,
@@ -152,6 +161,29 @@ export async function runDailyFeedAutomation(
   if (!result.enabled) return result;
 
   await ensureDbConnection();
+
+  // Temizlik: eski bekleyen kuyruk ve yayınlanmamış AI taslakları
+  const staleBefore = daysAgo(CANDIDATE_WINDOW_DAYS);
+  const staleQueue = await prisma.feedEditorialQueue.updateMany({
+    where: {
+      createdAt: { lt: staleBefore },
+      status: { in: ['pending', 'processing', 'failed'] }
+    },
+    data: { status: 'rejected', errorMessage: 'Süresi geçti (otomatik temizlik)', processedAt: new Date() }
+  });
+  result.staleQueueClosed = staleQueue.count;
+  const staleDrafts = await prisma.feedPost.updateMany({
+    where: {
+      deletedAt: null,
+      aiProvider: { not: null },
+      OR: [
+        { status: { in: ['discovered', 'processing', 'review'] }, createdAt: { lt: staleBefore } },
+        { status: 'rejected' }
+      ]
+    },
+    data: { deletedAt: new Date(), status: 'archived' }
+  });
+  result.staleDraftsDeleted = staleDrafts.count;
 
   // 0) Son yayınlar: tekrar kontrolünün referansı. Yayında zaten tekrar edenler arşivlenir
   //    (ilk yayınlanan kalır).
@@ -244,7 +276,7 @@ export async function runDailyFeedAutomation(
   if (candDedupe.duplicates.length > 0) {
     await prisma.feedPost.updateMany({
       where: { id: { in: candDedupe.duplicates.map((d) => d.item.id) }, status: 'review' },
-      data: { status: 'rejected' }
+      data: { status: 'archived', deletedAt: new Date() }
     });
     result.duplicatesRejected = candDedupe.duplicates.length;
   }
@@ -258,7 +290,7 @@ export async function runDailyFeedAutomation(
   if (aiDupes.size > 0) {
     await prisma.feedPost.updateMany({
       where: { id: { in: [...aiDupes] }, status: 'review' },
-      data: { status: 'rejected' }
+      data: { status: 'archived', deletedAt: new Date() }
     });
     result.aiDuplicatesRejected = aiDupes.size;
   }

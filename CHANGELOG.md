@@ -26,7 +26,7 @@
 - Ana sayfa boş durum; yanıltıcı metinler düzeltildi; marka adı "BiletFeed"; çift H1 ve başlık tekrarı; kırık şehir görselleri; uygulama modalı → alt banner; hero etiket kontrastı; `/profil` → `/giris`; konum izni.
 
 ### Feed
-- **Günlük otomasyon** (her gün 07:00 TR, `feed-discovery` cron): yeni kaynak keşfi, AI editörle taslak, aynı haberlerin elenmesi (sanatçı + başlık benzerliği sezgisi ve AI editör kontrolü), görselsiz haberlerin elenmesi, en yeni 10 uygun haberin yayınlanması. Yayında tekrar eden haberler arşivlenir (ilk yayınlanan kalır). Admin → Feed'de "Günlük otomasyonu şimdi çalıştır". Kapatma: `FEED_DAILY_AUTOPUBLISH=off`; kota: `FEED_DAILY_PUBLISH_LIMIT`.
+- **Günlük otomasyon** (her gün 07:00 TR, `feed-discovery` cron): yeni kaynak keşfi, AI editörle taslak, aynı haberlerin elenmesi (sanatçı + başlık benzerliği sezgisi ve AI editör kontrolü), görselsiz haberlerin elenmesi, en yeni 10 uygun haberin yayınlanması. Yayında tekrar eden haberler arşivlenir (ilk yayınlanan kalır). 3 günden eski bekleyen kuyruk öğeleri kapatılır, yayınlanmamış AI taslakları ve elenen tekrarlar silinir (soft delete; elle yazılan taslaklara dokunulmaz). Admin → Feed'de "Günlük otomasyonu şimdi çalıştır". Kapatma: `FEED_DAILY_AUTOPUBLISH=off`; kota: `FEED_DAILY_PUBLISH_LIMIT`.
 - Harici (ör. Instagram CDN) kapaklar Firebase'e aynalanıyor; görsel indirme SSRF korumalı.
 - Admin → Feed: "Son 30 günü oluştur ve yayınla" — son 30 günün bekleyen kuyruğu AI ile taslağa çevrilir, kapaklı taslaklar yayınlanır (kapaksızlar beklemede kalır).
 

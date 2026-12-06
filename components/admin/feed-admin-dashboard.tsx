@@ -468,6 +468,8 @@ export function FeedAdminDashboard() {
       const data = (await res.json()) as {
         error?: string;
         enabled?: boolean;
+        staleQueueClosed?: number;
+        staleDraftsDeleted?: number;
         discovered?: number;
         processed?: number;
         published?: number;
@@ -490,7 +492,8 @@ export function FeedAdminDashboard() {
       const dupes =
         (data.queueDuplicates ?? 0) + (data.duplicatesRejected ?? 0) + (data.aiDuplicatesRejected ?? 0);
       setAutoPublishSummary(
-        `${data.discovered ?? 0} yeni kaynak · ${data.processed ?? 0} AI taslak · ${dupes} tekrar elendi · ` +
+        `${(data.staleQueueClosed ?? 0) + (data.staleDraftsDeleted ?? 0)} eski bekleyen temizlendi · ` +
+          `${data.discovered ?? 0} yeni kaynak · ${data.processed ?? 0} AI taslak · ${dupes} tekrar elendi · ` +
           `${data.publishedDuplicatesArchived ?? 0} yayındaki tekrar arşivlendi · ${data.skippedNoImage ?? 0} görselsiz atlandı · ` +
           `${data.published ?? 0}/${data.quota ?? 10} yayınlandı` +
           (data.errors?.length ? ` · ${data.errors.length} uyarı` : '')
@@ -832,7 +835,7 @@ export function FeedAdminDashboard() {
           </div>
           <div className="flex flex-wrap items-center gap-2">
           <span className="text-xs text-muted-foreground">
-            Otomatik: her gün 07:00 · en yeni 10 haber · tekrar ve görselsiz elenir
+            Otomatik: her gün 07:00 · en yeni 10 haber · tekrar ve görselsiz elenir · 3 günden eski bekleyenler silinir
           </span>
           <Button
             size="sm"
