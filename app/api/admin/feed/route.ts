@@ -68,6 +68,9 @@ const createSchema = z.object({
   readingTimeMinutes: z.number().int().min(1).max(60).optional()
 });
 
+// AI taslak üretimi uzun sürebilir
+export const maxDuration = 300;
+
 export async function GET(request: NextRequest) {
   const guard = await guardAdminRead('feed.view');
   if ('error' in guard) return guard.error;
@@ -280,6 +283,14 @@ export async function POST(request: NextRequest) {
     }
     const updated = await bulkUnfeatureFeedPosts(parsedIds.data.ids);
     return NextResponse.json({ success: true, updated });
+  }
+
+  if (action === 'auto-publish-recent') {
+    // Son N günün kuyruğunu AI ile taslağa çevir + kapaklı taslakları yayınla
+    const body = json as { days?: number; queueLimit?: number };
+    const { autoPublishRecentFeed } = await import('@/lib/services/feed-auto-publish');
+    const result = await autoPublishRecentFeed({ days: body.days, queueLimit: body.queueLimit });
+    return NextResponse.json({ success: true, ...result });
   }
 
   if (action === 'process-queue') {

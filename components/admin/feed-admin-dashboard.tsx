@@ -111,6 +111,8 @@ export function FeedAdminDashboard() {
   const [actionId, setActionId] = useState<string | null>(null);
   const [showMissingOnly, setShowMissingOnly] = useState(false);
   const [showQualityLowOnly, setShowQualityLowOnly] = useState(false);
+  const [autoPublishing, setAutoPublishing] = useState(false);
+  const [autoPublishSummary, setAutoPublishSummary] = useState<string | null>(null);
   const [batchProcessing, setBatchProcessing] = useState(false);
   const [batchRemaining, setBatchRemaining] = useState<number | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -447,6 +449,63 @@ export function FeedAdminDashboard() {
     }
   }
 
+  async function autoPublishRecent() {
+    if (
+      !window.confirm(
+        'Son 30 günün bekleyen kuyruğu AI ile taslağa çevrilecek ve kapağı olan tüm incelemedeki haberler YAYINLANACAK. Devam edilsin mi?'
+      )
+    ) {
+      return;
+    }
+    setAutoPublishing(true);
+    setAutoPublishSummary(null);
+    let processed = 0;
+    let published = 0;
+    let skippedNoCover = 0;
+    const errors: string[] = [];
+    try {
+      let remaining = Infinity;
+      let guard = 0;
+      while (guard < 100) {
+        const res = await fetch('/api/admin/feed', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'auto-publish-recent', days: 30 })
+        });
+        const data = (await res.json()) as {
+          error?: string;
+          processed?: number;
+          published?: number;
+          skippedNoCover?: number;
+          remainingQueue?: number;
+          errors?: string[];
+        };
+        if (!res.ok) {
+          errors.push(data.error ?? `HTTP ${res.status}`);
+          break;
+        }
+        processed += data.processed ?? 0;
+        published += data.published ?? 0;
+        skippedNoCover = data.skippedNoCover ?? 0;
+        errors.push(...(data.errors ?? []));
+        const next = data.remainingQueue ?? 0;
+        setBatchRemaining(next);
+        // İlerleme yoksa (hepsi hata) sonsuz döngüye girme
+        if (next === 0 || next >= remaining || (data.processed ?? 0) === 0) break;
+        remaining = next;
+        guard += 1;
+      }
+    } finally {
+      setAutoPublishing(false);
+      setBatchRemaining(null);
+      setAutoPublishSummary(
+        `${processed} taslak oluşturuldu · ${published} haber yayınlandı · ${skippedNoCover} kapaksız taslak beklemede` +
+          (errors.length ? ` · ${errors.length} hata` : '')
+      );
+      await load(showMissingOnly, periodDays);
+    }
+  }
+
   async function processQueueBatch() {
     setBatchProcessing(true);
     try {
@@ -713,8 +772,25 @@ export function FeedAdminDashboard() {
               {(stats?.queuePending ?? 0).toLocaleString('tr-TR')} öğe bekliyor · en eski bekleyenler önce listelenir
             </p>
           </div>
+          <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="default"
+            disabled={autoPublishing || batchProcessing}
+            onClick={() => void autoPublishRecent()}
+          >
+            {autoPublishing ? (
+              <>
+                <Loader2 className="mr-2 size-4 animate-spin" />
+                Oluşturuluyor ve yayınlanıyor
+                {batchRemaining !== null ? ` — ${batchRemaining.toLocaleString('tr-TR')} kaldı` : '…'}
+              </>
+            ) : (
+              'Son 30 günü oluştur ve yayınla'
+            )}
+          </Button>
           {(stats?.queuePending ?? 0) > 0 && (
-            <Button size="sm" disabled={batchProcessing} onClick={() => void processQueueBatch()}>
+            <Button size="sm" variant="outline" disabled={batchProcessing || autoPublishing} onClick={() => void processQueueBatch()}>
               {batchProcessing ? (
                 <>
                   <Loader2 className="mr-2 size-4 animate-spin" />
@@ -725,7 +801,13 @@ export function FeedAdminDashboard() {
               )}
             </Button>
           )}
+          </div>
         </div>
+        {autoPublishSummary && (
+          <p className="mb-4 rounded-lg border border-border bg-muted/30 px-3 py-2 text-sm">
+            {autoPublishSummary}
+          </p>
+        )}
         <div className="space-y-3">
           {queue.length === 0 && (
             <p className="text-sm text-muted-foreground">Bekleyen keşif öğesi yok.</p>
