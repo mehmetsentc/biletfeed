@@ -285,6 +285,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, updated });
   }
 
+  if (action === 'daily-automation') {
+    const { runDailyFeedAutomation } = await import('@/lib/services/feed-daily-automation');
+    const result = await runDailyFeedAutomation();
+    return NextResponse.json({ success: true, ...result });
+  }
+
   if (action === 'auto-publish-recent') {
     // Son N günün kuyruğunu AI ile taslağa çevir + kapaklı taslakları yayınla
     const body = json as { days?: number; queueLimit?: number };

@@ -1,16 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isCronAuthorized } from '@/lib/security/cron-auth';
-import { runEditorialPipeline } from '@/lib/services/feed-editorial';
+import { runDailyFeedAutomation } from '@/lib/services/feed-daily-automation';
 
+// AI editör + görsel aynalama birkaç dakika sürebilir
+export const maxDuration = 300;
+
+/**
+ * Günlük feed otomasyonu (vercel.json: her gün 04:00 UTC = 07:00 TR).
+ * Keşif → AI editör → tekrar ve görsel eleme → en yeni 10 uygun haberi yayınla.
+ */
 export async function GET(request: NextRequest) {
   if (!isCronAuthorized(request)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const batch = Number(request.nextUrl.searchParams.get('batch') ?? '5');
-  // ?external=1 ile harici keşif (Tavily + RSS) aktifleşir
-  const includeExternal = request.nextUrl.searchParams.get('external') !== '0';
-
-  const result = await runEditorialPipeline(batch, includeExternal);
+  const result = await runDailyFeedAutomation();
   return NextResponse.json({ success: true, ...result });
 }
