@@ -3,7 +3,11 @@
  * Bu script migrasyon için doğrudan (non-pooler) bağlantı kullanır.
  *
  * Neon cold start / eşzamanlı Vercel build'lerde varsayılan 10s advisory lock
- * (P1002) sık düşer → retry + opsiyonel lock bypass.
+ * (P1002) düşebilir → bekleyerek yeniden dener. Advisory lock bilerek
+ * KAPATILMAZ: iki build aynı anda migration uygulamasın.
+ *
+ * Vercel'de yalnızca Production build'i migration çalıştırır. Preview build'leri
+ * (PR / branch) prod veritabanının şemasını asla değiştirmez.
  */
 import { config } from 'dotenv';
 import { execSync } from 'child_process';
@@ -14,6 +18,14 @@ config({ path: '.env.local' });
 // Vercel: CI=1 gelir; DATABASE_URL varsa migrate çalışır
 if (process.env.CI === 'true' || process.env.SKIP_MIGRATE === 'true') {
   console.log('[migrate] CI ortamı — migration atlandı');
+  process.exit(0);
+}
+
+// Vercel Preview / Development build'i → migration yok (prod DB'yi korur)
+if (process.env.VERCEL && process.env.VERCEL_ENV !== 'production') {
+  console.log(
+    `[migrate] Vercel ${process.env.VERCEL_ENV ?? 'unknown'} build — migration atlandı (yalnızca production)`
+  );
   process.exit(0);
 }
 
@@ -41,17 +53,14 @@ if (migrateUrl !== poolUrl) {
   console.log('[migrate] Doğrudan Neon bağlantısı kullanılıyor (pooler atlandı)');
 }
 
-const maxAttempts = 3;
+const maxAttempts = 4;
 
-function runMigrate(disableAdvisoryLock: boolean): void {
+function runMigrate(): void {
   execSync('prisma migrate deploy', {
     stdio: 'inherit',
     env: {
       ...process.env,
-      DATABASE_URL: migrateUrl,
-      ...(disableAdvisoryLock
-        ? { PRISMA_SCHEMA_DISABLE_ADVISORY_LOCK: '1' }
-        : {})
+      DATABASE_URL: migrateUrl
     },
     cwd: process.cwd()
   });
@@ -59,16 +68,12 @@ function runMigrate(disableAdvisoryLock: boolean): void {
 
 let lastError: unknown;
 for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-  const disableLock = attempt === maxAttempts;
   try {
     if (attempt > 1) {
-      console.log(
-        `[migrate] yeniden deneme ${attempt}/${maxAttempts}` +
-          (disableLock ? ' (advisory lock kapalı)' : '')
-      );
-      execSync('sleep 3');
+      console.log(`[migrate] yeniden deneme ${attempt}/${maxAttempts}`);
+      execSync(`sleep ${attempt * 5}`);
     }
-    runMigrate(disableLock);
+    runMigrate();
     process.exit(0);
   } catch (err) {
     lastError = err;
