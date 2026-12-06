@@ -15,6 +15,7 @@ import {
   createUserWithEmailAndPassword,
   signOut as firebaseSignOut,
   sendPasswordResetEmail,
+  sendEmailVerification,
   updateProfile,
   EmailAuthProvider,
   reauthenticateWithCredential,
@@ -153,6 +154,23 @@ async function handleSignedInUser(
   } catch (err) {
     const isRateLimited =
       err instanceof SessionEstablishError && err.code === 'rate_limited';
+
+    // Doğrulanmamış e-posta mevcut bir hesaba bağlanmaya çalışıyor:
+    // doğrulama e-postası gönder, sunucu oturumu açma.
+    if (err instanceof SessionEstablishError && err.code === 'EMAIL_NOT_VERIFIED') {
+      try {
+        await sendEmailVerification(fbUser);
+      } catch {
+        // ignore (ör. too-many-requests)
+      }
+      // Firebase oturumu kapatılmaz: aksi halde onAuthStateChanged(null) hata
+      // mesajını siler. Sunucu oturumu (çerez) zaten verilmedi.
+      return {
+        profile: buildFallbackUser(fbUser),
+        sessionReady: false,
+        sessionError: err.message
+      };
+    }
 
     // Panelde başarısız establish sonrası çerezi silme — middleware /giris'e atar,
     // PanelAuthRedirect geri gönderir → sürekli sayfa yenileme.
@@ -526,6 +544,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         password
       );
       await updateProfile(credential.user, { displayName });
+      try {
+        await sendEmailVerification(credential.user);
+      } catch {
+        // doğrulama e-postası gönderilemese de kayıt tamamlanır
+      }
     },
     []
   );

@@ -5,6 +5,19 @@ import {
 import { ROLES } from '@/lib/auth/roles';
 import { prisma, isDatabaseConfigured } from '@/lib/db/prisma';
 
+/**
+ * Doğrulanmamış e-posta ile, aynı e-postaya sahip başka bir DB hesabına
+ * (misafir alıcı, organizatör sahibi, admin) bağlanma denemesi.
+ * Hesap ele geçirmeyi önlemek için oturum açılmaz; kullanıcı e-postasını doğrulamalı.
+ */
+export class EmailVerificationRequiredError extends Error {
+  readonly code = 'EMAIL_NOT_VERIFIED';
+  constructor() {
+    super('E-posta doğrulaması gerekli');
+    this.name = 'EmailVerificationRequiredError';
+  }
+}
+
 function isGuestFirebaseUid(uid: string | null | undefined): boolean {
   return Boolean(uid?.startsWith('guest-'));
 }
@@ -32,13 +45,24 @@ async function claimGuestAccountIfNeeded(
   });
 }
 
-/** Firebase uid + e-posta ile DB kullanıcısını eşleştir / oluştur */
-export async function syncUserToDB(uid: string, email: string): Promise<string> {
+/**
+ * Firebase uid + e-posta ile DB kullanıcısını eşleştir / oluştur.
+ *
+ * Güvenlik: E-posta ile mevcut bir hesaba bağlanma (misafir sipariş hesabını
+ * devralma, organizatör/admin hesabına erişim) ve bootstrap süper admin rolü
+ * YALNIZCA Firebase'de doğrulanmış e-postalarda yapılır. Aksi halde
+ * `EmailVerificationRequiredError` fırlatılır.
+ */
+export async function syncUserToDB(
+  uid: string,
+  email: string,
+  emailVerified: boolean
+): Promise<string> {
   if (!isDatabaseConfigured()) {
-    return bootstrapRoleForEmail(email);
+    return emailVerified ? bootstrapRoleForEmail(email) : ROLES.USER;
   }
+  const normalizedEmail = email.trim().toLowerCase();
   try {
-    const normalizedEmail = email.trim().toLowerCase();
 
     // Önce gerçek oturum uid, yoksa e-posta (misafir sipariş hesabı)
     const byUid = await prisma.user.findFirst({
@@ -51,19 +75,19 @@ export async function syncUserToDB(uid: string, email: string): Promise<string> 
           where: { email: normalizedEmail, deletedAt: null },
           select: { id: true, role: true, firebaseUid: true }
         });
+    if (byEmail && !emailVerified) {
+      throw new EmailVerificationRequiredError();
+    }
     const existing = byUid ?? byEmail;
+    const isBootstrapAdmin =
+      emailVerified && isBootstrapSuperAdminEmail(normalizedEmail);
 
     if (existing) {
       await claimGuestAccountIfNeeded(existing, uid);
 
-      const role = isBootstrapSuperAdminEmail(normalizedEmail)
-        ? ROLES.SUPER_ADMIN
-        : existing.role;
+      const role = isBootstrapAdmin ? ROLES.SUPER_ADMIN : existing.role;
 
-      if (
-        isBootstrapSuperAdminEmail(normalizedEmail) &&
-        existing.role !== ROLES.SUPER_ADMIN
-      ) {
+      if (isBootstrapAdmin && existing.role !== ROLES.SUPER_ADMIN) {
         await prisma.user.update({
           where: { id: existing.id },
           data: { role: ROLES.SUPER_ADMIN }
@@ -95,7 +119,7 @@ export async function syncUserToDB(uid: string, email: string): Promise<string> 
       return role;
     }
 
-    const role = bootstrapRoleForEmail(normalizedEmail);
+    const role = isBootstrapAdmin ? ROLES.SUPER_ADMIN : ROLES.USER;
     await prisma.user.create({
       data: {
         firebaseUid: uid,
@@ -105,7 +129,9 @@ export async function syncUserToDB(uid: string, email: string): Promise<string> 
       }
     });
     return role;
-  } catch {
-    return bootstrapRoleForEmail(email);
+  } catch (err) {
+    if (err instanceof EmailVerificationRequiredError) throw err;
+    // DB hatasında rol yükseltme yok — en düşük yetki
+    return ROLES.USER;
   }
 }

@@ -6,7 +6,10 @@ import {
   PANEL_SESSION_COOKIE_NAME,
   getSessionCookieOptions
 } from '@/lib/auth/session-cookie';
-import { syncUserToDB } from '@/lib/auth/sync-user';
+import {
+  EmailVerificationRequiredError,
+  syncUserToDB
+} from '@/lib/auth/sync-user';
 import { verifyIdTokenViaRestApi } from '@/lib/auth/verify-id-token';
 import { rateLimitOrNull } from '@/lib/security/rate-limit';
 
@@ -25,13 +28,23 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Token gerekli' }, { status: 400 });
     }
 
-    const { uid, email } = await verifyIdTokenViaRestApi(idToken);
-    const role = await syncUserToDB(uid, email);
+    const { uid, email, emailVerified } = await verifyIdTokenViaRestApi(idToken);
+    const role = await syncUserToDB(uid, email, emailVerified);
 
     const response = NextResponse.json({ success: true, role });
     setUnifiedAuthCookies(response, uid, email, role, SESSION_EXPIRES_MS);
     return response;
   } catch (err) {
+    if (err instanceof EmailVerificationRequiredError) {
+      return NextResponse.json(
+        {
+          error:
+            'Bu e-posta adresiyle kayıtlı bir hesap var. Devam etmek için e-postanıza gönderilen doğrulama bağlantısına tıklayın.',
+          code: err.code
+        },
+        { status: 403 }
+      );
+    }
     const message =
       err instanceof Error && err.message.includes('NEXTAUTH_SECRET')
         ? 'Sunucu oturum anahtarı yapılandırılmamış (NEXTAUTH_SECRET).'

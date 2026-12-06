@@ -58,7 +58,9 @@ async function establishWithRetry(
   } catch (err) {
     if (
       err instanceof SessionEstablishError &&
-      (err.code === 'firebase_admin_missing' || err.code === 'rate_limited')
+      (err.code === 'firebase_admin_missing' ||
+        err.code === 'rate_limited' ||
+        err.code === 'EMAIL_NOT_VERIFIED')
     ) {
       throw err;
     }
