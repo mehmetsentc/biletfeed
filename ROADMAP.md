@@ -69,6 +69,10 @@
   - KVKK: anonim ziyaretçide kişisel veri yok (IP ham saklanmaz; gerekiyorsa günlük tuzlu hash ve kısa saklama); oturum açmış kullanıcı kimliği yalnızca sunucuda oturumdan alınır; aydınlatma metni ve çerez tercihine bağlılık; saklama süreleri dokümante.
   - `feed_views` maliyeti: ≈150–200 B/satır (indeksler dahil); günde 10 bin görüntülenme ≈ yılda 0,5–0,7 GB → ham kayıt + günlük özet + saklama süresi bu görevde uygulanır. Eski sayaç değerleri (`feed_posts.view_count`) korunur.
 - [ ] **Feed kişiselleştirme:** `feed_views.user_id` hiç doldurulmuyor → "görülmüş" sıralaması fiilen çalışmıyor (main'de de). Gelecekte sinyaller: görüntülenen/okunan haberler, takip edilen sanatçı ve organizatörler, favori etkinlikler, tercih edilen şehirler, ilgi kategorileri, izlenen videolar. Kurallar: kullanıcı kimliği yalnızca sunucu tarafında mevcut oturum çerezinden (`verifySessionCookie`) alınır, istemciden gelen `user_id` kabul edilmez; anonim kullanıcı için kişisel veri toplanmaz. Bu aşamada geliştirilmeyecek.
+- [ ] Preview'da `robots.txt`/`sitemap.xml` `https://localhost:3000` gösteriyor (site URL değişkeni Preview kapsamında yok; production doğru). Preview kapsamına site URL'si eklenmeli (production'a dokunmadan)
+- [ ] `/profil` oturumsuz ziyaretçiye sayfa iskeletini gösteriyor (yönlendirme istemcide); `/biletlerim` gibi sunucu tarafı yönlendirme ile tutarlı hale getir (veri sızıntısı gözlenmedi)
+- [ ] `/mekanlar` ≈3,2 MB HTML (sayfalama / istemciye gönderilen veri azaltılmalı) — GÖREV 08
+- [ ] İngilizce sayfa başlıkları: `/giris` "Log In", `/kayit` "Sign Up", `/giris-terminal` "Entry Gate" → Türkçe (GÖREV 08)
 - [ ] Repo hijyeni: mobileprovision, plist, ekran görüntüleri, ölü `/dashboard`, `lib/auth/bootstrap-admins.ts` içindeki kişisel e-postayı env'e taşı
 
 ## P3
