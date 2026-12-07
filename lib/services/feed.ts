@@ -1,6 +1,7 @@
 import type { FeedPostStatus, FeedPostType, Prisma } from '@prisma/client';
 import { prisma, ensureDbConnection, isDatabaseConfigured } from '@/lib/db/prisma';
 import { uniqueSlug } from '@/lib/utils/slug';
+import { DatabaseWriteBlockedError } from '@/lib/runtime/deployment-env';
 import {
   DEFAULT_FEED_CATEGORIES,
   FEED_AUTHOR_NAME,
@@ -125,12 +126,32 @@ function mapPostCard(row: Prisma.FeedPostGetPayload<{ select: typeof postCardSel
   };
 }
 
+/**
+ * Varsayılan feed kategorilerinin var, aktif ve güncel olmasını sağlar.
+ * Önce okur; yalnızca eksik ya da farklı olan kategoriye yazar (kalıcı durumda
+ * sıfır yazma). Eskiden `/feed` her render'ında 6 upsert çalıştırıyordu.
+ * Preview salt okunur modunda yazma engellenirse sayfa bozulmaz, atlanır.
+ */
 export async function ensureFeedCategories(): Promise<void> {
   if (!isDatabaseConfigured()) return;
 
   try {
     await ensureDbConnection();
+    const existing = await prisma.feedCategory.findMany({
+      where: { slug: { in: DEFAULT_FEED_CATEGORIES.map((c) => c.slug) } },
+      select: { slug: true, name: true, description: true, sortOrder: true, isActive: true, deletedAt: true }
+    });
+    const bySlug = new Map(existing.map((row) => [row.slug, row]));
     for (const cat of DEFAULT_FEED_CATEGORIES) {
+      const row = bySlug.get(cat.slug);
+      const upToDate =
+        row &&
+        row.name === cat.name &&
+        row.description === cat.description &&
+        row.sortOrder === cat.sortOrder &&
+        row.isActive &&
+        row.deletedAt === null;
+      if (upToDate) continue;
       await prisma.feedCategory.upsert({
         where: { slug: cat.slug },
         create: {
@@ -150,6 +171,10 @@ export async function ensureFeedCategories(): Promise<void> {
     }
   } catch (error) {
     if (isFeedDbUnavailable(error)) return;
+    if (error instanceof DatabaseWriteBlockedError) {
+      console.warn('[feed] kategori senkronu preview salt okunur modunda atlandı');
+      return;
+    }
     throw error;
   }
 }
