@@ -39,6 +39,7 @@ SKIP_MIGRATE=true npx next build   # DB'siz yerel build doğrulaması
 - **Kapı kodu oturumu** (`scope: 'scanner'`): yalnızca tarama uçlarında geçerli (`verifyScannerCapableSession`). Varsayılan `verifySessionCookie` / `verifyPanelSessionCookie` scanner oturumlarını reddeder. Yeni bir panel/organizatör API'si yazarken scanner oturumunu kabul ETMEYİN.
 - **Admin**: her `app/admin/**/page.tsx` `enforceAdminPageAccess(path)` çağırır; API'ler `requireAdminPermission`. Yeni admin sayfasına izin kontrolü ekleyin.
 - **DB yazmaları asla otomatik yeniden denenmez** (`lib/db/connection-policy.ts`); render içinde `void` ile DB işi yapılmaz. Bkz. `docs/DECISIONS.md`.
+- **Ortam ayrımı `VERCEL_ENV` ile** (`lib/runtime/deployment-env.ts`); `NODE_ENV` Preview'da da `production`dır. Canlı ödeme/iade/fatura yalnızca production; Preview salt okunur ve e-posta/push göndermez. Yeni bir dış yan etki (PSP, fatura, mesajlaşma) eklerken bu korumayı kullanın.
 - **Uzak görsel indirme** sunucuda yalnızca `fetchPublicImageBuffer` ile (SSRF koruması).
 - **JSON-LD** yalnızca `serializeJsonLd` / `<JsonLd>` ile gömülür.
 - **Ödeme callback'leri**: tutar ve imza doğrulaması; `fulfillPaidOrder` sipariş satırını `FOR UPDATE` ile kilitler; iade biletleri PSP çağrısından önce atomik sahiplenir.

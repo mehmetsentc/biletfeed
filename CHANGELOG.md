@@ -1,5 +1,24 @@
 # Değişiklik Günlüğü
 
+## 2026-12-07 — GÖREV 01.2, dal `claude/dazzling-gates-ob9pb1` (production'a ALINMADI)
+
+### Güvenlik — bağımlılıklar
+- `npm audit` (kilit dosyası, tümü): 46 paket girdisi / 23 tekil advisory (2 kritik, 34 high-girdi) → 19 girdi / 17 advisory (0 kritik). Production ağacı: 43 → 19.
+- vitest 3.2.7 → 5.1.2 (yalnızca geliştirme): tinypool GHSA-5gmw-xhrv-c9v3, GHSA-85c8-ppgw-ccpr (kritik), @vitest/mocker GHSA-82fw-gwwq-j7x9, GHSA-qxg6-89mg-rqv8. `vitest.config.ts`'e oxc JSX ayarı.
+- @tiptap/* 3.27.1 → 3.35.2: GHSA-j95f-988m-3j2f (high, ReDoS), GHSA-cp6q-959q-f8rh; mevcut peer sürüm uyumsuzluğu giderildi.
+- Vercel `installCommand`: `npm install` → `npm ci`.
+- Kalan (ana sürüm gerektiren, production'da istek yoluyla erişilemeyen): postcss (next'in derleme bağımlılığı; GHSA-6g55-p6wh-862q, GHSA-r28c-9q8g-f849, GHSA-fxqj-rqcc-2cmp, GHSA-qx2v-qp2m-jg93), @grpc/grpc-js 1.9 (firebase istemci SDK'sı; GHSA-m9gg-hp2v-232j, GHSA-f596-whhp-79r4), effect / deepmerge-ts (Prisma CLI config; GHSA-7589-6fvf-x4pw, GHSA-ggr8-5vv4-36mx), qs / uuid (iyzipay → postman-request; GHSA-q8mj-m7cp-5q26, GHSA-x5fp-wj9c-mxmx, GHSA-4mjr-xmp4-gh2g, GHSA-6pq8-jhm2-2vcw, GHSA-w5hq-g745-h8pq), glob / minimatch (google-gax → rimraf; çalışma zamanında yüklenmiyor; GHSA-3g3m-2fjr-6pw4, GHSA-c6wh-w8c3-cv3g, GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4).
+
+### Ortam izolasyonu
+- `lib/runtime/deployment-env.ts`: `VERCEL_ENV` tabanlı, fail-closed korumalar. Preview/yerelde canlı ödeme, iade ve e-fatura reddedilir (iyzico yalnızca sandbox); Preview'da e-posta/push gönderilmez ve Prisma salt okunurdur (`PREVIEW_DB_ISOLATED`, `PREVIEW_OUTBOUND_MESSAGES` ile açılır). Production davranışı değişmez.
+- `/feed` her render'da kategori upsert'i yapmıyor (yalnızca fark varsa).
+
+### Sağlık
+- `/api/health` (liveness) ve `/api/health/ready` (DB readiness; önbellek, single-flight, zaman aşımı, rate limit; hassas bilgi yok).
+
+### Dokümantasyon
+- STATUS, ROADMAP (finansal risk P1'leri, bildirim sistemi P1, analitik mimarisi ve kişiselleştirme P2, dağıtık rate limit P2), DECISIONS (ortam izolasyonu, feed metrik tanımı, bağımlılık politikası), KB 00 (env kapsamları, Neon MCP talimatı, Preview DB önerisi, health, rollback), KB 02 (iyzico sandbox kurulumu, ortam koruması).
+
 ## 2026-12-07 — GÖREV 01.1, dal `claude/dazzling-gates-ob9pb1` (production'a ALINMADI)
 
 ### Veritabanı

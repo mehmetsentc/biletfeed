@@ -46,11 +46,30 @@
   - Build CPU 0,50
   - Provisioned Memory 0,43
   - Fast Origin Transfer 0,32
+- **Ortam izolasyonu (GÖREV 01.2, `lib/runtime/deployment-env.ts`):** Ortam `VERCEL_ENV` ile belirlenir (`NODE_ENV` Preview'da da `production`, yetmez). VERCEL_ENV yoksa ortam `development` sayılır (fail-closed).
+
+| Yan etki | production | preview | yerel / bilinmeyen |
+|---|---|---|---|
+| Ödeme/iade (PSP) | canlı | yalnızca iyzico sandbox + mock | yalnızca iyzico sandbox + mock |
+| e-Fatura / e-Arşiv / Paraşüt | canlı | kapalı (`null`, "atlandı") | kapalı (mock serbest) |
+| E-posta (Resend), push (FCM) | açık | kapalı (`PREVIEW_OUTBOUND_MESSAGES=true` ile açılır) | açık (geliştiricinin anahtarı) |
+| DB yazması | açık | **salt okunur** (`PREVIEW_DB_ISOLATED=true` ile açılır) | açık |
+| Vercel cron | çalışır | çalışmaz (Vercel cron yalnızca production'ı tetikler) | — |
+
+  - `PREVIEW_DB_ISOLATED=true` yalnızca Preview'a production'dan ayrı bir veritabanı (Neon branch) bağlandığında verilmelidir. Salt okunur modda giriş (kullanıcı senkronu), sepet, favori gibi yazma gerektiren akışlar Preview'da bilinçli olarak hata verir; GET sayfaları çalışır (yerel Preview benzetimi: 110 statik rota, 0 adet 5xx).
+  - Readiness ucu (`/api/health/ready`) yanıtında `environment` alanı ile çalışma zamanında hangi ortamın algılandığı doğrulanabilir.
+- **Env kapsamları (yalnızca isimler, 2026-12-07; MCP yanıtı 115 kaydın 47'sinin adını kısalttı, 14'ünü hiç döndürmedi — tam tablo için Vercel → Settings → Environment Variables):**
+  - Preview + Production: `IYZICO_API_KEY`, `IYZICO_SECRET_KEY`, `IYZICO_BASE_URL`, `PARASUT_*` (9), `EINVOICE_ENABLED/PROVIDER/SANDBOX/FAIL_SOFT/EFATURA_ENABLED/EFATURA_MOCK`, `ACCOUNTING_VAT_RATE`, `COMPANY_IBAN`, `TAVILY_API_KEY`, `NEXT_PUBLIC_ADMIN_URL`, `NEXT_PUBLIC_GIRIS_URL`.
+  - Yalnızca Production: `PAYMENT_PROVIDER`, `EINVOICE_USERNAME`, `EINVOICE_PASSWORD`.
+  - Development + Preview: `GEMINI_API_KEY`, `GEMINI_MODEL`, `AI_ENABLED`; yalnızca Preview: `SCRAPER_AI_ENABLED`.
+  - `DATABASE_URL`, `FIREBASE_*`, `RESEND_API_KEY`, `CRON_SECRET`, `NEXTAUTH_SECRET` kapsamları bu yanıtta okunamadı (kısaltılmış). Preview'ın production DB'sine bağlı olduğu GÖREV 01.1'de build logundan (pooler adresi) görüldü. Projede `DIRECT_URL`/`DIRECT_DATABASE_URL` görülmedi (migration doğrudan adresi pooler adresinden türetiyor).
+  - Not: Preview'da `PAYMENT_PROVIDER` tanımsız olduğundan varsayılan `iyzico` (NODE_ENV=production) — kod koruması bu yüzden kritik.
 - **Rollback:** Vercel'de önceki production deployment'lar "rollback candidate" olarak işaretli. Promote ve rollback dashboard'dan veya Vercel MCP ile yapılabilir (onay gerekir).
 
 ## Neon PostgreSQL
 - **Bağlantı:** Tek env `DATABASE_URL` (Neon pooler URL). Şemada `directUrl` yok.
   - Migration script'i pooler URL'inden `-pooler` kısmını çıkararak direct URL türetiyor (`scripts/migrate-deploy.ts:31-37`) ya da `DIRECT_DATABASE_URL` kullanıyor.
+- **Sağlık uçları:** `/api/health` (liveness, DB'siz), `/api/health/ready` (readiness: `SELECT 1`, 10 sn önbellek, single-flight, 2 sn zaman aşımı, 60/dk/IP; 200/503; yanıtta yalnızca durum + ortam adı). `/api/auth/health` auth yapılandırma kontrolüdür, DB'ye bakmaz. Uptime izleyicisi `/api/health/ready`'yi 1–5 dk aralıkla çağırmalı.
 - **Prisma client:** `lib/db/prisma.ts` — süreç başına tek istemci (production dahil `globalThis`), `lib/db/connection-policy.ts` bağlantı politikası ile genişletilmiş (2026-12-07, GÖREV 01):
   - `buildDatasourceUrl`: env'de açıkça yoksa `pgbouncer=true` ve `max_idle_connection_lifetime=60` ekler. `connection_limit` / `pool_timeout` değiştirilmez (production'da Prisma varsayılanı: limit 5, timeout 10 sn — hata mesajlarından).
   - Ölçülen Prisma 6.19.3 davranışı (yerel PostgreSQL 16): varsayılan modda ölü bağlantı `findFirst`/`findMany`/`create`/ham sorgu hatasında havuzdan **atılmıyor** (istemci kalıcı P1017); `pgbouncer=true` modunda ilk hatada atılıyor.
@@ -73,10 +92,20 @@
 | Neon compute autosuspend, aktif bağlantı, yavaş sorgu | BLOCKED (Neon MCP yetkilendirilmedi) |
 
 - **Rollback planı (GÖREV 01 → production):**
-  - Şu anki production: `dpl_8JLwdRHpQseHy1Dxt3MJZkRYD3Qu` (commit `af01792`, rollback candidate). Aday: dalın merge commit'i (yeni migration yok → şema geri alma gerekmez).
+  - Şu anki production: `dpl_8JLwdRHpQseHy1Dxt3MJZkRYD3Qu` (commit `af01792`, rollback candidate; 2026-12-07 GÖREV 01.2'de yeniden doğrulandı). Aday: dalın merge commit'i (yeni migration yok → şema geri alma gerekmez).
+  - **Rollback yalnızca kodu geri alır:** deploy sonrası oluşan siparişler, ödemeler, biletler, faturalar, gönderilen e-posta/push ve DB satırları geri alınmaz. Rollback kararı sonrası bu kayıtlar ayrıca (salt okunur sorgularla) incelenir.
+  - Bu sürümle değişen build ayarı: `vercel.json` `installCommand: npm ci` (rollback eski deployment'ı kullandığı için etkilenmez).
   - Yöntem: Vercel "Instant Rollback" (dashboard ya da Vercel MCP `request_rollback`) ile `dpl_8JLwdRH…`'a; ardından `main`'de revert commit'i. Kod geri alınınca DB'de geri alınacak değişiklik yok (yalnızca `feed_views` satırları ve sayaç artışları kalır).
   - Rollback koşulları (trafiğe göre normalize; önceki taban: 90 günde 12 P1017/P2024 olayı ≈ 0,13/gün): 5xx oranı deploy öncesi 24 saatlik ortalamanın 2 katını aşarsa; herhangi bir ödeme callback'inde 500 (`callback_failed` audit logu) veya bilet üretilmemiş ödenmiş sipariş; `[db] connection_error` içinde `healthy:false` tekrarlanırsa ya da P2024 1 saatte 3'ü geçerse; cron 300 sn zaman aşımı; feed/etkinlik sayfalarında p95 yanıt süresi 2 katına çıkarsa.
   - Gözlem: **15 dk** — deploy READY, ana sayfa/etkinlik/feed/giriş 200, runtime errors boş, `[db] connection_error` araması. **1 sa** — 5xx oranı, P1017/P2024 sayısı, `/api/feed/*/view` 2xx/429 oranı, varsa ödeme callback'leri. **24 sa** — 07:00 ve 15:00 UTC hatırlatma cron'ları, `expire-orders`, `gate-open-reminders`, gece muhasebe cron'u süreleri. **7 gün** — P1017/P2024 toplamı (hedef: tabandan düşük), `healProbes` dağılımı, maliyet (Fluid Active CPU, ISR Writes). İzleme sürekli değildir: bu kontroller elle (Vercel logları/MCP) yapılır.
+- **Neon MCP bağlantısı (BLOCKED — kullanıcı işlemi gerekir):**
+  1. claude.ai → Ayarlar → Bağlayıcılar (Connectors) → Neon → Bağlan; OAuth ekranında yalnızca BiletFeed'in Neon projesini/organizasyonunu seçin. Bu oturumda Neon eklentisi "kimlik doğrulama gerekiyor" durumunda.
+  2. En düşük yetki: Neon MCP OAuth hesap düzeyinde yetki verir (proje oluşturma/silme dahil araçlar içerir). İlk aşama için önerilen: MCP'yi yalnızca okuma araçlarıyla kullanmak ve her yazma aracını onaysız çalıştırmamak; mümkünse Neon'da yalnızca bu projeye erişimi olan ayrı bir üye/organizasyon. Veritabanı düzeyinde ayrıca salt okunur rol: `CREATE ROLE bf_readonly LOGIN PASSWORD '…'; GRANT pg_read_all_data, pg_monitor TO bf_readonly;` (`pg_monitor` → `pg_stat_activity`/`pg_stat_statements` okuma). Rol parolası sohbete yazılmaz.
+  3. Erişim sonrası salt okunur kontrol listesi: PostgreSQL sürümü (`SHOW server_version`), compute boyutu/autoscaling ve autosuspend süresi (konsol/API), aktif bağlantılar (`SELECT state, count(*) FROM pg_stat_activity GROUP BY 1`), uzun sorgular (`… WHERE state<>'idle' AND now()-query_start > interval '30 s'`), yavaş sorgular (`pg_stat_statements` varsa `ORDER BY mean_exec_time DESC LIMIT 20`), `connect_timeout`/`sslmode` (URL parametreleri, değer raporlanmadan), DB boyutu (`pg_database_size`), index kullanımı (`pg_stat_user_indexes` idx_scan=0) ve eksik index (`email_deliveries(order_id, template)`), kaynak tüketimi ve günlük/aylık maliyet (Neon konsolu → Billing/Usage).
+  4. Ödeme tutarlılığı (salt okunur, GÖREV 03 öncesi envanter; hiçbir kayda müdahale edilmez):
+     - Ödenmiş ama biletsiz: `SELECT id, created_at, payment_provider FROM orders o WHERE status='paid' AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM purchased_tickets t WHERE t.order_id=o.id);`
+     - Tahsil edilmiş olabilecek iptaller: `SELECT id, created_at FROM orders o WHERE status='cancelled' AND payment_id IS NOT NULL AND deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM purchased_tickets t WHERE t.order_id=o.id);` → her biri iyzico panelinden (retrieve) doğrulanmalı.
+- **Preview için izole veritabanı (öneri, onay bekliyor):** Neon branch (copy-on-write; production'dan anlık kopya). Maliyet: branch'in yalnızca farklılaşan verisi depolama olarak, compute'u çalıştığı süre kadar ücretlenir; Neon planındaki branch kotası içinde kalır (plan/kota konsolda doğrulanmalı). **KVKK:** normal branch gerçek müşteri verisini (e-posta, telefon, sipariş) içerir → Preview'a doğrudan verilmemeli. Önerilen: *schema-only branch* (veri kopyalamaz) + sentetik test verisi (`npm run db:seed`), ya da branch üzerinde anonimleştirme. Bağlandıktan sonra Preview kapsamında `DATABASE_URL` ve `PREVIEW_DB_ISOLATED=true` tanımlanır (production değişkenlerine dokunulmaz).
 - **Şema:** 66 model, 36 enum (`prisma/schema.prisma`). Migration'lar `prisma/migrations` altında, 38 adet. Baseline yok; temel tablolar `db push` ile kurulmuş.
 - **Yerel geliştirme:** `docker-compose.yml` (Postgres 16) ve `.env.local`.
   - `npm run db:push`, `db:migrate`, `db:seed`, `db:studio`: hepsi `dotenv -e .env.local` ile çalışıyor.

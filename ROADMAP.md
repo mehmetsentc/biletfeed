@@ -11,6 +11,7 @@
 ## Görev sırası (kullanıcı onaylı, 2026-12-07)
 - [x] **GÖREV 01** — P2024/P1017 DB stabilizasyonu (dalda; Preview + production onayı bekliyor)
 - [x] **GÖREV 01.1** — Production readiness doğrulaması (rapor sunuldu; production onayı bekliyor)
+- [x] **GÖREV 01.2** — Güvenlik denetimi, ortam izolasyonu, release gate (rapor sunuldu; production onayı bekliyor)
 - [ ] **GÖREV 02** — Ödeme sonrası stok yetersizliğinde güvenli otomatik iade
 - [ ] **GÖREV 03** — iyzico ödeme mutabakat sistemi
 - [ ] **GÖREV 04** — Baseline migration ve şema güvenliği
@@ -22,15 +23,26 @@
 ## GÖREV 01 sonrası izleme
 - [x] Preview'da smoke test (GET; Preview production verisini kullanıyor)
 - [ ] Production onayı sonrası 15 dk / 1 sa / 24 sa / 7 gün gözlem planı (`docs/kb/00-altyapi-vercel-neon-storage.md` → Rollback planı); 7 gün Vercel loglarında `[db] connection_error` ve P1017/P2024 sayısını izle (önceki: 90 günde 12 olay)
-- [ ] Neon MCP yetkisi gelince: compute autosuspend süresi, aktif bağlantı sayısı, yavaş sorgular
+- [ ] Neon MCP yetkisi gelince: KB `00-altyapi` → "Neon MCP bağlantısı" kontrol listesi (sürüm, compute, autosuspend, bağlantılar, yavaş sorgular, boyut, index, maliyet) ve salt okunur ödeme tutarlılığı sorguları
 
 ## P1
-- [ ] **Hatırlatma cron'ları:** 24 saat hatırlatması yalnızca 06–08 / 14–16 UTC başlangıçlı etkinlikleri kapsıyor → saatlik çalıştırma veya "gönderildi" işaretiyle pencere; bildirim kullanıcı+etkinlik başına tekil; `take` üstü için sayfalama; yarıda kesilen çalıştırma telafisi
-- [ ] Vercel build'indeki `npm install` açıkları (46, 2 kritik) — `npm ci` kullanımı ve audit
-- [ ] DB sağlık ucu (yalnızca `SELECT 1`, kimlik/limit korumalı) — uptime izleme için
+- [ ] **Finansal risk 1 — tahsil edilmiş ama biletsiz sipariş** (`status=paid`, bilet yok): otomatik onarılmıyor; callback `alreadyFulfilled` + 0 bilet döner (entegrasyon testinde BELGELEME). Tespit sorgusu ve iyzico `retrieve` ile doğrulama, güvenli bilet üretimi veya iade kararı → **GÖREV 03**. Mevcut production kayıtları: Neon erişimi olmadığı için kontrol edilemedi (BLOCKED).
+- [ ] **Finansal risk 2 — tahsil edilmiş ama bilet de iade de oluşmamış sipariş** (iptal edilmiş sipariş PSP'de tahsil edilmiş; kullanıcının aynı etkinlikte başka ödenmiş siparişi var → bilet üretilmiyor, iade işaretlenmiyor; ayrıca ödeme sonrası stok yetersizliği) → güvenli otomatik iade **GÖREV 02**, mutabakat **GÖREV 03**.
+- [ ] Bu iki risk giderilip iyzico sandbox ile uçtan uca ödeme testleri tamamlanana kadar canlı bilet satışı "güvenli" olarak onaylanmaz.
 - [ ] iyzico mutabakat cron'u: `pending` + ödeme oturumu olan siparişler için `retrieve` (GÖREV 03)
-- [ ] Ödeme sonrası stok yetersizse otomatik iade (GÖREV 02)
+- [ ] **Preview izolasyonu (kullanıcı onayı):** Preview için Neon schema-only branch + sentetik veri, Preview kapsamında iyzico sandbox anahtarları; ardından `PREVIEW_DB_ISOLATED=true`. Kod koruması (salt okunur + canlı işlem engeli) GÖREV 01.2'de eklendi.
+- [ ] **Bildirim/hatırlatma sistemi düzeltmesi** (mimari baştan yazılmadan):
+  - 24 saat hatırlatması yanlış pencere: cron 07:00/15:00 UTC + 23–25 saat penceresi → yalnızca 06–08 / 14–16 UTC başlangıçlı etkinlikler; 2 saat (saatlik, 1,5–2,5 saat) ve kapı açılış (10 dk cron, 20 dk pencere → çift bildirim) hatırlatmaları da gözden geçirilecek
+  - Europe/Istanbul saat dilimi: gösterim ve "yarın" hesapları; UTC ↔ yerel dönüşümlerinin tek yardımcıdan yapılması
+  - Kullanıcı + etkinlik + şablon bazında tekillik (aynı etkinlikte birden fazla siparişi olan kullanıcıya tek bildirim), bildirim idempotency anahtarı
+  - 100/200 `take` sınırının üstü için sayfalama; cron yarıda kesilirse kaldığı yerden devam ("gönderildi" kaydı ile)
+  - Başarısız bildirimlerin sınırlı ve güvenli tekrarı (yalnızca gönderilmediği kesin olanlar), push/e-posta tercihlerine uyum
+  - Bildirim kayıtları, cron çalışma süresi ve sonuç metrikleri (izlenebilirlik)
+- [ ] Production'daki kalan bağımlılık açıkları (GÖREV 01.2 değerlendirmesi: hiçbiri production'da istek yoluyla erişilebilir değil) — çözümleri ana sürüm gerektiriyor, kullanıcı onayıyla ayrı görevler: Next.js 16 (postcss), Prisma 7 (effect, deepmerge-ts — yalnızca CLI), firebase istemci SDK'sının @grpc/grpc-js 1.9 bağımlılığı (sunucu tarafında kullanılmıyor), iyzipay → postman-request (qs/uuid; erişilmeyen fonksiyonlar)
 - [x] DB havuzu / P2024-P1017 (GÖREV 01 — `connection_limit` bilerek değiştirilmedi; ölçüm sonrası gerekirse ayrıca karar)
+- [x] Vercel build açıkları: kritik 2 → 0 (vitest 5), tiptap yaması, `npm ci` (GÖREV 01.2)
+- [x] DB readiness ucu `/api/health/ready` (GÖREV 01.2)
+- [ ] Uptime izleyicisini `/api/health/ready`'ye bağla (ücretsiz katman yeterli; ücretli servis onayla)
 - [ ] Baseline migration + `migration_lock` (temel tablolar `db push` ile kurulmuş) (GÖREV 04)
 - [ ] Onay sonrası düzenlemede yeniden onay (moderasyon)
 - [ ] Gizli etkinlik / erişim şifresi: uygula (hash'li) veya UI'dan kaldır
@@ -51,7 +63,12 @@
 - [ ] Oturum iptali (revocation) / oturum sürümü
 - [ ] `ensureDbConnection()` no-op çağrılarını kaldır — 127 dosya / 321 çağrı (etkinlik/katalog 53, organizatör 48, admin 46, bilet/davetiye 40, feed 30, muhasebe 20, kullanıcı 18, bildirim/e-posta 15, ödeme 13, auth 11, sipariş 10, QR/kapı 7, cron 3, diğer 7). Hepsi tek başına `await ensureDbConnection();` ifadesi; dönüş değeri kullanan ya da bağlantı garantisine dayanan çağrı yok. Mekanik silme, alan bazında ayrı commit'ler.
 - [ ] **ESLint:** Next.js 15.5'te `next lint` kullanımdan kalkıyor; ESLint CLI + flat config. Adımlar: `npm i -D eslint eslint-config-next @eslint/eslintrc`; kökte `eslint.config.mjs` (`FlatCompat` ile `next/core-web-vitals` + `next/typescript`); `package.json` → `"lint": "eslint ."`; önce yalnızca uyarı seviyesinde çalıştırıp mevcut bulguları ayrı commit'lerde temizle, sonra CI/build adımına ekle (`next build` lint'i `eslint.ignoreDuringBuilds` ile kontrol edilir). Kurallar: `react-hooks/exhaustive-deps`, `@next/next/no-img-element`, `no-floating-promises` (typescript-eslint, tip bilgili) — `void` ile DB işi yasağını otomatik yakalar.
-- [ ] Feed görüntülenme: dağıtık rate limit (`rateLimitOrNullAsync`/Upstash), `ipHash`/`userId` doldurma ve IP+haber başına tekilleştirme penceresi, `feed_views` için saklama/özetleme politikası (≈150–200 B/satır; günlük 10 bin görüntülenme ≈ yılda 0,5–0,7 GB) — ürün kararı gerekli
+- [ ] **Dağıtık rate limit** (feed görüntülenme ve diğer uçlar; şu an instance başına bellek içi). Ücretli servis (Redis vb.) eklemeden önce onay; mevcut `rateLimitOrNullAsync` altyapısı kullanılabilir.
+- [ ] **Analitik mimarisi** (şimdi geliştirilmeyecek): olay tipleri — page view, unique view, event view, ticket click, external click, conversion, feed impression, feed engagement, reading time, video watch time, organizatör / kampanya / sponsorlu içerik analitiği.
+  - Katmanlar: ham olay tablosu (kısa saklama, örn. 30–90 gün, ay bazında bölümlenmiş) → günlük toplulaştırma tablosu (`entity_type, entity_id, date, metric, count, unique_count`; kalıcı) → panolar toplulaştırmadan okur.
+  - KVKK: anonim ziyaretçide kişisel veri yok (IP ham saklanmaz; gerekiyorsa günlük tuzlu hash ve kısa saklama); oturum açmış kullanıcı kimliği yalnızca sunucuda oturumdan alınır; aydınlatma metni ve çerez tercihine bağlılık; saklama süreleri dokümante.
+  - `feed_views` maliyeti: ≈150–200 B/satır (indeksler dahil); günde 10 bin görüntülenme ≈ yılda 0,5–0,7 GB → ham kayıt + günlük özet + saklama süresi bu görevde uygulanır. Eski sayaç değerleri (`feed_posts.view_count`) korunur.
+- [ ] **Feed kişiselleştirme:** `feed_views.user_id` hiç doldurulmuyor → "görülmüş" sıralaması fiilen çalışmıyor (main'de de). Gelecekte sinyaller: görüntülenen/okunan haberler, takip edilen sanatçı ve organizatörler, favori etkinlikler, tercih edilen şehirler, ilgi kategorileri, izlenen videolar. Kurallar: kullanıcı kimliği yalnızca sunucu tarafında mevcut oturum çerezinden (`verifySessionCookie`) alınır, istemciden gelen `user_id` kabul edilmez; anonim kullanıcı için kişisel veri toplanmaz. Bu aşamada geliştirilmeyecek.
 - [ ] Repo hijyeni: mobileprovision, plist, ekran görüntüleri, ölü `/dashboard`, `lib/auth/bootstrap-admins.ts` içindeki kişisel e-postayı env'e taşı
 
 ## P3
