@@ -76,10 +76,10 @@ suite('fulfillPaidOrder (gerçek PostgreSQL)', () => {
     await admin?.$disconnect();
   });
 
-  async function createPendingOrder(quantity: number) {
+  async function createPendingOrder(quantity: number, userId = ids.user) {
     return admin.order.create({
       data: {
-        userId: ids.user,
+        userId,
         eventId: ids.event,
         organizerId: ids.organizer,
         subtotal: 100 * quantity,
@@ -154,5 +154,105 @@ suite('fulfillPaidOrder (gerçek PostgreSQL)', () => {
     expect(retry.ticketCount).toBe(3);
     expect(await admin.purchasedTicket.count({ where: { orderId: order.id } })).toBe(3);
     if (firstError) expect(retry.alreadyFulfilled).toBe(false);
+  }, 30_000);
+  it('başarısız ödeme callback’i: sipariş iptal, bilet yok, işlem failed', async () => {
+    const { failPendingOrder } = await import('./orders');
+    const order = await createPendingOrder(1);
+    await failPendingOrder({ orderId: order.id, provider: 'iyzico', providerPaymentId: `${tag}-fail-1` });
+    const saved = await admin.order.findUnique({ where: { id: order.id } });
+    expect(saved?.status).toBe('cancelled');
+    expect(await admin.purchasedTicket.count({ where: { orderId: order.id } })).toBe(0);
+    // Tekrar fail callback'i idempotent
+    await failPendingOrder({ orderId: order.id, provider: 'iyzico', providerPaymentId: `${tag}-fail-1` });
+    expect((await admin.order.findUnique({ where: { id: order.id } }))?.status).toBe('cancelled');
+  }, 30_000);
+
+  it('PSP tahsil ettiyse iptal edilmiş (biletsiz) sipariş ödeme callback’iyle tamamlanır', async () => {
+    const { failPendingOrder, fulfillPaidOrder } = await import('./orders');
+    // Ayrı kullanıcı: aynı etkinlikte başka ödenmiş siparişi olan kullanıcıda
+    // fonksiyon bilinçli olarak o siparişe yönlendirir (bkz. sonraki BELGELEME testi).
+    const late = await admin.user.create({
+      data: { firebaseUid: `${tag}-late-uid`, email: `${tag}-late@example.test`, displayName: 'IT2' }
+    });
+    const order = await createPendingOrder(1, late.id);
+    await failPendingOrder({ orderId: order.id, provider: 'iyzico' });
+    const r = await fulfillPaidOrder({ orderId: order.id, provider: 'iyzico', providerPaymentId: `${tag}-late-1` });
+    expect(r.alreadyFulfilled).toBe(false);
+    expect(await admin.purchasedTicket.count({ where: { orderId: order.id } })).toBe(1);
+    expect((await admin.order.findUnique({ where: { id: order.id } }))?.status).toBe('paid');
+  }, 30_000);
+
+  it('gecikmiş fail callback’i, aynı anda ödenen siparişi iptal etmez', async () => {
+    const { failPendingOrder } = await import('./orders');
+    const order = await createPendingOrder(1);
+    // Ödeme işlemi satırı kilitlemiş ve 'paid' yazmış ama henüz commit etmemiş.
+    let releaseLock!: () => void;
+    const held = new Promise<void>((r) => (releaseLock = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    const payTx = admin.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM orders WHERE id = ${order.id}::uuid FOR UPDATE`;
+      await tx.order.update({ where: { id: order.id }, data: { status: 'paid', paymentId: `${tag}-race-1` } });
+      locked();
+      await held;
+    }, { timeout: 20_000 });
+    await isLocked;
+    const fail = failPendingOrder({ orderId: order.id, provider: 'iyzico', providerPaymentId: `${tag}-race-fail` });
+    await new Promise((r) => setTimeout(r, 300)); // fail işlemi kilidi beklesin
+    releaseLock();
+    await payTx;
+    await fail;
+    expect((await admin.order.findUnique({ where: { id: order.id } }))?.status).toBe('paid');
+  }, 30_000);
+
+  it('işlem sırasında bağlantı koparsa yarım bilet kalmaz; PSP tekrarında tek set oluşur', async () => {
+    const { fulfillPaidOrder } = await import('./orders');
+    const order = await createPendingOrder(2);
+    // Satırı kilitle: fulfill FOR UPDATE'te bekler, o sırada backend'i öldür.
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    const lockTx = admin.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM orders WHERE id = ${order.id}::uuid FOR UPDATE`;
+      locked();
+      await held;
+    }, { timeout: 20_000 });
+    await isLocked;
+    const pending = fulfillPaidOrder({ orderId: order.id, provider: 'iyzico', providerPaymentId: `${tag}-kill-1` })
+      .then(() => 'ok', (e: { code?: string; message?: string }) => e.code ?? 'ERR');
+    await new Promise((r) => setTimeout(r, 300));
+    const killed = await admin.$queryRaw<{ n: bigint }[]>`
+      SELECT count(pg_terminate_backend(pid)) AS n FROM pg_stat_activity
+      WHERE datname = current_database() AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()`;
+    expect(Number(killed[0].n)).toBeGreaterThanOrEqual(1);
+    expect(await pending).not.toBe('ok');
+    release();
+    await lockTx;
+    expect(await admin.purchasedTicket.count({ where: { orderId: order.id } })).toBe(0);
+    expect((await admin.order.findUnique({ where: { id: order.id } }))?.status).toBe('pending');
+    const retry = await fulfillPaidOrder({ orderId: order.id, provider: 'iyzico', providerPaymentId: `${tag}-kill-1` });
+    expect(retry.alreadyFulfilled).toBe(false);
+    expect(await admin.purchasedTicket.count({ where: { orderId: order.id } })).toBe(2);
+  }, 30_000);
+
+  it('BELGELEME: iptal edilmiş sipariş tahsil edilirse ve kullanıcının aynı etkinlikte ödenmiş siparişi varsa bilet üretilmez (iade/mutabakat GÖREV 02/03)', async () => {
+    const { failPendingOrder, fulfillPaidOrder } = await import('./orders');
+    const order = await createPendingOrder(1); // ids.user'ın zaten ödenmiş siparişleri var
+    await failPendingOrder({ orderId: order.id, provider: 'iyzico' });
+    const r = await fulfillPaidOrder({ orderId: order.id, provider: 'iyzico', providerPaymentId: `${tag}-dup-1` });
+    expect(r.alreadyFulfilled).toBe(true);
+    expect(r.orderId).not.toBe(order.id);
+    expect(await admin.purchasedTicket.count({ where: { orderId: order.id } })).toBe(0);
+    expect((await admin.order.findUnique({ where: { id: order.id } }))?.status).toBe('cancelled');
+  }, 30_000);
+
+  it('BELGELEME: paid ama biletsiz sipariş callback’te alreadyFulfilled + 0 bilet döner (otomatik onarım yok)', async () => {
+    const { fulfillPaidOrder } = await import('./orders');
+    const order = await createPendingOrder(1);
+    await admin.order.update({ where: { id: order.id }, data: { status: 'paid', paymentId: `${tag}-orphan-1` } });
+    const r = await fulfillPaidOrder({ orderId: order.id, provider: 'iyzico', providerPaymentId: `${tag}-orphan-1` });
+    expect(r).toMatchObject({ alreadyFulfilled: true, ticketCount: 0 });
+    expect(await admin.purchasedTicket.count({ where: { orderId: order.id } })).toBe(0);
   }, 30_000);
 });
