@@ -69,12 +69,28 @@ export interface PaymentRefundInput {
   amount: number;
   currency?: 'TRY';
   reason?: string;
+  /** İade defteri satırı (payment_refunds.id) — PSP'ye conversationId olarak gider */
+  refundId?: string;
 }
+
+/**
+ * GÖREV 02 — İade sonucu sınıflandırması:
+ *  - succeeded: PSP açıkça başarılı yanıt verdi
+ *  - failed:    PSP açıkça reddetti VEYA istek hiç gönderilmedi (para hareketi yok)
+ *  - unknown:   istek gönderildi ama sonuç bilinmiyor (timeout, ağ hatası,
+ *               çözümlenemeyen yanıt). Otomatik yeniden GÖNDERİLMEZ.
+ * `outcome` verilmezse ok=true → succeeded, ok=false → failed sayılır (eski sağlayıcılar).
+ */
+export type PaymentRefundOutcome = 'succeeded' | 'failed' | 'unknown';
 
 export interface PaymentRefundResult {
   ok: boolean;
   providerRefundId?: string;
   error?: string;
+  outcome?: PaymentRefundOutcome;
+  errorCode?: string;
+  /** Hassas veri içermeyen PSP yanıt özeti (denetim için) */
+  raw?: Record<string, unknown>;
 }
 
 export interface PaymentProvider {
@@ -87,6 +103,14 @@ export interface PaymentProvider {
   ): Promise<PaymentVerifyResult>;
   /** Opsiyonel — PSP iade API'si */
   refundPayment?(input: PaymentRefundInput): Promise<PaymentRefundResult>;
+  /**
+   * Opsiyonel — GÖREV 02 mutabakatı: bekleyen siparişin PSP tarafındaki gerçek
+   * ödeme durumu (callback kaybolduysa). null → sorgulanamadı.
+   */
+  retrieveCheckoutStatus?(order: {
+    id: string;
+    paymentSessionId: string | null;
+  }): Promise<PaymentVerifyResult | null>;
 }
 
 export class PaymentNotConfiguredError extends Error {

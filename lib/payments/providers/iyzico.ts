@@ -106,6 +106,22 @@ function promisifyRefund(
   });
 }
 
+function promisifyRefundV2(
+  client: IyzipayClient,
+  request: Record<string, unknown>
+): Promise<Record<string, unknown>> {
+  const resource = (client as unknown as {
+    refundV2?: { create: (req: unknown, cb: (err: Error, result: unknown) => void) => void };
+  }).refundV2;
+  if (!resource) return Promise.reject(new Error('iyzipay refundV2 kaynağı yok'));
+  return new Promise((resolve, reject) => {
+    resource.create(request, (err, result) => {
+      if (err) reject(err);
+      else resolve((result ?? {}) as Record<string, unknown>);
+    });
+  });
+}
+
 async function parseFormToken(request: Request): Promise<string | null> {
   const contentType = request.headers.get('content-type') ?? '';
   if (
@@ -326,81 +342,148 @@ export const iyzicoPaymentProvider: PaymentProvider = {
     return mapIyzicoRetrieveToVerify(result, order?.id);
   },
 
+  /**
+   * GÖREV 02 — iade sonucu üç değerlidir (bkz. PaymentRefundOutcome):
+   *  - İstek gönderilmeden dönülen her durum `failed` (para hareketi yok).
+   *  - iyzico `status=success` → `succeeded`.
+   *  - iyzico `status=failure` + errorCode → `failed` (PSP açıkça reddetti).
+   *  - İstek gönderildikten sonra ağ hatası / çözümlenemeyen yanıt → `unknown`.
+   *
+   * API seçimi: varsayılan v1 (`/payment/refund`, paymentTransactionId ile;
+   * production'da bugüne kadar kullanılan yol). `IYZICO_REFUND_API=v2`
+   * (`/v2/payment/refund`, paymentId ile) iyzico sandbox'ta doğrulanmadan
+   * production'da açılmamalıdır. iyzico'nun idempotency garantisi resmi
+   * dokümandan doğrulanamadı; conversationId yalnızca eşleştirme referansıdır.
+   */
   async refundPayment(input) {
     if (!this.isConfigured()) {
       throw new PaymentNotConfiguredError('iyzico');
     }
 
     const paymentId = input.paymentId.replace(/^iyzico:/, '').trim();
-    if (!paymentId) {
-      return { ok: false, error: 'İyzico paymentId eksik' };
+    if (!paymentId || !/^\d+$/.test(paymentId)) {
+      return {
+        ok: false,
+        outcome: 'failed',
+        errorCode: 'PAYMENT_ID_MISSING',
+        error: 'İyzico paymentId eksik veya geçersiz'
+      };
     }
 
     const client = createClient();
-
-    // Önce checkout token ile paymentItems → paymentTransactionId dene
-    let paymentTransactionId: string | null = null;
-    try {
-      const order = await prisma.order.findUnique({
-        where: { id: input.orderId },
-        select: { paymentSessionId: true }
-      });
-      if (order?.paymentSessionId) {
-        const retrieved = await promisifyRetrieve(client, {
-          locale: Iyzipay.LOCALE.TR,
-          token: order.paymentSessionId,
-          conversationId: input.orderId
-        });
-        const items = retrieved.paymentItems;
-        if (Array.isArray(items) && items[0]) {
-          const first = items[0] as Record<string, unknown>;
-          const txId = first.paymentTransactionId ?? first.paymentTransactionID;
-          if (typeof txId === 'string' && txId.trim()) {
-            paymentTransactionId = txId.trim();
-          }
-        }
-      }
-    } catch {
-      // fall through — paymentId ile dene
-    }
+    const conversationId = input.refundId ?? input.orderId;
+    const useV2 = (process.env.IYZICO_REFUND_API ?? '').trim().toLowerCase() === 'v2';
 
     const request: Record<string, unknown> = {
       locale: Iyzipay.LOCALE.TR,
-      conversationId: input.orderId,
+      conversationId,
       price: formatPrice(input.amount),
       currency: Iyzipay.CURRENCY.TRY,
       ip: '127.0.0.1'
     };
 
-    if (paymentTransactionId) {
-      request.paymentTransactionId = paymentTransactionId;
-    } else {
-      // Bazı İyzico sürümlerinde paymentId ile cancel/refund
+    if (useV2) {
       request.paymentId = paymentId;
+    } else {
+      // v1: kalem bazlı paymentTransactionId gerekir. Tek kalemli ödemede
+      // güvenli; çok kalemlide ilk kaleme iade, kalem tutarını aşabilir ve
+      // yanlış kalemi iade eder → istek GÖNDERİLMEZ, manuel/v2 gerekir.
+      let items: unknown[] = [];
+      try {
+        const order = await prisma.order.findUnique({
+          where: { id: input.orderId },
+          select: { paymentSessionId: true }
+        });
+        if (order?.paymentSessionId) {
+          const retrieved = await promisifyRetrieve(client, {
+            locale: Iyzipay.LOCALE.TR,
+            token: order.paymentSessionId,
+            conversationId: input.orderId
+          });
+          if (Array.isArray(retrieved.paymentItems)) items = retrieved.paymentItems;
+        }
+      } catch {
+        // retrieve başarısız: işlem kimliği bilinmiyor
+      }
+      if (items.length !== 1) {
+        return {
+          ok: false,
+          outcome: 'failed',
+          errorCode: items.length > 1 ? 'MULTI_ITEM_V1_UNSUPPORTED' : 'TRANSACTION_ID_UNKNOWN',
+          error:
+            items.length > 1
+              ? 'Çok kalemli ödeme v1 iade ile güvenli iade edilemez (banka iadesi veya doğrulanmış v2 gerekir)'
+              : 'İyzico ödeme kalemi bulunamadı; iade isteği gönderilmedi'
+        };
+      }
+      const first = items[0] as Record<string, unknown>;
+      const txId = first.paymentTransactionId ?? first.paymentTransactionID;
+      if (typeof txId !== 'string' && typeof txId !== 'number') {
+        return {
+          ok: false,
+          outcome: 'failed',
+          errorCode: 'TRANSACTION_ID_UNKNOWN',
+          error: 'İyzico paymentTransactionId bulunamadı; iade isteği gönderilmedi'
+        };
+      }
+      request.paymentTransactionId = String(txId).trim();
     }
 
+    let result: Record<string, unknown>;
     try {
-      const result = await promisifyRefund(client, request);
-      if (String(result.status ?? '').toLowerCase() !== 'success') {
-        // paymentId yolu başarısızsa ve transaction id yoksa net hata
-        const msg =
-          typeof result.errorMessage === 'string'
-            ? result.errorMessage
-            : 'İyzico iade başarısız';
-        return { ok: false, error: msg };
-      }
-      const refundId =
-        typeof result.paymentId === 'string'
-          ? result.paymentId
-          : typeof result.paymentTransactionId === 'string'
-            ? result.paymentTransactionId
-            : `iyzico-refund:${input.orderId}`;
-      return { ok: true, providerRefundId: refundId };
+      result = useV2
+        ? await promisifyRefundV2(client, request)
+        : await promisifyRefund(client, request);
     } catch (err) {
+      // İstek gönderilmiş olabilir; sonuç bilinmiyor.
       return {
         ok: false,
-        error: err instanceof Error ? err.message : 'İyzico iade hatası'
+        outcome: 'unknown',
+        errorCode: 'NETWORK_OR_TIMEOUT',
+        error: err instanceof Error ? err.message.slice(0, 300) : 'İyzico iade yanıtı alınamadı'
       };
     }
+
+    const status = String(result.status ?? '').toLowerCase();
+    const raw = {
+      api: useV2 ? 'v2' : 'v1',
+      status: result.status ?? null,
+      errorCode: result.errorCode ?? null,
+      conversationId: result.conversationId ?? null,
+      paymentId: result.paymentId ?? null,
+      paymentTransactionId: result.paymentTransactionId ?? null,
+      price: result.price ?? null,
+      currency: result.currency ?? null
+    };
+
+    if (status === 'success') {
+      const refundId =
+        result.paymentTransactionId != null
+          ? String(result.paymentTransactionId)
+          : result.paymentId != null
+            ? String(result.paymentId)
+            : `iyzico-refund:${conversationId}`;
+      return { ok: true, outcome: 'succeeded', providerRefundId: refundId, raw };
+    }
+
+    const code = result.errorCode != null ? String(result.errorCode) : '';
+    const msg =
+      typeof result.errorMessage === 'string' ? result.errorMessage : 'İyzico iade başarısız';
+    if (status === 'failure' && code) {
+      return { ok: false, outcome: 'failed', errorCode: code, error: msg, raw };
+    }
+    return { ok: false, outcome: 'unknown', errorCode: code || 'UNPARSEABLE_RESPONSE', error: msg, raw };
+  },
+
+  /** Mutabakat: bekleyen siparişin checkout token'ı ile PSP'deki gerçek durumu */
+  async retrieveCheckoutStatus(order) {
+    if (!this.isConfigured() || !order.paymentSessionId) return null;
+    const client = createClient();
+    const result = await promisifyRetrieve(client, {
+      locale: Iyzipay.LOCALE.TR,
+      token: order.paymentSessionId,
+      conversationId: order.id
+    });
+    return mapIyzicoRetrieveToVerify(result, order.id);
   }
 };
