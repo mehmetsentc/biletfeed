@@ -74,7 +74,7 @@ suite('prisma connection policy (gerçek PostgreSQL)', () => {
   }
 
   function loggedText(): string {
-    return errSpy.mock.calls.map((c) => c.join(' ')).join('\n');
+    return errSpy.mock.calls.map((c: unknown[]) => c.join(' ')).join('\n');
   }
 
   it('eşzamanlı 60 okuma 5 bağlantılık havuzda P2024 olmadan tamamlanır', async () => {
