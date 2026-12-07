@@ -23,8 +23,8 @@ Onaysız yapılmaz: DB sağlayıcısı / auth sistemi / hosting değişikliği, 
 Security, Performance, Mobile, SEO, Accessibility, Scalability First; maliyet verimliliği, sürdürülebilirlik, UX. Kök neden çözülür; teknik borç, gereksiz kod/bağımlılık/istek/sorgu üretilmez.
 
 ## 6. Marka
-- Renkler: **Neon Lime + siyah + beyaz**. Eski turuncu tema kullanılmaz.
-- Neon Lime kodu orijinal marka dosyasından doğrulanır; **tahminle değiştirilmez** (bkz. aşağıdaki "Açık çelişkiler").
+- Resmi renkler (2026-12-07 kullanıcı kararı): **Primary Neon Lime `#D9F61A`**, **Brand Black `#000000`**, **Brand White `#FFFFFF`**. `#DFFF00` eski/hatalı token; `#FF8A00` eski marka kimliği. Turuncunun uyarı/durum gibi semantik kullanımları otomatik değiştirilmez.
+- Renkler dosya bazında tanımlanmaz; merkezi token sisteminden gelir (standardizasyon: ROADMAP GÖREV 05).
 - Ana sembol: yıldız formuyla bütünleşen bilet simgesi. Favicon: eski hareketli "B" harfli bilet sembolünün yeni renklere uyarlanmış hali.
 - Marka dosyaları onaysız yeniden tasarlanmaz.
 - Dil: premium, minimal, modern, enerjik, genç, teknolojik, profesyonel, yüksek kontrast, okunaklı.
@@ -90,6 +90,6 @@ Biletfeed'i Türkiye'nin en güçlü, modern, güvenli, hızlı ve ölçeklenebi
 ## Açık çelişkiler (kod ↔ marka ↔ doküman) — 2026-12-07 tespiti
 | Konu | Bulgu | Durum |
 |---|---|---|
-| Neon Lime renk kodu | Kod (`app/theme.css` `--bf-neon`): `#DFFF00`. Orijinal logo dosyalarındaki düz neon dolgu (`BiletFeed_Logo/LOGO.png`, `BiletFeed_Icon_Neon.png`, piksel sayımı): `#D9F61A`. | **Karar bekliyor** — resmi marka kılavuzundaki kod kullanıcıdan teyit edilmeli; tahminle değiştirilmedi. |
+| Neon Lime renk kodu | Kod (`app/theme.css` `--bf-neon`): `#DFFF00`. Orijinal logo dosyaları (`BiletFeed_Logo/LOGO.png`, `BiletFeed_Icon_Neon.png`): `#D9F61A`. | **Karar verildi (2026-12-07): `#D9F61A` resmi.** Kod değişikliği GÖREV 05'te. |
 | `docs/DESIGN_SYSTEM.md` | Hâlâ turuncu (`#FF8A00`) temayı anlatıyor; kod v2 neon token'larına geçmiş. | Güncel değil — Neon tokenlarıyla yeniden yazılmalı. |
 | Turuncu kalıntılar | `app/api/tickets/[ticketId]/image/route.ts` (bilet görseli `#FF8A00`), `components/eventjoy/mobile-shell.tsx` (`EVENTJOY_ORANGE`), `components/tickets/ticket-design-preview.tsx` (metin). | Düzeltilmeli (P2, marka). |

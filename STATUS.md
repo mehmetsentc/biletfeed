@@ -1,6 +1,6 @@
 # BiletFeed — Güncel Durum
 
-**Son güncelleme:** 2026-12-06 (devralma denetimi + düzeltme dalı `claude/beautiful-goldberg-saldk7`)
+**Son güncelleme:** 2026-12-07 (GÖREV 01 — DB stabilizasyonu, dal `claude/dazzling-gates-ob9pb1`, production'a ALINMADI)
 
 Durum etiketleri: **ÇALIŞIYOR (doğrulandı)** · **UYGULANDI, DOĞRULANMADI** · **KISMİ** · **PLANLI** · **EKSİK** · **BOZUK**
 
@@ -11,6 +11,18 @@ Durum etiketleri: **ÇALIŞIYOR (doğrulandı)** · **UYGULANDI, DOĞRULANMADI**
 - **Satışta yaklaşan etkinlik yok** (sitemap'te 3 etkinlik, hepsi geçmiş). Site fiilen içerik bekliyor.
 - Feed içeriği Eylül'den beri yayınlanmamış (AI keşif taslakları admin onayı bekliyor olabilir; içeriden doğrulanmadı).
 - Runtime hataları: Prisma havuz zaman aşımı (P2024) ve bağlantı kopması (P1017), son 7 günde 13 olay.
+
+## GÖREV 01 — DB bağlantı stabilizasyonu (2026-12-07, Preview bekliyor)
+Vercel runtime hataları (son 90 gün, 2 küme, 12 olay): P1017 ve P2024, çoğu `feedView.create` (rotalar `/`, `/etkinlik/[slug]`, `/mekanlar/[slug]`, `/feed/[slug]`...), ayrıca `event.groupBy` ve `ensureDbConnection` içindeki `$queryRaw`.
+| Kök neden | Kanıt | Çözüm | Durum |
+|---|---|---|---|
+| P1017: Prisma 6.19 varsayılan modda ölü bağlantıyı havuzdan atmıyor | Yerel PG16 ölçümü + `BELGELEME` entegrasyon testi | `pgbouncer=true`, `max_idle_connection_lifetime=60`, havuz temizleme sondası, okumada tek tekrar | UYGULANDI, yerelde doğrulandı; production'da doğrulanmadı |
+| P2024/P1017: ISR sayfasında `void recordFeedView` (yanıt sonrası DB yazması) | Hata kümesindeki `feedView.create`, farklı rotalarda görünmesi | Görüntülenme `POST /api/feed/[id]/view` ile istek içinde | UYGULANDI, yerelde doğrulandı |
+| P2024: hatırlatma cron'larında 100-200 beklenmeyen paralel bildirim | `app/api/cron/event-reminders*` kodu | Sıralı işlem, push beklenir | UYGULANDI (cron canlıda çalıştırılmadı) |
+| `ensureDbConnection` her istekte `SELECT 1` + eşzamanlı istekleri kesen `$disconnect` | Kod incelemesi; P1017 mesajını yakalamıyordu | No-op | UYGULANDI |
+| Singleton production'da `globalThis`'e yazılmıyordu | Kod incelemesi | Her ortamda tek istemci | UYGULANDI |
+
+Doğrulanamayan: production `DATABASE_URL` parametreleri (değer okunmadı), Neon compute askıya alma ayarı, canlı DB metrikleri (Neon MCP yetkisi yok).
 
 ## Bu dalda düzeltilenler (2026-12-06'da production'a alındı)
 | Konu | Önceki durum | Şimdi |
@@ -48,11 +60,15 @@ Ayrıntı: [`CHANGELOG.md`](CHANGELOG.md).
 | Video yükleme (30 MB) | BOZUK | Vercel gövde sınırı 4,5 MB |
 | Wallet pass, PayTR/Stripe, AI asistan | PLANLI | |
 | Light tema | KISMİ | Logo/neon vurgular beyaz zeminde zayıf |
+| DB bağlantı dayanıklılığı | UYGULANDI, DOĞRULANMADI (prod) | GÖREV 01; yerel entegrasyon testleri yeşil |
+| Feed görüntülenme sayacı | UYGULANDI, DOĞRULANMADI (prod) | Artık ziyaretçi başına (sekme başına bir kez) |
 
 ## Bilinen açık riskler
 - **Storage kuralları:** production'da (`biletfeed`) yayınlı kural zaten "her şey kapalı"; repo dosyası bununla eşitlendi (2026-12-06 Firebase'den doğrulandı). İstemci Storage kullanmıyor; yeni istemci yüklemesi eklenirse kural da açılmalı.
 - **Mevcut bozuk feed kapakları** yeniden üretilmeli (admin → feed → kapak yeniden üret; `force`).
 - **Daha önce verilmiş kapı kodu oturumları** (eski tam yetkili token'lar) en fazla 5 gün geçerli kalır; acil iptal için `NEXTAUTH_SECRET` rotasyonu tüm oturumları düşürür.
-- Para alanları Float; DB havuz ayarı (`connection_limit`) yok; baseline migration yok.
+- Para alanları Float; baseline migration yok.
+- **Marka rengi:** resmi Neon Lime `#D9F61A` (2026-12-07 kararı); kod hâlâ `#DFFF00` kullanıyor — GÖREV 05.
+- `gate-open-reminders`: e-posta bildirimi kapalı kullanıcılar aynı etkinlik için 2 uygulama içi bildirim alabilir (20 dk pencere / 10 dk cron); `email_deliveries.order_id` index'i yok.
 - Her sayfada oturumsuz ziyaretçi için 2 adet 401 (`/api/auth/me`, `panel-me`) — API sözleşmesi değişmeden düzeltilemedi.
-- Doğrulanamayanlar: Firebase konsol ayarları, Neon (MCP bağlantısı yok), iyzico panel ayarları, admin içi akışlar (giriş yapılmadı).
+- Doğrulanamayanlar: Firebase konsol ayarları, Neon (MCP yetkilendirmesi bekliyor), iyzico panel ayarları, admin içi akışlar (giriş yapılmadı).

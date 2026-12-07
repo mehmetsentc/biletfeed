@@ -21,6 +21,7 @@ BiletFeed: Türkiye odaklı etkinlik keşfi + biletleme platformu (biletfeed.com
 npm ci                 # bağımlılıklar (postinstall: prisma generate)
 npx tsc --noEmit       # tip kontrolü
 npm test               # vitest (DB gerektirmez)
+npm run test:integration  # yalnızca yerel PostgreSQL: DB_INTEGRATION_URL + DATABASE_URL (bkz. lib/db/prisma.integration.test.ts)
 SKIP_MIGRATE=true npx next build   # DB'siz yerel build doğrulaması
 ```
 
@@ -37,12 +38,14 @@ SKIP_MIGRATE=true npx next build   # DB'siz yerel build doğrulaması
 - **Oturum oluşturma** (`app/api/auth/session`, `panel-session`): Firebase ID token REST `accounts:lookup` ile doğrulanır. E-posta ile *mevcut* hesaba bağlanma ve bootstrap süper admin yalnızca `emailVerified=true` iken (`lib/auth/sync-user.ts`).
 - **Kapı kodu oturumu** (`scope: 'scanner'`): yalnızca tarama uçlarında geçerli (`verifyScannerCapableSession`). Varsayılan `verifySessionCookie` / `verifyPanelSessionCookie` scanner oturumlarını reddeder. Yeni bir panel/organizatör API'si yazarken scanner oturumunu kabul ETMEYİN.
 - **Admin**: her `app/admin/**/page.tsx` `enforceAdminPageAccess(path)` çağırır; API'ler `requireAdminPermission`. Yeni admin sayfasına izin kontrolü ekleyin.
+- **DB yazmaları asla otomatik yeniden denenmez** (`lib/db/connection-policy.ts`); render içinde `void` ile DB işi yapılmaz. Bkz. `docs/DECISIONS.md`.
 - **Uzak görsel indirme** sunucuda yalnızca `fetchPublicImageBuffer` ile (SSRF koruması).
 - **JSON-LD** yalnızca `serializeJsonLd` / `<JsonLd>` ile gömülür.
 - **Ödeme callback'leri**: tutar ve imza doğrulaması; `fulfillPaidOrder` sipariş satırını `FOR UPDATE` ile kilitler; iade biletleri PSP çağrısından önce atomik sahiplenir.
 
 ## Bilgi kaynakları
 - `docs/PROJECT_INSTRUCTIONS.md` — kalıcı proje talimatları ve açık kod↔marka çelişkileri
+- `docs/DECISIONS.md` — kalıcı teknik/ürün kararları (DB bağlantı politikası, marka renkleri)
 - `STATUS.md` — neyin çalıştığı / doğrulandığı, açık riskler
 - `ROADMAP.md` — öncelikli iş listesi (P0–P3)
 - `CHANGELOG.md` — yapılan değişiklikler

@@ -51,12 +51,17 @@
 ## Neon PostgreSQL
 - **Bağlantı:** Tek env `DATABASE_URL` (Neon pooler URL). Şemada `directUrl` yok.
   - Migration script'i pooler URL'inden `-pooler` kısmını çıkararak direct URL türetiyor (`scripts/migrate-deploy.ts:31-37`) ya da `DIRECT_DATABASE_URL` kullanıyor.
-- **Prisma client:** `lib/db/prisma.ts`, tekil (singleton) instance. Ayrıca `ensureDbConnection()` var: kopan bağlantıyı `SELECT 1` ile yokluyor, gerekirse `$disconnect`/`$connect` yapıyor (Neon idle timeout sonrası).
-  - `connection_limit` ve `pool_timeout` ayarlanmamış; Prisma varsayılanı kullanılıyor ve runtime'da limit 5 görülüyor.
+- **Prisma client:** `lib/db/prisma.ts` — süreç başına tek istemci (production dahil `globalThis`), `lib/db/connection-policy.ts` bağlantı politikası ile genişletilmiş (2026-12-07, GÖREV 01):
+  - `buildDatasourceUrl`: env'de açıkça yoksa `pgbouncer=true` ve `max_idle_connection_lifetime=60` ekler. `connection_limit` / `pool_timeout` değiştirilmez (production'da Prisma varsayılanı: limit 5, timeout 10 sn — hata mesajlarından).
+  - Ölçülen Prisma 6.19.3 davranışı (yerel PostgreSQL 16): varsayılan modda ölü bağlantı `findFirst`/`findMany`/`create`/ham sorgu hatasında havuzdan **atılmıyor** (istemci kalıcı P1017); `pgbouncer=true` modunda ilk hatada atılıyor.
+  - P1017/P1001'de havuz `SELECT 1` sondalarıyla temizlenir (en fazla 10). Yalnızca okumalar bir kez yeniden denenir. Yazmalar ve `$transaction` asla tekrar edilmez. P2024 tekrar edilmez.
+  - Log: `[db] connection_error {"code","model","operation","durationMs","retry","healProbes","healthy"}` — Vercel loglarında bu metinle aranır.
+  - `ensureDbConnection()` artık no-op (128 çağrı noktası duruyor; temizlik ROADMAP P3).
+  - Entegrasyon testleri: `npm run test:integration` (yalnızca yerel DB; `DB_INTEGRATION_URL` + `DATABASE_URL`).
 - **Şema:** 66 model, 36 enum (`prisma/schema.prisma`). Migration'lar `prisma/migrations` altında, 38 adet. Baseline yok; temel tablolar `db push` ile kurulmuş.
 - **Yerel geliştirme:** `docker-compose.yml` (Postgres 16) ve `.env.local`.
   - `npm run db:push`, `db:migrate`, `db:seed`, `db:studio`: hepsi `dotenv -e .env.local` ile çalışıyor.
-- **Erişim durumu:** Bu oturumda Neon MCP'ye bağlanılamadı. Proxy'nin reddettiği istek için mcp.neon.tech ve console.neon.tech'e izin veren "biletfeed" ortamı oluşturuldu; yeni oturumda Neon MCP ile salt okunur şema ve istatistik incelemesi yapılabilir.
+- **Erişim durumu (2026-12-07):** Neon MCP yetkilendirmesi bekliyor (claude.ai bağlayıcı ayarları); canlı DB incelenemedi. Önceki not: Neon MCP'ye bağlanılamadı. Proxy'nin reddettiği istek için mcp.neon.tech ve console.neon.tech'e izin veren "biletfeed" ortamı oluşturuldu; yeni oturumda Neon MCP ile salt okunur şema ve istatistik incelemesi yapılabilir.
 
 ## Storage (medya)
 - **Altyapı:** Firebase Storage, bucket `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET` (veya `FIREBASE_STORAGE_BUCKET`).

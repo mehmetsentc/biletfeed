@@ -1,5 +1,18 @@
 # Değişiklik Günlüğü
 
+## 2026-12-07 — GÖREV 01, dal `claude/dazzling-gates-ob9pb1` (production'a ALINMADI)
+
+### Veritabanı (P1)
+- **Bağlantı politikası** (`lib/db/connection-policy.ts`): `pgbouncer=true` + `max_idle_connection_lifetime=60` (env'de açıkça verilmedikçe); P1017/P1001'de havuz temizleme; yalnızca okumalarda tek tekrar; yazma ve `$transaction` asla tekrar edilmez; P2024 tekrar edilmez; `[db] connection_error` yapılandırılmış log.
+- Prisma singleton production'da da `globalThis`'te.
+- `ensureDbConnection()` no-op (her isteğe ek `SELECT 1` ve eşzamanlı istekleri kesen `$disconnect` kaldırıldı).
+- Feed görüntülenme sayacı ISR render'ından `POST /api/feed/[id]/view` uç noktasına taşındı.
+- Hatırlatma cron'ları sıralı; push bildirimi beklenir (fail-soft); `gate-open-reminders` N+1 sorgusu kaldırıldı.
+- Entegrasyon testleri: `npm run test:integration` (yerel PostgreSQL; bağlantı kesme, havuz dolması, eşzamanlı ödeme callback'leri).
+
+### Dokümantasyon
+- `docs/PROJECT_INSTRUCTIONS.md` (kalıcı proje talimatları), `docs/DECISIONS.md` (karar kaydı). Resmi marka rengi kararı: `#D9F61A`.
+
 ## 2026-12-06 — dal `claude/beautiful-goldberg-saldk7` (production'a alındı)
 
 ### Güvenlik
