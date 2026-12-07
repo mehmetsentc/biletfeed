@@ -4,11 +4,20 @@ import {
   getPrismaErrorCode,
   healConnectionPool,
   isConnectionLost,
+  isReadOperation,
   runWithConnectionPolicy,
   singleFlight
 } from '@/lib/db/connection-policy';
+import {
+  DatabaseWriteBlockedError,
+  isAllowedInReadOnlyMode,
+  isDatabaseWriteBlocked
+} from '@/lib/runtime/deployment-env';
 
-export function createPrismaClient(rawUrl: string | undefined = process.env.DATABASE_URL): PrismaClient {
+export function createPrismaClient(
+  rawUrl: string | undefined = process.env.DATABASE_URL,
+  env: Record<string, string | undefined> = process.env
+): PrismaClient {
   const base = new PrismaClient({
     datasourceUrl: buildDatasourceUrl(rawUrl),
     log:
@@ -27,7 +36,7 @@ export function createPrismaClient(rawUrl: string | undefined = process.env.DATA
   // Uzantı yalnızca `query` kancası ekler; model/sonuç tiplerini değiştirmez.
   // Bu yüzden mevcut `PrismaClient` / `Prisma.TransactionClient` imzalarıyla
   // uyum için temel tip olarak dışa aktarılır (çalışma zamanında uzantı aktif).
-  const extended = base.$extends({
+  const policy = base.$extends({
     name: 'connection-policy',
     query: {
       $allModels: {
@@ -39,6 +48,23 @@ export function createPrismaClient(rawUrl: string | undefined = process.env.DATA
       }
     }
   });
+
+  // Preview salt okunur koruması (GÖREV 01.2): Preview production veritabanına
+  // bağlıyken hiçbir yazma (model işlemi veya $executeRaw) çalışmaz.
+  // Production'da ve yerelde bu uzantı hiç eklenmez.
+  const extended = isDatabaseWriteBlocked(env)
+    ? policy.$extends({
+        name: 'preview-read-only',
+        query: {
+          $allOperations({ model, operation, args, query }) {
+            if (!isAllowedInReadOnlyMode(operation, isReadOperation)) {
+              throw new DatabaseWriteBlockedError(model, operation);
+            }
+            return query(args);
+          }
+        }
+      })
+    : policy;
 
   // `$transaction` başlangıcı (BEGIN) model işlemi değildir; ölü bağlantıda
   // kancaya girmeden düşer. Transaction (ödeme/sipariş/bilet yazması) ASLA

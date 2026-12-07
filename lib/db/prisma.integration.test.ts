@@ -169,4 +169,48 @@ suite('prisma connection policy (gerçek PostgreSQL)', () => {
     expect(loggedText()).toMatch(/"code":"P2024"[^}]*"retry":false/);
     await hog;
   }, 15_000);
+  it('Preview salt okunur modu: okuma çalışır, hiçbir yazma veritabanına ulaşmaz', async () => {
+    const preview = track(createPrismaClient(prodLike('bf_it_ro'), { VERCEL_ENV: 'preview', NODE_ENV: 'production' }));
+    const before = await admin.notFoundLog.count({ where: { path: '/__it__ro' } });
+
+    expect(await errorCode(() => preview.notFoundLog.findMany({ take: 1 }))).toBe('ok');
+    expect(await errorCode(() => preview.notFoundLog.count())).toBe('ok');
+    expect(await errorCode(() => preview.$queryRaw`SELECT 1`)).toBe('ok');
+
+    const blocked = 'BF_PREVIEW_READ_ONLY';
+    expect(await errorCode(() => preview.notFoundLog.create({ data: { path: '/__it__ro' } }))).toBe(blocked);
+    expect(await errorCode(() => preview.notFoundLog.createMany({ data: [{ path: '/__it__ro' }] }))).toBe(blocked);
+    expect(await errorCode(() => preview.notFoundLog.updateMany({ where: { path: '/__it__ro' }, data: { path: '/__it__ro2' } }))).toBe(blocked);
+    expect(await errorCode(() => preview.notFoundLog.deleteMany({ where: { path: '/__it__ro' } }))).toBe(blocked);
+    expect(
+      await errorCode(() => preview.notFoundLog.upsert({ where: { id: '00000000-0000-4000-8000-000000000000' }, create: { path: '/__it__ro' }, update: {} }))
+    ).toBe(blocked);
+    expect(await errorCode(() => preview.$executeRawUnsafe(`INSERT INTO not_found_logs (id, path) VALUES (gen_random_uuid(), '/__it__ro')`))).toBe(blocked);
+    expect(await errorCode(() => preview.$executeRaw`DELETE FROM not_found_logs WHERE path = '/__it__ro'`)).toBe(blocked);
+    // Etkileşimli transaction içindeki yazma da engellenir ve hiçbir şey commit edilmez
+    expect(
+      await errorCode(() =>
+        preview.$transaction(async (tx) => {
+          await tx.notFoundLog.findMany({ take: 1 });
+          await tx.notFoundLog.create({ data: { path: '/__it__ro' } });
+        })
+      )
+    ).toBe(blocked);
+    // Toplu (dizi) transaction
+    expect(await errorCode(() => preview.$transaction([preview.notFoundLog.create({ data: { path: '/__it__ro' } })]))).toBe(blocked);
+
+    expect(await admin.notFoundLog.count({ where: { path: { in: ['/__it__ro', '/__it__ro2'] } } })).toBe(before);
+  }, 15_000);
+
+  it('PREVIEW_DB_ISOLATED=true ve production: yazma serbest (uzantı yok)', async () => {
+    for (const env of [
+      { VERCEL_ENV: 'preview', PREVIEW_DB_ISOLATED: 'true' },
+      { VERCEL_ENV: 'production' },
+      {}
+    ]) {
+      const c = track(createPrismaClient(prodLike('bf_it_rw'), env));
+      expect(await errorCode(() => c.notFoundLog.create({ data: { path: '/__it__rw' } }))).toBe('ok');
+    }
+    expect(await admin.notFoundLog.count({ where: { path: '/__it__rw' } })).toBe(3);
+  }, 15_000);
 });

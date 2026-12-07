@@ -1,0 +1,125 @@
+/**
+ * Dağıtım ortamı ve canlı yan etki korumaları (GÖREV 01.2).
+ *
+ * Neden: Vercel Preview build'leri `NODE_ENV=production` ile çalışır; bu yüzden
+ * `NODE_ENV` ortamı ayırt etmek için YETERLİ DEĞİLDİR. Gerçek ortam Vercel'in
+ * sistem değişkeni `VERCEL_ENV` ile (production | preview | development)
+ * belirlenir. Preview ortamı şu an production veritabanını ve bazı canlı
+ * sağlayıcı anahtarlarını görebildiği için:
+ *
+ * - Canlı ödeme/iade/e-fatura çağrıları YALNIZCA `VERCEL_ENV=production`'da
+ *   yapılır. Diğer her durumda (preview, yerel, bilinmeyen) yalnızca iyzico
+ *   sandbox adresi kabul edilir; aksi halde istek reddedilir (fail-closed).
+ * - Preview'da e-posta ve push gönderilmez (`PREVIEW_OUTBOUND_MESSAGES=true`
+ *   ile yalnızca test altyapısı bağlandığında açılabilir).
+ * - Preview'da veritabanı salt okunurdur (`PREVIEW_DB_ISOLATED=true` yalnızca
+ *   Preview'a ayrı/izole bir veritabanı bağlandığında verilmelidir).
+ *
+ * Production'da bu fonksiyonların hiçbiri davranış değiştirmez.
+ */
+
+export type DeploymentEnv = 'production' | 'preview' | 'development';
+
+type Env = Record<string, string | undefined>;
+
+export function getDeploymentEnv(env: Env = process.env): DeploymentEnv {
+  const value = env.VERCEL_ENV?.trim();
+  if (value === 'production' || value === 'preview' || value === 'development') return value;
+  // Vercel dışı (yerel `next dev`/`next start`, CI, test): canlı ortam değildir.
+  return 'development';
+}
+
+export function isProductionDeployment(env: Env = process.env): boolean {
+  return getDeploymentEnv(env) === 'production';
+}
+
+/** Canlı dış yan etki (ödeme, iade, e-fatura) korumasının reddi. */
+export class LiveOperationBlockedError extends Error {
+  readonly code = 'BF_LIVE_OPERATION_BLOCKED';
+  constructor(operation: string, reason: string) {
+    super(`Canlı işlem bu ortamda engellendi: ${operation} (${reason})`);
+    this.name = 'LiveOperationBlockedError';
+  }
+}
+
+/** iyzico'nun resmi sandbox API adresi. */
+export const IYZICO_SANDBOX_HOSTS: ReadonlySet<string> = new Set(['sandbox-api.iyzipay.com']);
+
+function hostOf(url: string | undefined): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Ödeme sağlayıcısına (oturum açma, doğrulama, iade) çağrı yapılmadan önce.
+ * - production: her sağlayıcıya izin.
+ * - diğer ortamlar: mock/free her zaman; iyzico yalnızca sandbox adresiyle;
+ *   diğer canlı sağlayıcılar (tosla, paytr, stripe) reddedilir.
+ */
+export function assertPaymentCallAllowed(
+  provider: string,
+  endpoint: string | undefined,
+  env: Env = process.env
+): void {
+  if (provider === 'mock' || provider === 'free') return;
+  if (isProductionDeployment(env)) return;
+  if (provider === 'iyzico') {
+    const host = hostOf(endpoint);
+    if (host && IYZICO_SANDBOX_HOSTS.has(host)) return;
+    throw new LiveOperationBlockedError(
+      `payment:${provider}`,
+      `${getDeploymentEnv(env)} ortamında yalnızca iyzico sandbox kullanılabilir`
+    );
+  }
+  throw new LiveOperationBlockedError(
+    `payment:${provider}`,
+    `${getDeploymentEnv(env)} ortamında canlı sağlayıcı kullanılamaz`
+  );
+}
+
+/** Gerçek e-Fatura / e-Arşiv / Paraşüt gönderimi yalnızca production'da. */
+export function isLiveInvoicingAllowed(env: Env = process.env): boolean {
+  return isProductionDeployment(env);
+}
+
+/**
+ * E-posta / push gönderimi. Preview production verisini (gerçek müşteri
+ * adresleri) görebildiği için varsayılan olarak kapalı. Yerel geliştirmede
+ * geliştiricinin kendi anahtarlarıyla açık kalır.
+ */
+export function isOutboundMessagingAllowed(env: Env = process.env): boolean {
+  const deployment = getDeploymentEnv(env);
+  if (deployment !== 'preview') return true;
+  return env.PREVIEW_OUTBOUND_MESSAGES?.trim() === 'true';
+}
+
+/**
+ * Preview'da veritabanı yazması. `PREVIEW_DB_ISOLATED=true` verilmedikçe
+ * Preview'ın production veritabanına bağlı olduğu varsayılır → salt okunur.
+ */
+export function isDatabaseWriteBlocked(env: Env = process.env): boolean {
+  if (getDeploymentEnv(env) !== 'preview') return false;
+  return env.PREVIEW_DB_ISOLATED?.trim() !== 'true';
+}
+
+/** Preview salt okunur modunda reddedilen veritabanı yazması. */
+export class DatabaseWriteBlockedError extends Error {
+  readonly code = 'BF_PREVIEW_READ_ONLY';
+  constructor(model: string | undefined, operation: string) {
+    super(
+      `Preview ortamı salt okunur: ${model ? `${model}.` : ''}${operation} engellendi (PREVIEW_DB_ISOLATED tanımlı değil)`
+    );
+    this.name = 'DatabaseWriteBlockedError';
+  }
+}
+
+/** Salt okunur modda izin verilen ham sorgular ($queryRaw yalnızca okuma için kullanılıyor). */
+const READ_ONLY_RAW_OPERATIONS = new Set(['$queryRaw', '$queryRawUnsafe']);
+
+export function isAllowedInReadOnlyMode(operation: string, isReadOperation: (op: string) => boolean): boolean {
+  return isReadOperation(operation) || READ_ONLY_RAW_OPERATIONS.has(operation);
+}

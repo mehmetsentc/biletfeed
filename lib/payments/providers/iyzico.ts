@@ -1,4 +1,5 @@
 import Iyzipay from 'iyzipay';
+import { assertPaymentCallAllowed } from '@/lib/runtime/deployment-env';
 import { prisma } from '@/lib/db/prisma';
 import {
   getIyzicoBaseUrl,
@@ -23,6 +24,8 @@ const DEFAULT_PHONE = '+905000000000';
 type IyzipayClient = InstanceType<typeof Iyzipay>;
 
 function createClient(): IyzipayClient {
+  // Canlı anahtarların ağa çıktığı tek nokta: production dışında yalnızca sandbox.
+  assertPaymentCallAllowed('iyzico', getIyzicoBaseUrl());
   return new Iyzipay({
     apiKey: process.env.IYZICO_API_KEY!.trim(),
     secretKey: process.env.IYZICO_SECRET_KEY!.trim(),

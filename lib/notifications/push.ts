@@ -4,6 +4,7 @@
  */
 
 import { ensureDbConnection, prisma } from '@/lib/db/prisma';
+import { isOutboundMessagingAllowed } from '@/lib/runtime/deployment-env';
 
 export type PushPayload = {
   userId: string;
@@ -16,6 +17,11 @@ async function sendViaFirebaseAdmin(
   tokens: string[],
   payload: PushPayload
 ): Promise<number> {
+  // Ortam koruması (GÖREV 01.2): Preview'da gerçek cihazlara push gönderilmez.
+  if (!isOutboundMessagingAllowed()) {
+    console.info('[push] preview ortamında gönderim kapalı — atlandı');
+    return 0;
+  }
   try {
     const { getAdminApp } = await import('@/lib/firebase/admin');
     const app = getAdminApp();

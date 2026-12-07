@@ -12,6 +12,8 @@ import {
   type EmailSenderKind
 } from '@/lib/config/email';
 
+import { isOutboundMessagingAllowed } from '@/lib/runtime/deployment-env';
+
 const RESEND_API_URL = 'https://api.resend.com/emails';
 
 export interface SendEmailOptions {
@@ -94,6 +96,12 @@ function htmlToPlainText(html: string): string {
 }
 
 export async function sendEmail(opts: SendEmailOptions): Promise<SendEmailResult> {
+  // Ortam koruması (GÖREV 01.2): Preview production verisini (gerçek müşteri
+  // adresleri) görebildiği için varsayılan olarak e-posta göndermez.
+  if (!isOutboundMessagingAllowed()) {
+    console.info('[email] preview ortamında gönderim kapalı — atlandı', maskRecipient(opts.to));
+    return { ok: false, error: 'outbound_disabled_in_preview' };
+  }
   if (!isEmailConfigured()) {
     if (process.env.NODE_ENV !== 'production') {
       console.log(

@@ -13,11 +13,31 @@ import type {
   EInvoiceDocumentKind,
   EInvoiceProvider
 } from '@/lib/accounting/einvoice/types';
+import { getDeploymentEnv, isLiveInvoicingAllowed } from '@/lib/runtime/deployment-env';
+
+/**
+ * Ortam koruması (GÖREV 01.2): gerçek e-Fatura/e-Arşiv/Paraşüt kanalları
+ * yalnızca VERCEL_ENV=production'da döner. Preview'da (production verisi +
+ * production Paraşüt anahtarları görünür) fatura kesilmez; çağıranlar `null`u
+ * zaten "atlandı" olarak işler. Mock kanal etkilenmez.
+ */
+function guardLiveInvoicing(provider: EInvoiceProvider | null): EInvoiceProvider | null {
+  if (!provider || provider.name === 'mock' || isLiveInvoicingAllowed()) return provider;
+  console.warn(
+    '[einvoice] canlı fatura kanalı bu ortamda kapalı — atlandı',
+    JSON.stringify({ provider: provider.name, environment: getDeploymentEnv() })
+  );
+  return null;
+}
 
 /** Ana e-Arşiv / genel provider (EINVOICE_PROVIDER) */
 export function getEInvoiceProvider(
   config: EInvoiceConfig = getEInvoiceConfig()
 ): EInvoiceProvider | null {
+  return guardLiveInvoicing(selectEInvoiceProvider(config));
+}
+
+function selectEInvoiceProvider(config: EInvoiceConfig): EInvoiceProvider | null {
   if (!config.enabled || config.provider === 'none') return null;
 
   if (config.provider === 'parasut') {
@@ -94,6 +114,10 @@ export function resolveProviderForKind(
 export function getEFaturaProvider(
   config: EInvoiceConfig = getEInvoiceConfig()
 ): EInvoiceProvider | null {
+  return guardLiveInvoicing(selectEFaturaProvider(config));
+}
+
+function selectEFaturaProvider(config: EInvoiceConfig): EInvoiceProvider | null {
   if (config.provider === 'parasut') {
     return getEInvoiceProvider(config);
   }

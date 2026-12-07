@@ -1,4 +1,5 @@
-import { getPaymentProviderName } from '@/lib/payments/config';
+import { getIyzicoBaseUrl, getPaymentProviderName } from '@/lib/payments/config';
+import { assertPaymentCallAllowed } from '@/lib/runtime/deployment-env';
 import { iyzicoPaymentProvider } from '@/lib/payments/providers/iyzico';
 import { mockPaymentProvider } from '@/lib/payments/providers/mock';
 import { paytrPaymentProvider } from '@/lib/payments/providers/paytr';
@@ -15,6 +16,41 @@ const providers: Record<PaymentProviderName, PaymentProvider | undefined> = {
   tosla: toslaPaymentProvider,
 };
 
+function providerEndpoint(name: PaymentProviderName): string | undefined {
+  if (name === 'iyzico') return getIyzicoBaseUrl();
+  return undefined;
+}
+
+/**
+ * Ortam koruması (GÖREV 01.2): canlı PSP çağrıları (oturum, callback
+ * doğrulama, iade) yalnızca VERCEL_ENV=production'da. Preview/yerelde yalnızca
+ * iyzico sandbox ve mock. Kontrol çağrı anında yapılır (fail-closed).
+ */
+function withEnvironmentGuard(provider: PaymentProvider): PaymentProvider {
+  if (provider.name === 'mock' || provider.name === 'free') return provider;
+  const guard = () => assertPaymentCallAllowed(provider.name, providerEndpoint(provider.name));
+  return {
+    name: provider.name,
+    isConfigured: () => provider.isConfigured(),
+    createCheckoutSession: async (input) => {
+      guard();
+      return provider.createCheckoutSession(input);
+    },
+    verifyCallback: async (request, payload) => {
+      guard();
+      return provider.verifyCallback(request, payload);
+    },
+    ...(provider.refundPayment
+      ? {
+          refundPayment: async (input: Parameters<NonNullable<PaymentProvider['refundPayment']>>[0]) => {
+            guard();
+            return provider.refundPayment!(input);
+          }
+        }
+      : {})
+  };
+}
+
 export function getPaymentProvider(
   name: PaymentProviderName = getPaymentProviderName()
 ): PaymentProvider {
@@ -25,5 +61,5 @@ export function getPaymentProvider(
     }
     return mockPaymentProvider;
   }
-  return provider;
+  return withEnvironmentGuard(provider);
 }
