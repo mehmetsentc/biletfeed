@@ -1,17 +1,21 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isCronAuthorized } from '@/lib/security/cron-auth';
-import { expireStalePendingOrders } from '@/lib/services/orders';
+import { runPaymentReconciliation } from '@/lib/payments/reconciliation';
 
 export const dynamic = 'force-dynamic';
 
-/** Süresi dolmuş pending siparişleri iptal et */
+/**
+ * Süresi dolmuş pending siparişleri iptal et — GÖREV 02: iptalden önce PSP'de
+ * ödenip ödenmediği sorgulanır, sahipsiz tahsilatlar yeniden denenir, yarıda
+ * kalmış iadeler sınıflandırılır (lib/payments/reconciliation.ts).
+ */
 export async function GET(request: NextRequest) {
   if (!isCronAuthorized(request)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  const expired = await expireStalePendingOrders();
-  return NextResponse.json({ ok: true, expired });
+  const report = await runPaymentReconciliation();
+  return NextResponse.json({ ok: true, expired: report.cancelledPending, ...report });
 }
 
 export async function POST(request: NextRequest) {
