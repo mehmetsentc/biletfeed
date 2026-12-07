@@ -1,10 +1,10 @@
 # BiletFeed — Güncel Durum
 
-**Son güncelleme:** 2026-12-07 (GÖREV 01 — DB stabilizasyonu, dal `claude/dazzling-gates-ob9pb1`, production'a ALINMADI)
+**Son güncelleme:** 2026-12-07 (GÖREV 01 + 01.1 production readiness doğrulaması, dal `claude/dazzling-gates-ob9pb1`, production'a ALINMADI — kullanıcı onayı bekliyor)
 
 Durum etiketleri: **ÇALIŞIYOR (doğrulandı)** · **UYGULANDI, DOĞRULANMADI** · **KISMİ** · **PLANLI** · **EKSİK** · **BOZUK**
 
-> Testlerin tamamı birim testi (DB, API route ya da E2E testi yok). "Doğrulandı" yalnızca birim testi olan saf mantık veya canlıda gözlenen davranış için kullanılır.
+> `npm test` birim testleridir; `npm run test:integration` yalnızca yerel PostgreSQL ile çalışan DB/ödeme entegrasyon testleridir (E2E yok). "Doğrulandı" yalnızca birim testi olan saf mantık veya canlıda gözlenen davranış için kullanılır.
 
 ## Canlı ortam (2026-12-06 gözlemi)
 - biletfeed.com ayakta; alt alanlar (panel, giris, admin, destek) yanıt veriyor.
@@ -23,6 +23,18 @@ Vercel runtime hataları (son 90 gün, 2 küme, 12 olay): P1017 ve P2024, çoğu
 | Singleton production'da `globalThis`'e yazılmıyordu | Kod incelemesi | Her ortamda tek istemci | UYGULANDI |
 
 Doğrulanamayan: production `DATABASE_URL` parametreleri (değer okunmadı), Neon compute askıya alma ayarı, canlı DB metrikleri (Neon MCP yetkisi yok).
+
+## GÖREV 01.1 — Production readiness doğrulaması (2026-12-07)
+Ayrıntılı ölçümler: [`docs/kb/00-altyapi-vercel-neon-storage.md`](docs/kb/00-altyapi-vercel-neon-storage.md) (Neon/Prisma, rollback planı).
+| Konu | Sonuç | Durum |
+|---|---|---|
+| Preview (dal deployment'ı) | Tüm genel/oturum gerektiren sayfalar 200 veya doğru yönlendirme; runtime hatası yok. Preview **production verisini** kullanıyor → yalnızca GET testi yapıldı | ÇALIŞIYOR (GET) |
+| `pgbouncer=true` | Prisma resmi dokümanı PgBouncer ≥1.21'de önermiyor. Gerçek PgBouncer 1.22 (Neon ayarlarıyla) ölçümü: pooler yeniden başlatılınca varsayılan modda yazmalar 6/6 P1017'de kaldı; `pgbouncer=true` + politika ile ilk hatadan sonra düzeldi → bilinçli sapma, karar kaydında | UYGULANDI, yerelde doğrulandı |
+| Bağlantı kurtarma | 10/50/100 eşzamanlı okuma (sunucu tarafı kesinti ve pooler yeniden başlatma): %100 başarılı, 5 sonda. Karışık 100 okuma/yazma: 98 başarılı, 2 yazma P1017 (bilinçli, tekrar yok). DB tamamen kapalı: 50 istek 64 ms'de P1001 ile döndü, 1 sonda (önceki: 500 sonda). DB geri gelince 20/20 okuma + yazma başarılı | UYGULANDI, yerelde doğrulandı |
+| Cron bildirim süresi | Bildirim başına 3 sorgu, doğrusal. Sahte FCM 30 ms ile 200 bildirim 7,3 sn, 1000 bildirim 36 sn, 0 hata (`maxDuration` 300 sn) | Ölçüldü (yerel) |
+| Feed görüntülenme ucu | Geçersiz id 400, yabancı origin 403, taslak/silinmiş/olmayan haber sayaç artırmaz, 100 eşzamanlı istek → tam 100 artış, aynı IP 120/dk sonra 429 | ÇALIŞIYOR (yerel) |
+| Ödeme regresyonu | 6 eşzamanlı callback → 1 set bilet; aynı ödeme kimliği idempotent; başarısız callback; işlem sırasında bağlantı kopması → yarım bilet yok, PSP tekrarında 1 set; DB kapalıyken callback hızlı hata, geri gelince 1 set | ÇALIŞIYOR (yerel) |
+| **Yeni bulunan ve düzeltilen:** gecikmiş başarısız-ödeme callback'i eşzamanlı ödenen siparişi `cancelled` yapıyordu (main'de de var) | `failPendingOrder` aynı `FOR UPDATE` kilidini alıyor | DÜZELTİLDİ (dalda) |
 
 ## Bu dalda düzeltilenler (2026-12-06'da production'a alındı)
 | Konu | Önceki durum | Şimdi |
@@ -71,4 +83,10 @@ Ayrıntı: [`CHANGELOG.md`](CHANGELOG.md).
 - **Marka rengi:** resmi Neon Lime `#D9F61A` (2026-12-07 kararı); kod hâlâ `#DFFF00` kullanıyor — GÖREV 05.
 - `gate-open-reminders`: e-posta bildirimi kapalı kullanıcılar aynı etkinlik için 2 uygulama içi bildirim alabilir (20 dk pencere / 10 dk cron); `email_deliveries.order_id` index'i yok.
 - Her sayfada oturumsuz ziyaretçi için 2 adet 401 (`/api/auth/me`, `panel-me`) — API sözleşmesi değişmeden düzeltilemedi.
+- **24 saat hatırlatması kapsama boşluğu (main'de de var):** cron 07:00 ve 15:00 UTC'de, 23–25 saat penceresiyle çalışıyor → yalnızca ertesi gün 06–08 ve 14–16 UTC'de başlayan etkinlikler hatırlatma (e-posta + uygulama içi) alıyor. Ayrıca bildirim sipariş başına (aynı etkinlikte 2 siparişi olan kullanıcı 2 bildirim alır) ve `take` (200/100) üstü sessizce atlanır; yarıda kesilen çalıştırmanın kalanı telafi edilmez. ROADMAP P1.
+- **Ödeme — mutabakat gerektiren durumlar (GÖREV 02/03):** (a) `paid` ama biletsiz sipariş callback'te `alreadyFulfilled` + 0 bilet döner, otomatik onarılmaz; (b) iptal edilmiş sipariş PSP'de tahsil edilirse ve kullanıcının aynı etkinlikte başka ödenmiş siparişi varsa bilet üretilmez ve iade işaretlenmez. Entegrasyon testlerinde BELGELEME olarak sabitlendi.
+- **Preview ortamında IYZICO env değişkenleri tanımlı** ve Preview production DB'sini kullanıyor: Preview'da ödeme denemesi gerçek sağlayıcıya ve production verisine yazabilir (iyzico base URL değeri okunmadı). Preview'da ödeme testi yapılmamalı.
+- **Vercel build'inde `npm install` 46 açık (2 kritik) raporluyor;** 2026-12-06 notundaki "kritik 0" ile çelişiyor (build `npm install` kullanıyor, lockfile/transitive fark olabilir). Ayrıca incelenmeli (ROADMAP P1).
+- **Feed görüntülenme sayısı** artık ziyaretçi sekmesi başına bir kez; önceki sayaç yalnızca ISR yeniden üretiminde artıyordu → yayın sonrası sayılarda sıçrama beklenir (ürün davranışı değişikliği, kullanıcı onayı gerekir). Rate limit bellek içi (instance başına); başlık sahteleyen istemci sayacı/`trendingScore`'u şişirebilir. `feed_views.user_id` hiç doldurulmuyor (main'de de) → kişiselleştirmedeki "görülmüş" sıralaması fiilen çalışmıyor.
+- **DB sağlık ucu yok:** `/api/auth/health` DB'yi kontrol etmiyor; uptime izleme DB kesintisini göremez.
 - Doğrulanamayanlar: Firebase konsol ayarları, Neon (MCP yetkilendirmesi bekliyor), iyzico panel ayarları, admin içi akışlar (giriş yapılmadı).

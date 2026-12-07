@@ -1,5 +1,18 @@
 # Değişiklik Günlüğü
 
+## 2026-12-07 — GÖREV 01.1, dal `claude/dazzling-gates-ob9pb1` (production'a ALINMADI)
+
+### Veritabanı
+- Havuz temizliği ve okuma tekrarı yalnızca **P1017**'de; P1001'de (DB ulaşılamıyor) sonda yok, hata hemen döner. Temizlik **single-flight** (eşzamanlı istekler tek temizliği bekler). DB kapalıyken 50 istek: 500 sonda → 1 sonda.
+- `pgbouncer=true` kararı gerçek PgBouncer 1.22 ile yeniden ölçüldü ve korundu (Prisma dokümanından bilinçli sapma, `docs/DECISIONS.md`).
+
+### Ödeme
+- **Düzeltme:** `failPendingOrder` artık siparişi `FOR UPDATE` ile kilitleyip durumu kilit sonrası okuyor; gecikmiş başarısız callback eşzamanlı ödenen siparişi iptal edemiyor. İptal güncellemesi yalnızca `pending` siparişlere.
+- Entegrasyon testleri: başarısız callback, iptal sonrası geç tahsilat, fail/success yarışı, işlem sırasında bağlantı kopması, iki BELGELEME testi (mutabakat gerektiren durumlar).
+
+### Dokümantasyon
+- STATUS, ROADMAP (hatırlatma kapsama boşluğu, ESLint, ensureDbConnection envanteri, feed sayaç politikası), DECISIONS, KB (Neon/Prisma uyumluluk tablosu, rollback planı).
+
 ## 2026-12-07 — GÖREV 01, dal `claude/dazzling-gates-ob9pb1` (production'a ALINMADI)
 
 ### Veritabanı (P1)

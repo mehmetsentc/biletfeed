@@ -54,10 +54,29 @@
 - **Prisma client:** `lib/db/prisma.ts` — süreç başına tek istemci (production dahil `globalThis`), `lib/db/connection-policy.ts` bağlantı politikası ile genişletilmiş (2026-12-07, GÖREV 01):
   - `buildDatasourceUrl`: env'de açıkça yoksa `pgbouncer=true` ve `max_idle_connection_lifetime=60` ekler. `connection_limit` / `pool_timeout` değiştirilmez (production'da Prisma varsayılanı: limit 5, timeout 10 sn — hata mesajlarından).
   - Ölçülen Prisma 6.19.3 davranışı (yerel PostgreSQL 16): varsayılan modda ölü bağlantı `findFirst`/`findMany`/`create`/ham sorgu hatasında havuzdan **atılmıyor** (istemci kalıcı P1017); `pgbouncer=true` modunda ilk hatada atılıyor.
-  - P1017/P1001'de havuz `SELECT 1` sondalarıyla temizlenir (en fazla 10). Yalnızca okumalar bir kez yeniden denenir. Yazmalar ve `$transaction` asla tekrar edilmez. P2024 tekrar edilmez.
+  - Yalnızca P1017'de havuz `SELECT 1` sondalarıyla temizlenir (en fazla 10, single-flight); P1001'de sonda/tekrar yok. Yalnızca okumalar bir kez yeniden denenir. Yazmalar ve `$transaction` asla tekrar edilmez. P2024 tekrar edilmez.
   - Log: `[db] connection_error {"code","model","operation","durationMs","retry","healProbes","healthy"}` — Vercel loglarında bu metinle aranır.
-  - `ensureDbConnection()` artık no-op (128 çağrı noktası duruyor; temizlik ROADMAP P3).
+  - `ensureDbConnection()` artık no-op (127 dosya / 321 çağrı duruyor; envanter ve temizlik ROADMAP P2).
   - Entegrasyon testleri: `npm run test:integration` (yalnızca yerel DB; `DB_INTEGRATION_URL` + `DATABASE_URL`).
+- **Neon/Prisma uyumluluk denetimi (GÖREV 01.1, resmi Prisma ve Neon dokümanları + yerel ölçüm):**
+
+| Konu | Durum |
+|---|---|
+| Pooled URL | Production `DATABASE_URL` Neon `-pooler` adresi (build logundan; değer okunmadı). Neon pooler = PgBouncer, transaction mode, `max_client_conn=10000`, `default_pool_size=0.9×max_connections`, `max_prepared_statements=1000`, `query_wait_timeout=120` |
+| Direct URL | Migration `scripts/migrate-deploy.ts`: `DIRECT_DATABASE_URL` ya da `-pooler` ve `pgbouncer` çıkarılarak türetilir; `buildDatasourceUrl` migration'da kullanılmaz → `pgbouncer=true` direct/migration bağlantısına uygulanmaz |
+| `pgbouncer=true` | Çalışma zamanı istemcisine eklenir (env'de yoksa). Prisma dokümanı ≥1.21'de önermiyor; ölçüm nedeniyle korunuyor (`docs/DECISIONS.md`). Etkisi: prepared statement önbelleği kapalı |
+| Prepared statements / statement cache | `pgbouncer=true` ile Prisma isimsiz statement kullanır, önbellek yok; `statement_cache_size=0` ölçümde kurtarmaya etki etmedi |
+| `connection_limit` / `pool_timeout` | Prisma varsayılanı (5 / 10 sn); değiştirilmedi. Fluid Compute'ta instance başına havuz; toplam bağlantı = instance × 5, PgBouncer önünde sorun değil |
+| `connect_timeout` | Prisma varsayılanı 5 sn; env'de verilip verilmediği BLOCKED (değer okunmadı) |
+| `max_idle_connection_lifetime` | 60 sn (env'de yoksa) |
+| SSL | Neon `sslmode=require` zorunlu; URL'de olduğu varsayılıyor, BLOCKED (değer okunmadı) |
+| Neon compute autosuspend, aktif bağlantı, yavaş sorgu | BLOCKED (Neon MCP yetkilendirilmedi) |
+
+- **Rollback planı (GÖREV 01 → production):**
+  - Şu anki production: `dpl_8JLwdRHpQseHy1Dxt3MJZkRYD3Qu` (commit `af01792`, rollback candidate). Aday: dalın merge commit'i (yeni migration yok → şema geri alma gerekmez).
+  - Yöntem: Vercel "Instant Rollback" (dashboard ya da Vercel MCP `request_rollback`) ile `dpl_8JLwdRH…`'a; ardından `main`'de revert commit'i. Kod geri alınınca DB'de geri alınacak değişiklik yok (yalnızca `feed_views` satırları ve sayaç artışları kalır).
+  - Rollback koşulları (trafiğe göre normalize; önceki taban: 90 günde 12 P1017/P2024 olayı ≈ 0,13/gün): 5xx oranı deploy öncesi 24 saatlik ortalamanın 2 katını aşarsa; herhangi bir ödeme callback'inde 500 (`callback_failed` audit logu) veya bilet üretilmemiş ödenmiş sipariş; `[db] connection_error` içinde `healthy:false` tekrarlanırsa ya da P2024 1 saatte 3'ü geçerse; cron 300 sn zaman aşımı; feed/etkinlik sayfalarında p95 yanıt süresi 2 katına çıkarsa.
+  - Gözlem: **15 dk** — deploy READY, ana sayfa/etkinlik/feed/giriş 200, runtime errors boş, `[db] connection_error` araması. **1 sa** — 5xx oranı, P1017/P2024 sayısı, `/api/feed/*/view` 2xx/429 oranı, varsa ödeme callback'leri. **24 sa** — 07:00 ve 15:00 UTC hatırlatma cron'ları, `expire-orders`, `gate-open-reminders`, gece muhasebe cron'u süreleri. **7 gün** — P1017/P2024 toplamı (hedef: tabandan düşük), `healProbes` dağılımı, maliyet (Fluid Active CPU, ISR Writes). İzleme sürekli değildir: bu kontroller elle (Vercel logları/MCP) yapılır.
 - **Şema:** 66 model, 36 enum (`prisma/schema.prisma`). Migration'lar `prisma/migrations` altında, 38 adet. Baseline yok; temel tablolar `db push` ile kurulmuş.
 - **Yerel geliştirme:** `docker-compose.yml` (Postgres 16) ve `.env.local`.
   - `npm run db:push`, `db:migrate`, `db:seed`, `db:studio`: hepsi `dotenv -e .env.local` ile çalışıyor.
