@@ -6,7 +6,8 @@ import { FeedShareButton } from '@/components/feed/feed-share-button';
 import { JsonLd } from '@/lib/seo/json-ld';
 import { buildBreadcrumbSchema, buildFeedNewsArticleSchema } from '@/lib/seo/schemas';
 import { createFeedArticleMetadata } from '@/lib/seo/feed-metadata';
-import { getFeedPostBySlug, recordFeedView } from '@/lib/services/feed';
+import { getFeedPostBySlug } from '@/lib/services/feed';
+import { FeedViewTracker } from '@/components/feed/feed-view-tracker';
 import { siteConfig } from '@/lib/config/site';
 
 type Props = { params: Promise<{ slug: string }> };
@@ -25,8 +26,6 @@ export default async function FeedArticlePage({ params }: Props) {
   const post = await getFeedPostBySlug(slug);
   if (!post) notFound();
 
-  void recordFeedView(post.id);
-
   const breadcrumbs = buildBreadcrumbSchema([
     { name: 'Ana Sayfa', url: siteConfig.url },
     { name: 'Feed', url: `${siteConfig.url}/feed` },
@@ -39,6 +38,7 @@ export default async function FeedArticlePage({ params }: Props) {
     <div className="min-h-screen bg-background">
       <JsonLd data={breadcrumbs} />
       <JsonLd data={articleSchema} />
+      <FeedViewTracker postId={post.id} />
 
       <section className="border-b border-border bg-card/40 py-3">
         <div className="container mx-auto flex max-w-3xl items-center justify-between gap-3 px-4">

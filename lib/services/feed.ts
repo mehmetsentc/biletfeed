@@ -426,20 +426,26 @@ async function getRelatedFeedPosts(params: {
   return collected.map(mapPostCard);
 }
 
+/**
+ * Haber görüntülenmesi. Ziyaretçi tarayıcısından `POST /api/feed/[id]/view` ile
+ * çağrılır ve istek içinde BEKLENİR. ISR render'ı içinde `void` ile çağırmayın:
+ * yanıt sonrası dondurulan instance'ta P2024/P1017 üretiyordu ve sayaç yalnızca
+ * sayfa yeniden üretildiğinde artıyordu.
+ */
 export async function recordFeedView(postId: string, userId?: string, ipHash?: string): Promise<void> {
   if (!isDatabaseConfigured()) return;
 
   try {
-    await ensureDbConnection();
-    await prisma.$transaction([
-      prisma.feedView.create({
-        data: { postId, userId: userId ?? null, ipHash: ipHash ?? null }
-      }),
-      prisma.feedPost.update({
-        where: { id: postId },
-        data: { viewCount: { increment: 1 }, trendingScore: { increment: 0.1 } }
-      })
-    ]);
+    // Yalnızca yayındaki habere sayaç yazılır; olmayan/yayından kalkmış id
+    // için FK hatası yerine sessizce çıkılır.
+    const updated = await prisma.feedPost.updateMany({
+      where: { id: postId, deletedAt: null, status: 'published' },
+      data: { viewCount: { increment: 1 }, trendingScore: { increment: 0.1 } }
+    });
+    if (updated.count === 0) return;
+    await prisma.feedView.create({
+      data: { postId, userId: userId ?? null, ipHash: ipHash ?? null }
+    });
   } catch (error) {
     if (isFeedDbUnavailable(error)) return;
     throw error;
