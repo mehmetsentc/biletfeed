@@ -1,6 +1,6 @@
 # BiletFeed — Claude / AI ajan çalışma kuralları
 
-Bu dosya, projede çalışan AI ajanları (Claude Code vb.) ve yeni geliştiriciler için kalıcı proje hafızasıdır. Önce bunu, sonra `STATUS.md` ve `docs/kb/` dosyalarını okuyun.
+Bu dosya, projede çalışan AI ajanları (Claude Code vb.) ve yeni geliştiriciler için kalıcı proje hafızasıdır. Önce bunu, sonra **`docs/PROJECT_INSTRUCTIONS.md`** (proje sahibinin kalıcı talimatları — marka, güvenlik, süreç, raporlama formatı), `STATUS.md` ve `docs/kb/` dosyalarını okuyun.
 
 ## Proje
 BiletFeed: Türkiye odaklı etkinlik keşfi + biletleme platformu (biletfeed.com). Organizatör paneli, kapı (QR) terminali, admin paneli, destek merkezi ve AI destekli etkinlik dergisi (feed) içerir.
@@ -42,6 +42,7 @@ SKIP_MIGRATE=true npx next build   # DB'siz yerel build doğrulaması
 - **Ödeme callback'leri**: tutar ve imza doğrulaması; `fulfillPaidOrder` sipariş satırını `FOR UPDATE` ile kilitler; iade biletleri PSP çağrısından önce atomik sahiplenir.
 
 ## Bilgi kaynakları
+- `docs/PROJECT_INSTRUCTIONS.md` — kalıcı proje talimatları ve açık kod↔marka çelişkileri
 - `STATUS.md` — neyin çalıştığı / doğrulandığı, açık riskler
 - `ROADMAP.md` — öncelikli iş listesi (P0–P3)
 - `CHANGELOG.md` — yapılan değişiklikler
