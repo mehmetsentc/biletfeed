@@ -1,45 +1,105 @@
 import { PrismaClient } from '@prisma/client';
+import {
+  buildDatasourceUrl,
+  getPrismaErrorCode,
+  healConnectionPool,
+  isConnectionLost,
+  runWithConnectionPolicy
+} from '@/lib/db/connection-policy';
 
-const globalForPrisma = globalThis as unknown as {
-  prisma: PrismaClient | undefined;
-};
-
-export const prisma =
-  globalForPrisma.prisma ??
-  new PrismaClient({
+export function createPrismaClient(rawUrl: string | undefined = process.env.DATABASE_URL): PrismaClient {
+  const base = new PrismaClient({
+    datasourceUrl: buildDatasourceUrl(rawUrl),
     log:
       process.env.NODE_ENV === 'development'
         ? ['error', 'warn']
         : ['error']
   });
 
-if (process.env.NODE_ENV !== 'production') {
-  globalForPrisma.prisma = prisma;
+  // Uzantısız temel istemci üzerinden sonda: bu kancalara geri girmez.
+  const healPool = () => healConnectionPool(() => base.$queryRaw`SELECT 1`);
+
+  // Bağlantı politikası: bağlantı hatalarını loglar; P1017/P1001'de havuzu
+  // temizler ve YALNIZCA okumaları bir kez yeniden dener. Yazmalar asla tekrar edilmez.
+  // Uzantı yalnızca `query` kancası ekler; model/sonuç tiplerini değiştirmez.
+  // Bu yüzden mevcut `PrismaClient` / `Prisma.TransactionClient` imzalarıyla
+  // uyum için temel tip olarak dışa aktarılır (çalışma zamanında uzantı aktif).
+  const extended = base.$extends({
+    name: 'connection-policy',
+    query: {
+      $allModels: {
+        $allOperations({ model, operation, args, query }) {
+          return runWithConnectionPolicy({ model, operation }, () => query(args), {
+            heal: healPool
+          });
+        }
+      }
+    }
+  });
+
+  // `$transaction` başlangıcı (BEGIN) model işlemi değildir; ölü bağlantıda
+  // kancaya girmeden düşer. Transaction (ödeme/sipariş/bilet yazması) ASLA
+  // yeniden denenmez; yalnızca havuz temizlenir ki PSP'nin tekrar callback'i
+  // ve sonraki istekler sağlam bağlantı alsın.
+  const transaction = extended.$transaction.bind(extended) as (...a: unknown[]) => Promise<unknown>;
+  const guardedTransaction = async (...args: unknown[]) => {
+    try {
+      return await transaction(...args);
+    } catch (error) {
+      if (isConnectionLost(error)) {
+        const heal = await healPool();
+        console.error(
+          '[db] connection_error',
+          JSON.stringify({
+            code: getPrismaErrorCode(error),
+            model: null,
+            operation: '$transaction',
+            retry: false,
+            healProbes: heal.probes,
+            healthy: heal.healthy
+          })
+        );
+      }
+      throw error;
+    }
+  };
+
+  const client = new Proxy(extended, {
+    get(target, prop) {
+      if (prop === '$transaction') return guardedTransaction;
+      return Reflect.get(target, prop, target);
+    }
+  });
+  return client as unknown as PrismaClient;
 }
+
+const globalForPrisma = globalThis as unknown as {
+  prisma: PrismaClient | undefined;
+};
+
+/**
+ * Süreç başına TEK istemci. Production'da da globalThis'e yazılır: Next.js aynı
+ * modülü farklı paket katmanlarında (RSC / SSR / route handler) ayrı ayrı
+ * değerlendirebilir; her kopya kendi havuzunu açarsa bağlantı sayısı katlanır.
+ */
+export const prisma: PrismaClient = globalForPrisma.prisma ?? createPrismaClient();
+globalForPrisma.prisma = prisma;
 
 export function isDatabaseConfigured(): boolean {
   return Boolean(process.env.DATABASE_URL);
 }
 
-function isStaleConnectionError(error: unknown): boolean {
-  const message = error instanceof Error ? error.message : String(error);
-  return (
-    message.includes('kind: Closed') ||
-    message.includes('Connection terminated') ||
-    message.includes('ECONNRESET') ||
-    message.includes('connection closed')
-  );
-}
-
-/** Neon idle timeout sonrası kopan bağlantıyı yeniler. */
+/**
+ * @deprecated Artık işlem yapmaz; yeni kodda çağırmayın.
+ *
+ * Eskiden her istekte `SELECT 1` çalıştırıp hata halinde tüm istemciyi
+ * `$disconnect()` + `$connect()` ile yeniliyordu. Bu (a) her isteğe ek bir
+ * gidiş-dönüş ve havuz bağlantısı ekliyor, (b) Fluid Compute'ta aynı instance'taki
+ * eşzamanlı isteklerin sorgularını yarıda kesiyor, (c) P1017 mesajını
+ * ("Server has closed the connection") zaten yakalamıyordu. Kopan bağlantı
+ * kurtarması artık `connection-policy` uzantısında (okuma işlemleri için) yapılır.
+ * 128 çağrı noktası davranış değişikliği olmadan kalsın diye fonksiyon korunuyor.
+ */
 export async function ensureDbConnection(): Promise<void> {
-  if (!isDatabaseConfigured()) return;
-
-  try {
-    await prisma.$queryRaw`SELECT 1`;
-  } catch (error) {
-    if (!isStaleConnectionError(error)) throw error;
-    await prisma.$disconnect().catch(() => {});
-    await prisma.$connect();
-  }
+  // no-op
 }
