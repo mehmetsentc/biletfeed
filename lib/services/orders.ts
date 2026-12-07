@@ -1361,6 +1361,12 @@ export async function failPendingOrder(params: {
       }
     }
 
+    // fulfillPaidOrder ile aynı satır kilidi: gecikmiş bir başarısız-ödeme
+    // callback'i, eşzamanlı olarak ödenmekte olan siparişi 'cancelled'a
+    // çekmesin. Kilit sonrası durum yeniden okunur; ödenmişse dokunulmaz.
+    if (UUID_RE.test(resolvedOrderId)) {
+      await tx.$queryRaw`SELECT id FROM orders WHERE id = ${resolvedOrderId}::uuid FOR UPDATE`;
+    }
     const order = await tx.order.findUnique({ where: { id: resolvedOrderId } });
     if (!order || order.status !== 'pending') return;
 
@@ -1374,7 +1380,8 @@ export async function failPendingOrder(params: {
       : [order.id];
 
     await tx.order.updateMany({
-      where: { id: { in: orderIds } },
+      // Yalnızca hâlâ bekleyen siparişler (sepet kardeşleri arada ödenmiş olabilir).
+      where: { id: { in: orderIds }, status: 'pending' },
       data: {
         status: 'cancelled',
         paymentId: params.providerPaymentId || order.paymentId
