@@ -31,7 +31,7 @@ SKIP_MIGRATE=true npx next build   # DB'siz yerel build doğrulaması
 4. **Ödeme/abonelik ayarlarını değiştirme** (Vercel, Neon, iyzico, Firebase faturalandırma) — kullanıcı açıkça istemedikçe.
 5. Her mantıksal değişiklik ayrı commit; commit mesajları Türkçe, ne + neden.
 6. Kod değişikliği sonrası: `npx tsc --noEmit` + `npm test` (+ gerekiyorsa build) yeşil olmalı.
-7. Kullanıcıyla iletişim Türkçe.
+7. **Kullanıcıyla iletişim HER ZAMAN Türkçe.** Tüm yanıtlar, özetler ve raporlar Türkçe yazılır; İngilizce yanıt verilmez (kod, komut, dosya ve env adları hariç). Bu kural her oturum ve her depo için geçerlidir.
 
 ## Güvenlik modeli (değiştirirken dikkat)
 - **Oturum oluşturma** (`app/api/auth/session`, `panel-session`): Firebase ID token REST `accounts:lookup` ile doğrulanır. E-posta ile *mevcut* hesaba bağlanma ve bootstrap süper admin yalnızca `emailVerified=true` iken (`lib/auth/sync-user.ts`).
