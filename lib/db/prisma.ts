@@ -4,7 +4,8 @@ import {
   getPrismaErrorCode,
   healConnectionPool,
   isConnectionLost,
-  runWithConnectionPolicy
+  runWithConnectionPolicy,
+  singleFlight
 } from '@/lib/db/connection-policy';
 
 export function createPrismaClient(rawUrl: string | undefined = process.env.DATABASE_URL): PrismaClient {
@@ -17,9 +18,11 @@ export function createPrismaClient(rawUrl: string | undefined = process.env.DATA
   });
 
   // Uzantısız temel istemci üzerinden sonda: bu kancalara geri girmez.
-  const healPool = () => healConnectionPool(() => base.$queryRaw`SELECT 1`);
+  // Single-flight: aynı instance'ta eşzamanlı düşen istekler tek temizliği bekler
+  // (N istek × M sonda çoğalmasını önler).
+  const healPool = singleFlight(() => healConnectionPool(() => base.$queryRaw`SELECT 1`));
 
-  // Bağlantı politikası: bağlantı hatalarını loglar; P1017/P1001'de havuzu
+  // Bağlantı politikası: bağlantı hatalarını loglar; YALNIZCA P1017'de havuzu
   // temizler ve YALNIZCA okumaları bir kez yeniden dener. Yazmalar asla tekrar edilmez.
   // Uzantı yalnızca `query` kancası ekler; model/sonuç tiplerini değiştirmez.
   // Bu yüzden mevcut `PrismaClient` / `Prisma.TransactionClient` imzalarıyla

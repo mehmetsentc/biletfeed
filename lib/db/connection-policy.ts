@@ -16,12 +16,17 @@
  * 1. Boştaki bağlantıların ömrünü kısaltmak (sunucu kapatmadan istemci kapatsın)
  *    ve Neon pooler (PgBouncer transaction mode) adresinde `pgbouncer=true`
  *    (Prisma'nın PgBouncer için belgelenmiş modu; ölü bağlantıyı havuzdan atar).
- * 2. Bağlantı kopması (P1017/P1001) görüldüğünde havuzu ucuz `SELECT 1`
+ * 2. Bağlantı kopması (YALNIZCA P1017) görüldüğünde havuzu ucuz `SELECT 1`
  *    sondalarıyla temizlemek (her başarısız sonda bir ölü bağlantıyı atar;
- *    dondurulan instance'ta tüm bağlantılar birlikte ölür).
+ *    dondurulan instance'ta tüm bağlantılar birlikte ölür). Temizlik
+ *    single-flight'tır: aynı anda düşen N istek tek bir temizliği bekler.
  *    Ardından YALNIZCA okuma işlemlerini YALNIZCA bir kez yeniden denemek. Yazma işlemleri (sipariş,
  *    ödeme, bilet) asla otomatik yeniden denenmez — çift kayıt riski.
- * 3. P2024 (havuz dolu) yeniden denenmez: yükü artırır, sorunu gizler.
+ * 3. P1001 (sunucuya ulaşılamıyor — DB tamamen kapalı) için sonda/yeniden deneme
+ *    YAPILMAZ: ölçüm (GÖREV 01.1) DB kapalıyken 50 isteğin 500 sonda ürettiğini
+ *    gösterdi; her sonda connect_timeout kadar bekleyebileceğinden istekler
+ *    uzar ve kapalı DB'ye yük biner. Hata hızlıca yüzeye çıkar.
+ * 4. P2024 (havuz dolu) yeniden denenmez: yükü artırır, sorunu gizler.
  */
 
 /** Prisma model okuma işlemleri — yan etkisiz, yeniden denenebilir. */
@@ -36,8 +41,12 @@ const READ_OPERATIONS = new Set([
   'groupBy'
 ]);
 
-/** Sunucu/ağ bağlantıyı kopardı — sorgu sunucuya hiç ulaşmamış ya da sonucu kaybolmuş olabilir. */
-const CONNECTION_LOST_CODES = new Set(['P1017', 'P1001']);
+/**
+ * Mevcut (havuzdaki) bağlantı sunucu/pooler/ağ tarafından koparıldı — havuz
+ * temizlenip yeni bağlantı açılabilir. P1001 (ulaşılamıyor) bilinçli olarak
+ * dışarıda: yeni bağlantı da açılamaz, sondalamak yalnızca gecikme ve yük ekler.
+ */
+const CONNECTION_LOST_CODES = new Set(['P1017']);
 
 /** Havuz temizliğinde en fazla sonda sayısı (varsayılan havuz 5; pay bırakıldı). */
 export const MAX_HEAL_PROBES = 10;
@@ -64,6 +73,23 @@ export async function healConnectionPool(
     }
   }
   return { probes: maxProbes, healthy: false };
+}
+
+/**
+ * Aynı anda gelen çağrıların tek bir yürütmeyi paylaşmasını sağlar
+ * (single-flight). Yürütme bitince (başarılı/başarısız) sonraki çağrı yeni
+ * yürütme başlatır. Hata fırlatan fonksiyonlarla da güvenlidir.
+ */
+export function singleFlight<T>(fn: () => Promise<T>): () => Promise<T> {
+  let inFlight: Promise<T> | null = null;
+  return () => {
+    if (!inFlight) {
+      inFlight = fn().finally(() => {
+        inFlight = null;
+      });
+    }
+    return inFlight;
+  };
 }
 
 /** İzlenen (loglanan) bağlantı hatası kodları. */
@@ -187,7 +213,7 @@ export async function runWithConnectionPolicy<T>(
     const code = getPrismaErrorCode(error);
     const retry = shouldRetryRead(ctx.operation, error);
     // Yazma yeniden denenmez ama havuz yine temizlenir: sonraki istekler
-    // aynı ölü bağlantılara düşmesin.
+    // aynı ölü bağlantılara düşmesin. Temizlik yalnızca P1017'de.
     const heal = isConnectionLost(error) && deps.heal ? await deps.heal() : null;
     log({
       code,

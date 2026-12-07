@@ -6,7 +6,8 @@ import {
   isNeonPoolerHost,
   isConnectionError,
   runWithConnectionPolicy,
-  shouldRetryRead
+  shouldRetryRead,
+  singleFlight
 } from './connection-policy';
 
 function prismaError(code: string) {
@@ -80,9 +81,9 @@ describe('describePoolParams', () => {
 });
 
 describe('shouldRetryRead', () => {
-  it('okuma + P1017/P1001 → yeniden dene', () => {
+  it('okuma + P1017 → yeniden dene; P1001 (ulaşılamıyor) → deneme', () => {
     expect(shouldRetryRead('findMany', prismaError('P1017'))).toBe(true);
-    expect(shouldRetryRead('groupBy', prismaError('P1001'))).toBe(true);
+    expect(shouldRetryRead('groupBy', prismaError('P1001'))).toBe(false);
   });
 
   it('yazma işlemleri asla yeniden denenmez', () => {
@@ -243,5 +244,42 @@ describe('runWithConnectionPolicy + heal', () => {
       )
     ).rejects.toMatchObject({ code: 'P2024' });
     expect(heal).not.toHaveBeenCalled();
+  });
+});
+
+describe('singleFlight', () => {
+  it('eşzamanlı çağrılar tek yürütmeyi paylaşır; bitince yeniden çalışır', async () => {
+    let release!: () => void;
+    const fn = vi.fn(() => new Promise<number>((r) => (release = () => r(42))));
+    const run = singleFlight(fn);
+    const all = Promise.all(Array.from({ length: 50 }, () => run()));
+    release();
+    expect(await all).toEqual(Array(50).fill(42));
+    expect(fn).toHaveBeenCalledTimes(1);
+    const again = run();
+    release();
+    await again;
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it('hata durumunda da kilit bırakılır', async () => {
+    const fn = vi.fn().mockRejectedValueOnce(new Error('x')).mockResolvedValueOnce(1);
+    const run = singleFlight(fn);
+    await expect(run()).rejects.toThrow('x');
+    await expect(run()).resolves.toBe(1);
+  });
+});
+
+describe('P1001 (DB ulaşılamıyor)', () => {
+  it('sonda yapılmaz, okuma yeniden denenmez, hata hemen yüzeye çıkar', async () => {
+    const execute = vi.fn().mockRejectedValue(prismaError('P1001'));
+    const heal = vi.fn();
+    const log = vi.fn();
+    await expect(
+      runWithConnectionPolicy({ model: 'Event', operation: 'findMany' }, execute, { log, heal, sleep: noSleep })
+    ).rejects.toMatchObject({ code: 'P1001' });
+    expect(heal).not.toHaveBeenCalled();
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ code: 'P1001', retry: false }));
   });
 });
