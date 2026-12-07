@@ -33,7 +33,10 @@ export async function createNotification(input: NotificationInput): Promise<stri
     }
   });
 
-  void sendPushNotification({
+  // Beklenir (fail-soft): eskiden `void` ile yanıt sonrasına bırakılıyordu;
+  // push DB'den cihaz token'ı okuduğu için dondurulan instance'ta P2024/P1017
+  // üretebiliyor, cron döngülerinde sınırsız paralellik oluşturuyordu.
+  await sendPushNotification({
     userId: input.userId,
     title: input.title,
     body: input.body,

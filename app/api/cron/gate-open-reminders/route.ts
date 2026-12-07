@@ -58,17 +58,23 @@ export async function GET(request: NextRequest) {
       }
     });
 
+    // N+1 yerine tek sorgu: bu etkinliğin siparişlerinden hatırlatması
+    // zaten gönderilmiş olanlar.
+    const sentRows = orders.length
+      ? await prisma.emailDelivery.findMany({
+          where: {
+            orderId: { in: orders.map((o) => o.id) },
+            template: 'gate_open_reminder',
+            status: 'sent'
+          },
+          select: { orderId: true }
+        })
+      : [];
+    const alreadySentOrderIds = new Set(sentRows.map((r) => r.orderId));
+
     for (const order of orders) {
       if (!order.user.email) continue;
-
-      const alreadySent = await prisma.emailDelivery.findFirst({
-        where: {
-          orderId: order.id,
-          template: 'gate_open_reminder',
-          status: 'sent'
-        }
-      });
-      if (alreadySent) continue;
+      if (alreadySentOrderIds.has(order.id)) continue;
 
       const openTime = event.gateOpenTime ?? event.startDate;
       const timeLabel = formatTurkeyTime(openTime);

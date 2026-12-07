@@ -34,11 +34,19 @@ export async function GET(request: NextRequest) {
     take: 200
   });
 
+  // Sıralı: eskiden 100-200 bildirim aynı anda beklenmeden başlatılıyordu →
+  // 5'lik Prisma havuzu tükeniyor (P2024), yanıt sonrası iş yarım kalıyordu.
+  let inAppFailed = 0;
   for (const order of orders) {
-    void notifyEventReminder(order.userId, order.event.title, 24).catch(() => {});
+    try {
+      await notifyEventReminder(order.userId, order.event.title, 24);
+    } catch (error) {
+      inAppFailed++;
+      console.error('[cron] event reminder in-app failed', error instanceof Error ? error.message : error);
+    }
   }
 
-  return NextResponse.json({ ok: true, ...result, inApp: orders.length });
+  return NextResponse.json({ ok: true, ...result, inApp: orders.length - inAppFailed, inAppFailed });
 }
 
 export async function POST(request: NextRequest) {
