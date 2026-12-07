@@ -45,6 +45,7 @@ import {
   assertSeatAvailableForEvent,
   requiresSeatAssignment
 } from '@/lib/tickets/seat-inventory';
+import { FulfillmentError } from '@/lib/payments/fulfillment-errors';
 import {
   assertSeatFreeInTx,
   createSeatHoldsForOrder,
@@ -891,7 +892,7 @@ async function issueTickets(
   const ticketType = await tx.ticketType.findUnique({
     where: { id: params.ticketTypeId }
   });
-  if (!ticketType) throw new Error('Bilet türü bulunamadı');
+  if (!ticketType) throw new FulfillmentError('ticket_type_missing', 'Bilet türü bulunamadı');
 
   const units = Math.max(1, params.quantity);
   const seatsPerUnit = Math.max(1, ticketType.seatsPerUnit || 1);
@@ -904,7 +905,7 @@ async function issueTickets(
     data: { sold: { increment: units } }
   });
   if (reserved.count === 0) {
-    throw new Error('Yeterli bilet kalmadı');
+    throw new FulfillmentError('insufficient_stock', 'Yeterli bilet kalmadı');
   }
 
   const eventRow = await tx.event.findFirst({
@@ -1077,7 +1078,12 @@ export async function fulfillPaidOrder(params: {
   orderId: string;
   provider: PaymentProviderName;
   providerPaymentId: string;
-}): Promise<{ orderId: string; ticketCount: number; alreadyFulfilled: boolean }> {
+}): Promise<{
+  orderId: string;
+  ticketCount: number;
+  alreadyFulfilled: boolean;
+  possibleDuplicate?: boolean;
+}> {
   await ensureDbConnection();
 
   return prisma.$transaction(async (tx) => {
@@ -1139,9 +1145,21 @@ export async function fulfillPaidOrder(params: {
       where: { id: resolvedOrderId, deletedAt: null },
       include: { items: true, purchasedTickets: true }
     });
-    if (!order) throw new Error('Sipariş bulunamadı');
+    if (!order) throw new FulfillmentError('order_not_found', 'Sipariş bulunamadı');
 
     if (order.status === 'paid') {
+      // Aynı sipariş farklı bir ödeme kimliğiyle ikinci kez tahsil edildiyse bu
+      // ödeme sahipsiz kalmasın: tahsilat kaydı manuel incelemeye düşer.
+      if (
+        params.providerPaymentId &&
+        order.paymentId &&
+        order.paymentId !== params.providerPaymentId
+      ) {
+        throw new FulfillmentError(
+          'duplicate_capture_for_order',
+          'Sipariş başka bir ödemeyle zaten tamamlanmış'
+        );
+      }
       return {
         orderId: order.id,
         ticketCount: order.purchasedTickets.length,
@@ -1154,27 +1172,27 @@ export async function fulfillPaidOrder(params: {
       order.status === 'pending' ||
       (order.status === 'cancelled' && order.purchasedTickets.length === 0);
     if (!recoverable) {
-      throw new Error('Sipariş ödeme için uygun değil');
+      throw new FulfillmentError('order_not_eligible', 'Sipariş ödeme için uygun değil');
     }
 
+    // GÖREV 02: İptal edilmiş siparişe gelen geç tahsilat. Eskiden aynı
+    // kullanıcının aynı etkinlikte başka bir ödenmiş siparişi varsa bu ödeme
+    // sessizce o siparişe yönlendiriliyordu (para alınıyor, bilet/iade yok).
+    // Ürün kuralı: kullanıcı başına bilet limiti yok, çoklu sipariş meşru.
+    // Bu yüzden normal biletlendirme yapılır; olası tekrar alım yalnızca
+    // admin incelemesi için işaretlenir (iade sebebi sayılmaz).
+    let possibleDuplicate = false;
     if (order.status === 'cancelled') {
-      const otherPaid = await tx.order.findFirst({
+      const otherPaid = await tx.order.count({
         where: {
           userId: order.userId,
           eventId: order.eventId,
           status: 'paid',
           deletedAt: null,
           id: { not: order.id }
-        },
-        include: { purchasedTickets: true }
+        }
       });
-      if (otherPaid) {
-        return {
-          orderId: otherPaid.id,
-          ticketCount: otherPaid.purchasedTickets.length,
-          alreadyFulfilled: true
-        };
-      }
+      possibleDuplicate = otherPaid > 0;
     }
 
     let ticketCount = order.purchasedTickets.length;
@@ -1240,7 +1258,12 @@ export async function fulfillPaidOrder(params: {
 
     await releaseSeatHoldsForOrders(tx, [order.id]);
 
-    return { orderId: order.id, ticketCount, alreadyFulfilled: false };
+    return {
+      orderId: order.id,
+      ticketCount,
+      alreadyFulfilled: false,
+      possibleDuplicate
+    };
   }).then(async (result) => {
     if (!result.alreadyFulfilled) {
       // Bkz. fulfillFreeOrder yorumu — `after()` fonksiyonu HTTP cevabından
@@ -1480,7 +1503,18 @@ export async function getPaidOrderFirstTicket(params: {
   };
 }
 
-export async function expireStalePendingOrders(): Promise<number> {
+export async function expireStalePendingOrders(opts?: {
+  /**
+   * GÖREV 02 — iptalden önce PSP'de ödenip ödenmediği sorgulanır
+   * (lib/payments/reconciliation.ts). false → bu çalıştırmada iptal edilmez.
+   */
+  shouldCancel?: (order: {
+    id: string;
+    paymentProvider: string;
+    paymentSessionId: string | null;
+    expiresAt: Date | null;
+  }) => Promise<boolean>;
+}): Promise<number> {
   await ensureDbConnection();
   const now = new Date();
 
@@ -1494,18 +1528,22 @@ export async function expireStalePendingOrders(): Promise<number> {
       expiresAt: { lt: now },
       deletedAt: null
     },
-    select: { id: true, paymentProvider: true },
+    select: { id: true, paymentProvider: true, paymentSessionId: true, expiresAt: true },
+    orderBy: { expiresAt: 'asc' },
     take: 100
   });
 
+  let cancelled = 0;
   for (const order of stale) {
+    if (opts?.shouldCancel && !(await opts.shouldCancel(order))) continue;
     await failPendingOrder({
       orderId: order.id,
       provider: (order.paymentProvider as PaymentProviderName) || 'mock'
     });
+    cancelled += 1;
   }
 
-  return stale.length;
+  return cancelled;
 }
 
 /** @deprecated createCheckout kullanın */

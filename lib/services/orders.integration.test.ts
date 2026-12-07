@@ -236,18 +236,19 @@ suite('fulfillPaidOrder (gerçek PostgreSQL)', () => {
     expect(await admin.purchasedTicket.count({ where: { orderId: order.id } })).toBe(2);
   }, 30_000);
 
-  it('BELGELEME: iptal edilmiş sipariş tahsil edilirse ve kullanıcının aynı etkinlikte ödenmiş siparişi varsa bilet üretilmez (iade/mutabakat GÖREV 02/03)', async () => {
+  it('GÖREV 02: iptal edilmiş siparişe geç tahsilat, kullanıcının başka ödenmiş siparişi olsa da biletlenir ve işaretlenir', async () => {
     const { failPendingOrder, fulfillPaidOrder } = await import('./orders');
     const order = await createPendingOrder(1); // ids.user'ın zaten ödenmiş siparişleri var
     await failPendingOrder({ orderId: order.id, provider: 'iyzico' });
     const r = await fulfillPaidOrder({ orderId: order.id, provider: 'iyzico', providerPaymentId: `${tag}-dup-1` });
-    expect(r.alreadyFulfilled).toBe(true);
-    expect(r.orderId).not.toBe(order.id);
-    expect(await admin.purchasedTicket.count({ where: { orderId: order.id } })).toBe(0);
-    expect((await admin.order.findUnique({ where: { id: order.id } }))?.status).toBe('cancelled');
+    expect(r.alreadyFulfilled).toBe(false);
+    expect(r.orderId).toBe(order.id);
+    expect(r.possibleDuplicate).toBe(true);
+    expect(await admin.purchasedTicket.count({ where: { orderId: order.id } })).toBe(1);
+    expect((await admin.order.findUnique({ where: { id: order.id } }))?.status).toBe('paid');
   }, 30_000);
 
-  it('BELGELEME: paid ama biletsiz sipariş callback’te alreadyFulfilled + 0 bilet döner (otomatik onarım yok)', async () => {
+  it('BELGELEME: eski veride paid ama biletsiz sipariş callback’te alreadyFulfilled + 0 bilet döner (tespit: salt okunur denetim sorgusu, GÖREV 03)', async () => {
     const { fulfillPaidOrder } = await import('./orders');
     const order = await createPendingOrder(1);
     await admin.order.update({ where: { id: order.id }, data: { status: 'paid', paymentId: `${tag}-orphan-1` } });
