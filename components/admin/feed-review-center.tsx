@@ -12,11 +12,18 @@ import { adminHref } from '@/lib/config/domain';
 import { RECOVERY_CHECKS, RECOVERY_CHECK_LABELS, type RecoveryCheck } from '@/lib/feed/recovery/constants';
 
 const REPORT_ID = 'feed-icerik-incelemesi-2026-12-08';
-// Gruplar ayrı onaylanır: planHash gruba bağlıdır.
+const REPORT_ID_C = 'feed-c-admin-bulk-previous-2026-12-06';
+// Gruplar ayrı onaylanır: planHash rapora ve gruba bağlıdır.
 const RECOVERY_GROUPS = [
-  { value: 'A_2026_12_06_admin_bulk', label: 'A — 6 Aralık toplu admin yayını (706)' },
-  { value: 'B_2026_12_07_08_cron', label: 'B — 7–8 Aralık cron yayını (14)' },
-  { value: '', label: 'Tümü (720)' }
+  { key: 'A', reportId: REPORT_ID, value: 'A_2026_12_06_admin_bulk', label: 'A — 6 Aralık toplu admin yayını (706)' },
+  { key: 'B', reportId: REPORT_ID, value: 'B_2026_12_07_08_cron', label: 'B — 7–8 Aralık cron yayını (14)' },
+  { key: 'AB', reportId: REPORT_ID, value: '', label: 'A + B tümü (720)' },
+  {
+    key: 'C',
+    reportId: REPORT_ID_C,
+    value: 'C_2026_12_06_admin_bulk_previous',
+    label: 'C — 6 Aralık toplu yayının önceki kısmı (548, içerik değerlendirilmedi)'
+  }
 ];
 
 const REVIEW_FILTERS: Array<{ value: string; label: string }> = [
@@ -27,6 +34,7 @@ const REVIEW_FILTERS: Array<{ value: string; label: string }> = [
   { value: 'NEEDS_REVIEW', label: 'İnceleme gerekli' },
   { value: 'ARCHIVE_RECOMMENDED', label: 'Arşiv önerisi' },
   { value: 'OUTDATED', label: 'Güncelliğini yitirmiş' },
+  { value: 'UNREVIEWED_BULK', label: 'C — değerlendirilmemiş toplu yayın' },
   { value: 'verified', label: 'Doğrulanmış (kontrol listesi)' }
 ];
 
@@ -96,7 +104,10 @@ export function FeedReviewCenter({ categories }: { categories: Array<{ id: strin
   const [confirmPhrase, setConfirmPhrase] = useState('');
   const [plan, setPlan] = useState<Plan | null>(null);
   const [typed, setTyped] = useState('');
-  const [group, setGroup] = useState(RECOVERY_GROUPS[0].value);
+  const [groupKey, setGroupKey] = useState(RECOVERY_GROUPS[0].key);
+  const selected = RECOVERY_GROUPS.find((g) => g.key === groupKey) ?? RECOVERY_GROUPS[0];
+  const group = selected.value;
+  const reportId = selected.reportId;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -105,13 +116,13 @@ export function FeedReviewCenter({ categories }: { categories: Array<{ id: strin
   const [openId, setOpenId] = useState<string | null>(null);
 
   const loadStats = useCallback(async () => {
-    const res = await fetch(`/api/admin/feed/recovery?reportId=${REPORT_ID}`);
+    const res = await fetch(`/api/admin/feed/recovery?reportId=${reportId}`);
     const json = await res.json().catch(() => ({}));
     if (res.ok) {
       setStats(json.stats);
       setConfirmPhrase(json.confirmPhrase ?? '');
     }
-  }, []);
+  }, [reportId]);
 
   const loadPosts = useCallback(async () => {
     const p = new URLSearchParams();
@@ -151,7 +162,7 @@ export function FeedReviewCenter({ categories }: { categories: Array<{ id: strin
     setError(null);
     setInfo(null);
     try {
-      const json = await post({ action: 'dry_run', reportId: REPORT_ID, group: group || undefined });
+      const json = await post({ action: 'dry_run', reportId, group: group || undefined });
       setPlan(json.plan);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -180,12 +191,12 @@ export function FeedReviewCenter({ categories }: { categories: Array<{ id: strin
       let hash = plan.planHash;
       // Zaman bütçesi dolarsa: yeni dry-run → kalan kesin küme → devam (idempotent)
       for (let round = 0; round < 20; round++) {
-        const json = await post({ action: 'apply', reportId: REPORT_ID, group: group || undefined, planHash: hash, confirm: typed });
+        const json = await post({ action: 'apply', reportId, group: group || undefined, planHash: hash, confirm: typed });
         applied += json.result.applied;
         conflicts += json.result.conflicts.length;
         setInfo(`İşleniyor: ${applied} haber incelemeye alındı, ${conflicts} çakışma (ayrı incelemeye bırakıldı)…`);
         if (json.result.done) break;
-        const next = await post({ action: 'dry_run', reportId: REPORT_ID, group: group || undefined });
+        const next = await post({ action: 'dry_run', reportId, group: group || undefined });
         setPlan(next.plan);
         if (!next.plan.counts.unpublish) break;
         hash = next.plan.planHash;
@@ -238,16 +249,16 @@ export function FeedReviewCenter({ categories }: { categories: Array<{ id: strin
             <span>Grup</span>
             <select
               className="rounded border border-border bg-background px-2 py-1"
-              value={group}
+              value={groupKey}
               data-testid="recovery-group"
               onChange={(e) => {
-                setGroup(e.target.value);
+                setGroupKey(e.target.value);
                 setPlan(null);
                 setTyped('');
               }}
             >
               {RECOVERY_GROUPS.map((g) => (
-                <option key={g.value} value={g.value}>
+                <option key={g.key} value={g.key}>
                   {g.label}
                 </option>
               ))}

@@ -17,6 +17,7 @@ import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { DatabaseWriteBlockedError, isDatabaseWriteBlocked } from '@/lib/runtime/deployment-env';
 import { isMissingFeedCoverImage } from '@/lib/feed/constants';
 import manifestJson from '@/lib/feed/recovery/manifest-2026-12-08.json';
+import manifestCJson from '@/lib/feed/recovery/manifest-2026-12-06-c.json';
 import {
   classifyRecoveryRow,
   computePlanHash,
@@ -30,8 +31,24 @@ import {
 } from '@/lib/feed/recovery/plan';
 
 export const RECOVERY_MANIFESTS: Record<string, RecoveryManifest> = {
-  [(manifestJson as RecoveryManifest).reportId]: manifestJson as RecoveryManifest
+  [(manifestJson as RecoveryManifest).reportId]: manifestJson as RecoveryManifest,
+  // GÖREV 08.2 §11: Grup C ayrı rapor kimliği → ayrı planHash, ayrı onay.
+  [(manifestCJson as RecoveryManifest).reportId]: manifestCJson as RecoveryManifest
 };
+
+/** Bir haber iki manifestte birden olamaz (aynı habere iki ayrı onay yolu açılmasın). */
+export function findManifestOverlaps(manifests: RecoveryManifest[]): string[] {
+  const seen = new Map<string, string>();
+  const overlaps: string[] = [];
+  for (const m of manifests) {
+    for (const item of m.items) {
+      const prev = seen.get(item.id);
+      if (prev && prev !== m.reportId) overlaps.push(item.id);
+      else seen.set(item.id, m.reportId);
+    }
+  }
+  return overlaps;
+}
 
 const READ_CHUNK = 100;
 const HISTORY_LIMIT = 30;
@@ -58,6 +75,9 @@ export function getRecoveryManifest(reportId: string): RecoveryManifest {
   if (!m) throw new Error('Bilinmeyen rapor');
   if (m.items.length !== m.count || new Set(m.items.map((i) => i.id)).size !== m.count) {
     throw new Error('Manifest bütünlüğü bozuk (benzersiz ID sayısı uyuşmuyor)');
+  }
+  if (findManifestOverlaps(Object.values(RECOVERY_MANIFESTS)).length) {
+    throw new Error('Manifestler çakışıyor (aynı haber birden çok raporda)');
   }
   return m;
 }
@@ -245,7 +265,7 @@ export async function applyEditorialRecovery(input: {
   }
   result.done = result.remaining === 0;
   console.info(
-    JSON.stringify({ evt: 'feed.recovery.apply', batchId, reportId: manifest.reportId, applied: result.applied, conflicts: result.conflicts.length, remaining: result.remaining })
+    JSON.stringify({ evt: 'feed.recovery.apply', batchId, reportId: manifest.reportId, group: input.group ?? null, actor: input.actorUid, applied: result.applied, conflicts: result.conflicts.length, remaining: result.remaining })
   );
   return result;
 }

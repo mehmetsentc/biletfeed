@@ -250,3 +250,95 @@ suite('07.2 editoryal kurtarma (gerçek PostgreSQL)', () => {
     expect(stats.archived).toBeGreaterThanOrEqual(1);
   });
 });
+
+suite('08.2 Grup C (548) — ayrı rapor, ayrı onay (gerçek PostgreSQL)', () => {
+  let prisma: typeof import('@/lib/db/prisma').prisma;
+  let svc: typeof import('@/lib/services/feed-recovery');
+  let c: import('@/lib/feed/recovery/plan').RecoveryManifest;
+  let ab: import('@/lib/feed/recovery/plan').RecoveryManifest;
+  const UID = '00000000-0000-4000-8000-000000000082';
+  const GROUP_C = 'C_2026_12_06_admin_bulk_previous';
+
+  async function seedC(i: number, over: Record<string, unknown> = {}) {
+    const it = c.items[i];
+    return prisma.feedPost.create({
+      data: {
+        id: it.id,
+        slug: `it082c-${i}`,
+        title: `C başlık ${i}`,
+        summary: 'Özet',
+        content: `İçerik ${i}`,
+        contentType: 'concert_news',
+        coverImage: 'https://firebasestorage.googleapis.com/v0/b/test/o/it082.webp',
+        status: 'published',
+        publishedAt: new Date(it.publishedAt),
+        aiMetadata: { autoPublishedAt: it.publishedAt },
+        ...over
+      }
+    });
+  }
+
+  beforeAll(async () => {
+    if (/neon\.tech|biletfeed\.com/i.test(baseUrl!) || process.env.DATABASE_URL !== baseUrl) {
+      throw new Error('Entegrasyon testi yalnızca DATABASE_URL=DB_INTEGRATION_URL olan yerel veritabanında çalışır');
+    }
+    delete process.env.VERCEL_ENV;
+    ({ prisma } = await import('@/lib/db/prisma'));
+    svc = await import('@/lib/services/feed-recovery');
+    c = svc.getRecoveryManifest('feed-c-admin-bulk-previous-2026-12-06');
+    ab = svc.getRecoveryManifest('feed-icerik-incelemesi-2026-12-08');
+    await prisma.feedPost.deleteMany({ where: { OR: [{ slug: { startsWith: 'it082c-' } }, { id: { in: c.items.slice(0, 5).map((x) => x.id) } }] } });
+    await seedC(0);
+    await seedC(1);
+    // toplu işlemden sonra editör düzenlemesi → otomatik değiştirilmez
+    await seedC(2, { aiMetadata: { lastEditedAt: '2026-12-07T09:00:00.000Z' } });
+  });
+
+  afterAll(async () => {
+    await prisma.feedPost.deleteMany({ where: { slug: { startsWith: 'it082c-' } } });
+  });
+
+  it('manifestler çakışmıyor; C dry-run yazmaz ve yalnızca C kümesini sınıflandırır', async () => {
+    expect(svc.findManifestOverlaps([ab, c])).toEqual([]);
+    const plan = await svc.planEditorialRecovery(c.reportId, GROUP_C);
+    expect(plan.total).toBe(548);
+    expect(plan.counts.unpublish).toBe(2);
+    expect(plan.counts.separate_review).toBe(1);
+    expect(plan.counts.not_found).toBe(545);
+    expect((await prisma.feedPost.findUniqueOrThrow({ where: { id: c.items[0].id } })).status).toBe('published');
+  });
+
+  it('A/B planHash ile C uygulanamaz; C planHash ile A/B uygulanamaz', async () => {
+    const planAB = await svc.planEditorialRecovery(ab.reportId);
+    await expect(svc.applyEditorialRecovery({ reportId: c.reportId, group: GROUP_C, planHash: planAB.planHash, actorUid: UID })).rejects.toThrow();
+    const planC = await svc.planEditorialRecovery(c.reportId, GROUP_C);
+    await expect(svc.applyEditorialRecovery({ reportId: ab.reportId, planHash: planC.planHash, actorUid: UID })).rejects.toThrow();
+  });
+
+  it('uygulama: yalnızca C kesin kümesi, silme yok, denetim izi + idempotent', async () => {
+    const plan = await svc.planEditorialRecovery(c.reportId, GROUP_C);
+    const res = await svc.applyEditorialRecovery({ reportId: c.reportId, group: GROUP_C, planHash: plan.planHash, actorUid: UID, batchSize: 1 });
+    expect(res.applied).toBe(2);
+    for (const i of [0, 1]) {
+      const p = await prisma.feedPost.findUniqueOrThrow({ where: { id: c.items[i].id } });
+      expect(p.status).toBe('review');
+      expect(p.deletedAt).toBeNull();
+      const meta = p.aiMetadata as Record<string, any>;
+      expect(meta.editorialReview).toMatchObject({ reportId: c.reportId, group: GROUP_C, class: 'UNREVIEWED_BULK' });
+      expect(meta.editorialHistory.at(-1)).toMatchObject({ action: 'recovery.unpublish', by: UID, reportId: c.reportId });
+    }
+    expect((await prisma.feedPost.findUniqueOrThrow({ where: { id: c.items[2].id } })).status).toBe('published');
+    const again = await svc.planEditorialRecovery(c.reportId, GROUP_C);
+    expect(again.counts.unpublish).toBe(0);
+    expect(again.counts.already_done).toBe(2);
+  });
+
+  it('C kapsamındaki haber kontrol listesiyle yeniden yayınlanabilir (yeniden yayın yolu)', async () => {
+    const id = c.items[0].id;
+    const checks = { source: true, facts: true, imageRights: true, originality: true, freshness: true };
+    await svc.decideRecoveredPost(id, { decision: 'republish', checks, note: 'Kaynak kontrol edildi' }, UID);
+    const p = await prisma.feedPost.findUniqueOrThrow({ where: { id } });
+    expect(p.status).toBe('published');
+    expect(p.publishedAt?.toISOString()).toBe(c.items[0].publishedAt);
+  });
+});
