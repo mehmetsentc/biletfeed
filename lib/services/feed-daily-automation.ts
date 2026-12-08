@@ -8,6 +8,7 @@ import {
   autoDraftablePendingWhere,
   discoverFromNewsSources,
   processEditorialQueueItem,
+  recoverStuckQueueItems,
   type SourceDiscoveryReport
 } from '@/lib/services/feed-editorial';
 import { AiBudgetExceededError, bumpLedger, getBudgetStatus } from '@/lib/ai/usage';
@@ -58,6 +59,8 @@ export type DailyFeedAutomationResult = {
   autoPublish: { enabled: boolean; reason: string };
   budget: { ok: boolean; reason: string | null; daySpentUsd: number; monthSpentUsd: number } | null;
   staleQueueClosed: number;
+  /** Yarıda kalmış `processing` öğeleri: yeniden kuyruğa / başarısız */
+  queueRecovered: { requeued: number; failed: number };
   /** Editörün zamanladığı ve zamanı gelen haberler (durum 'published' yapılır) */
   scheduledPublished: number;
   /** Onayı geçersiz olduğu için incelemeye geri dönen zamanlanmış haberler */
@@ -178,6 +181,7 @@ export async function runDailyFeedAutomation(
     autoPublish,
     budget: null,
     staleQueueClosed: 0,
+    queueRecovered: { requeued: 0, failed: 0 },
     scheduledPublished: 0,
     scheduledRevoked: 0,
     discovered: 0,
@@ -221,6 +225,7 @@ export async function runDailyFeedAutomation(
       data: { status: 'rejected', errorMessage: 'Süresi geçti (otomatik temizlik)', processedAt: new Date() }
     });
     result.staleQueueClosed = staleQueue.count;
+    result.queueRecovered = await recoverStuckQueueItems().catch(() => ({ requeued: 0, failed: 0 }));
 
     // Zamanı gelen zamanlanmış haberler: YALNIZCA onay parmak izi hâlâ geçerliyse yayına
     // geçer; onaydan sonra değişmişse onay geri alınır ve haber incelemeye döner.

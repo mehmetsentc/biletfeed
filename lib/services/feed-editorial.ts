@@ -133,10 +133,25 @@ export async function processEditorialQueueItem(
     return { skipped: 'Sinyal kaynağı — taslak yalnızca editör isteğiyle üretilir' };
   }
 
-  await prisma.feedEditorialQueue.update({
-    where: { id: queueId },
-    data: { status: 'processing', stage: 'duplicate_check' }
+  // GÖREV 07.1 — Aynı öğe için tekrarlanan ücretli AI çağrısı yok:
+  // en fazla MAX_QUEUE_ATTEMPTS deneme; sahiplenme atomik (iki örnek aynı öğeyi işleyemez).
+  const previousAttempts = Number(meta.attempts ?? 0) || 0;
+  if (previousAttempts >= MAX_QUEUE_ATTEMPTS) {
+    await prisma.feedEditorialQueue.updateMany({
+      where: { id: queueId, status: 'pending' },
+      data: { status: 'failed', errorMessage: 'Deneme sınırı aşıldı — editör incelemesi gerekli', processedAt: new Date() }
+    });
+    return { skipped: 'Deneme sınırı aşıldı' };
+  }
+  const claimed = await prisma.feedEditorialQueue.updateMany({
+    where: { id: queueId, status: 'pending' },
+    data: {
+      status: 'processing',
+      stage: 'duplicate_check',
+      aiAnalysis: { ...meta, attempts: previousAttempts + 1, claimedAt: new Date().toISOString() } as Prisma.InputJsonValue
+    }
   });
+  if (claimed.count === 0) return { skipped: 'Öğe başka bir işlem tarafından sahiplenildi' };
 
   let inputTokens = 0;
   let outputTokens = 0;
@@ -297,10 +312,16 @@ export async function processEditorialQueueItem(
     const message = err instanceof Error ? err.message : 'İşlem başarısız';
     // Bütçe dolduysa öğe kaybolmasın: beklemeye geri döner
     const budget = err instanceof AiBudgetExceededError;
+    // Bütçe reddi çağrı YAPILMADAN olur → deneme sayılmaz (sayaç geri alınır).
     await prisma.feedEditorialQueue.update({
       where: { id: queueId },
       data: budget
-        ? { status: 'pending', stage: 'analysis', errorMessage: message }
+        ? {
+            status: 'pending',
+            stage: 'analysis',
+            errorMessage: message,
+            aiAnalysis: { ...meta, attempts: previousAttempts } as Prisma.InputJsonValue
+          }
         : { status: 'failed', errorMessage: message, processedAt: new Date() }
     });
     if (!budget) await bumpLedger('feed', { pipelineFailed: 1 });
@@ -388,20 +409,46 @@ export type SourceDiscoveryReport = {
 
 type RawDiscovery = DiscoveredItem & { eventId?: string };
 
+/** İç etkinlik haber değeri penceresi: yalnızca yeni yayınlanan etkinlikler duyuru konusudur. */
+export const INTERNAL_EVENT_NEWS_WINDOW_DAYS = 7;
+
+/**
+ * BiletFeed'in kendi etkinlikleri (GÖREV 07.1): aynı etkinlik için her gün yeni
+ * AI haberi üretilmez. Yalnızca son N günde oluşturulmuş, ileri tarihli,
+ * daha önce haberi YAZILMAMIŞ ve kuyruğa ALINMAMIŞ etkinlikler aday olur.
+ * Anlamlı gelişme (iptal/erteleme/yeni seans) editörün elle açacağı güncellemedir.
+ */
 async function fetchInternalEvents(limit: number): Promise<RawDiscovery[]> {
+  const since = new Date(Date.now() - INTERNAL_EVENT_NEWS_WINDOW_DAYS * 86_400_000);
   const events = await prisma.event.findMany({
-    where: { status: 'published', deletedAt: null, startDate: { gte: new Date() } },
+    where: {
+      status: 'published',
+      deletedAt: null,
+      startDate: { gte: new Date() },
+      createdAt: { gte: since },
+      feedPosts: { none: {} }
+    },
     select: { id: true, title: true, shortDescription: true, description: true, slug: true },
     orderBy: { createdAt: 'desc' },
-    take: limit
+    take: limit * 2
   });
-  return events.map((event) => ({
-    sourceUrl: `https://biletfeed.com/etkinlik/${event.slug}`,
-    sourceTitle: event.title,
-    sourceSnippet: event.shortDescription ?? event.description.slice(0, 600),
-    sourceName: 'BiletFeed',
-    eventId: event.id
-  }));
+  if (events.length === 0) return [];
+  const urls = events.map((e) => `https://biletfeed.com/etkinlik/${e.slug}`);
+  const queued = await prisma.feedEditorialQueue.findMany({
+    where: { sourceUrl: { in: urls } },
+    select: { sourceUrl: true }
+  });
+  const queuedSet = new Set(queued.map((q) => q.sourceUrl));
+  return events
+    .filter((event) => !queuedSet.has(`https://biletfeed.com/etkinlik/${event.slug}`))
+    .slice(0, limit)
+    .map((event) => ({
+      sourceUrl: `https://biletfeed.com/etkinlik/${event.slug}`,
+      sourceTitle: event.title,
+      sourceSnippet: event.shortDescription ?? event.description.slice(0, 600),
+      sourceName: 'BiletFeed',
+      eventId: event.id
+    }));
 }
 
 async function fetchSourceItems(source: NewsSourceRuntime, limit: number): Promise<RawDiscovery[]> {
@@ -573,6 +620,42 @@ export async function discoverFromPublishedEvents(limit = 5): Promise<number> {
 }
 
 /** Otomatik işlenebilir bekleyen öğeler (sinyal öğeleri hariç). */
+/** Bir kuyruk öğesi için en fazla AI işleme denemesi */
+export const MAX_QUEUE_ATTEMPTS = 2;
+/** Bu süreden uzun `processing` kalan öğe kesintiye uğramış sayılır */
+export const QUEUE_PROCESSING_STALE_MS = 15 * 60_000;
+
+/**
+ * Kesintiye uğramış (ör. fonksiyon zaman aşımı) `processing` öğelerini güvenle kurtarır:
+ * deneme hakkı kalan → `pending`; kalmayan → `failed` (tekrar ücretli çağrı yok).
+ * Her öğe koşullu güncellenir (updatedAt eşleşmesi) — eşzamanlı işleyiciyle yarışmaz.
+ */
+export async function recoverStuckQueueItems(now = new Date()): Promise<{ requeued: number; failed: number }> {
+  const stale = await prisma.feedEditorialQueue.findMany({
+    where: { status: 'processing', updatedAt: { lt: new Date(now.getTime() - QUEUE_PROCESSING_STALE_MS) } },
+    select: { id: true, updatedAt: true, aiAnalysis: true },
+    take: 100
+  });
+  let requeued = 0;
+  let failed = 0;
+  for (const row of stale) {
+    const meta = readQueueMeta(row.aiAnalysis);
+    const attempts = Number(meta.attempts ?? 0) || 0;
+    const exhausted = attempts >= MAX_QUEUE_ATTEMPTS;
+    const res = await prisma.feedEditorialQueue.updateMany({
+      where: { id: row.id, status: 'processing', updatedAt: row.updatedAt },
+      data: exhausted
+        ? { status: 'failed', errorMessage: 'İşlem yarıda kaldı ve deneme sınırı doldu — editör incelemesi gerekli', processedAt: now }
+        : { status: 'pending', stage: 'analysis', errorMessage: 'İşlem yarıda kaldı — yeniden kuyruğa alındı' }
+    });
+    if (res.count) {
+      if (exhausted) failed += 1;
+      else requeued += 1;
+    }
+  }
+  return { requeued, failed };
+}
+
 export function autoDraftablePendingWhere(since?: Date): Prisma.FeedEditorialQueueWhereInput {
   return {
     status: 'pending',
