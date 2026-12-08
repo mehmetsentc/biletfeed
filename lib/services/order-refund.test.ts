@@ -175,3 +175,31 @@ describe('processOrderRefund — iyzico V1 hotfix korumaları', () => {
     expect(st.tickets.every((t) => t.status === 'VALID')).toBe(true);
   });
 });
+
+describe('processOrderRefund — kilit, niyet kaydı', () => {
+  it('PSP çağrısından önce kalıcı niyet kaydı (refund.attempt) yazılır', async () => {
+    const order: string[] = [];
+    st.audit.mockImplementation(async (a: { action: string }) => { order.push(a.action); });
+    st.refund.mockImplementation(async () => { order.push('psp'); return { ok: true, providerRefundId: 'x' }; });
+    await processOrderRefund({ orderId: 'order-1' });
+    expect(order).toEqual(['refund.attempt', 'psp', 'refund.provider_succeeded']);
+  });
+
+  it('niyet kaydı yazılamazsa PSP çağrılmaz ve sahiplenme bırakılır', async () => {
+    st.audit.mockRejectedValue(new Error('db'));
+    await expect(processOrderRefund({ orderId: 'order-1' })).rejects.toThrow('db');
+    expect(st.refund).not.toHaveBeenCalled();
+    expect(st.tickets.every((t) => t.status === 'VALID')).toBe(true);
+  });
+
+  it('geçmiş kontrolü sipariş kilidi altında yapılır (eşzamanlı ikinci kısmi iade durur)', async () => {
+    // İlk istek t1'i sahiplenmiş ve PSP sonucunu bekliyor gibi: t1 REFUNDED
+    st.refund.mockResolvedValue({ ok: true, providerRefundId: 'x' });
+    st.tickets = [ticket('t1', 'REFUNDED'), ticket('t2')];
+    const r = await processOrderRefund({ orderId: 'order-1', ticketIds: ['t2'] });
+    expect(r.ok).toBe(false);
+    expect(st.refund).not.toHaveBeenCalled();
+    const txCalls = (db.$transaction as unknown as { mock: { calls: unknown[] } }).mock.calls.length;
+    expect(txCalls).toBeGreaterThan(0);
+  });
+});

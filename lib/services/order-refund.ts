@@ -32,6 +32,7 @@ export type ProcessOrderRefundResult = {
 };
 
 class RefundBusyError extends Error {}
+class RefundHistoryError extends Error {}
 
 /** İade sahiplenmesini geri al (PSP başarısız / eksik banka bilgisi). */
 async function releaseRefundClaim(ticketIds: string[]): Promise<void> {
@@ -171,29 +172,6 @@ export async function processOrderRefund(
     };
   }
 
-  // ── Para iadesi ön koşulu: önceki iade/iptal geçmişi yok ──────
-  // amountShare kalan aktif bilet sayısına göre hesaplanır; sipariş daha önce
-  // kısmen iade/iptal edildiyse bu oran toplam iadeyi sipariş tutarının üstüne
-  // çıkarabilir (ör. 2 biletlik siparişte ikinci kısmi iade tamamını iade eder).
-  // Defter (GÖREV 02) yokken güvenli tavan hesaplanamaz → otomatik para iadesi
-  // yalnızca geçmişi temiz siparişte; aksi halde manuel inceleme.
-  const [historicTickets, priorBankRefunds] = await Promise.all([
-    prisma.purchasedTicket.count({
-      where: {
-        orderId: order.id,
-        OR: [{ deletedAt: { not: null } }, { status: { notIn: ['VALID', 'USED'] } }]
-      }
-    }),
-    prisma.bankRefundRequest.count({ where: { orderId: order.id } })
-  ]);
-  if (historicTickets > 0 || priorBankRefunds > 0) {
-    return {
-      ok: false,
-      message:
-        'Bu siparişte önceki iade/iptal kaydı var; iade tavanı güvenle hesaplanamadığı için otomatik para iadesi yapılmadı. Manuel inceleme gerekli.'
-    };
-  }
-
   // ── PSP iade ─────────────────────────────────────────────────
   // Eşzamanlı iade isteği (çift tıklama, iki admin) aynı biletler için iki kez
   // PSP iadesi yapmasın: biletleri PSP çağrısından ÖNCE atomik olarak sahiplen.
@@ -201,6 +179,20 @@ export async function processOrderRefund(
   const claimedAll = await prisma
     .$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM orders WHERE id = ${order.id}::uuid FOR UPDATE`;
+      // Para iadesi ön koşulu (sipariş kilidi altında): önceki iade/iptal geçmişi
+      // yok. amountShare kalan aktif bilete göre hesaplanır; geçmiş varsa toplam
+      // iade sipariş tutarını aşabilir. Kilit altında olduğu için aynı siparişe
+      // eşzamanlı ikinci iade (farklı biletler) burada durur.
+      const [historicTickets, priorBankRefunds] = await Promise.all([
+        tx.purchasedTicket.count({
+          where: {
+            orderId: order.id,
+            OR: [{ deletedAt: { not: null } }, { status: { notIn: ['VALID', 'USED'] } }]
+          }
+        }),
+        tx.bankRefundRequest.count({ where: { orderId: order.id } })
+      ]);
+      if (historicTickets > 0 || priorBankRefunds > 0) throw new RefundHistoryError();
       const claimed = await tx.purchasedTicket.updateMany({
         where: { id: { in: claimIds }, status: 'VALID', deletedAt: null },
         data: { status: 'REFUNDED' }
@@ -211,8 +203,16 @@ export async function processOrderRefund(
     })
     .catch((err) => {
       if (err instanceof RefundBusyError) return false;
+      if (err instanceof RefundHistoryError) return 'history' as const;
       throw err;
     });
+  if (claimedAll === 'history') {
+    return {
+      ok: false,
+      message:
+        'Bu siparişte önceki iade/iptal kaydı var; iade tavanı güvenle hesaplanamadığı için otomatik para iadesi yapılmadı. Manuel inceleme gerekli.'
+    };
+  }
   if (!claimedAll) {
     return {
       ok: false,
@@ -236,6 +236,21 @@ export async function processOrderRefund(
       needsBankRefund = true;
     } else {
       let refundResult: Awaited<ReturnType<NonNullable<typeof paymentProvider.refundPayment>>>;
+      // Kalıcı niyet kaydı: PSP çağrısı sırasında fonksiyon düşerse bile denemenin
+      // izi kalır (biletler sahiplenilmiş kalır, ikinci gönderim yapılamaz).
+      try {
+        await logAccountingAudit({
+          action: 'refund.attempt',
+          entityType: 'order',
+          entityId: order.id,
+          actorId: params.actorId ?? null,
+          actorRole: params.actorId ? 'admin' : 'system',
+          after: { provider: providerName, amount: amountShare, ticketIds: claimIds, reason: params.reason ?? null }
+        });
+      } catch (err) {
+        await releaseClaim();
+        throw err;
+      }
       try {
         refundResult = await paymentProvider.refundPayment({
           orderId: order.id,
@@ -247,6 +262,22 @@ export async function processOrderRefund(
       } catch (err) {
         await releaseClaim();
         throw err;
+      }
+      if (!refundResult.uncertain) {
+        await logAccountingAudit({
+          action: refundResult.ok ? 'refund.provider_succeeded' : 'refund.provider_failed',
+          entityType: 'order',
+          entityId: order.id,
+          actorId: params.actorId ?? null,
+          actorRole: params.actorId ? 'admin' : 'system',
+          after: {
+            provider: providerName,
+            amount: amountShare,
+            ticketIds: claimIds,
+            providerRefundId: refundResult.providerRefundId ?? null,
+            error: refundResult.error ?? null
+          }
+        }).catch((err) => console.error('[refund] audit result', order.id, err));
       }
       if (!refundResult.ok && refundResult.uncertain) {
         // Para geçmiş olabilir: sahiplenme KORUNUR (yeniden deneme / banka

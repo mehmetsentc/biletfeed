@@ -254,6 +254,81 @@ function minorToPrice(minor: number): string {
   return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
 }
 
+/** `IYZICO_V1_REFUND_ENABLED=true` olmadıkça kart iadesi gönderilmez (varsayılan kapalı). */
+export function isIyzicoV1RefundEnabled(env: Record<string, string | undefined> = process.env): boolean {
+  return env.IYZICO_V1_REFUND_ENABLED?.trim() === 'true';
+}
+
+function promisifyPaymentDetails(
+  client: IyzipayClient,
+  request: { locale: string; paymentConversationId: string },
+  timeoutMs = 15_000
+): Promise<Record<string, unknown>> {
+  const resource = (client as unknown as {
+    reportingTransactionDetails: {
+      retrieve: (r: unknown, cb: (e: Error | null, r: unknown) => void) => void;
+    };
+  }).reportingTransactionDetails;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('reporting_timeout')), timeoutMs);
+    resource.retrieve(request, (err, result) => {
+      clearTimeout(timer);
+      if (err) reject(err);
+      else resolve((result ?? {}) as Record<string, unknown>);
+    });
+  });
+}
+
+function isEmptyOrMissingArray(v: unknown): boolean {
+  return v === undefined || v === null || (Array.isArray(v) && v.length === 0);
+}
+
+/**
+ * Sağlayıcı tarafı iade/iptal geçmişi (iyzico panelinden yapılmış olanlar dahil).
+ * Resmi doküman (Raporlama → GET /v2/reporting/payment/details):
+ * `payments[].paymentRefundStatus` ∈ NOT_REFUNDED | PARTIALLY_REFUNDED |
+ * TOTALLY_REFUNDED, `payments[].cancels[]`, `itemTransactions[].refunds[]`.
+ * Yalnızca KANITLANMIŞ temiz geçmişte izin verilir; alan yoksa, şekil farklıysa,
+ * ödeme bulunamazsa veya aynı sipariş için ikinci başarılı ödeme varsa → ret.
+ */
+export function checkIyzicoProviderRefundHistory(
+  details: Record<string, unknown>,
+  input: { paymentId: string; paymentTransactionId: string }
+): { ok: true } | { ok: false; error: string } {
+  const fail = (error: string) => ({ ok: false as const, error });
+  if (String(details.status ?? '').toLowerCase() !== 'success') {
+    return fail('iyzico raporlama sorgusu başarısız; iade geçmişi doğrulanamadı');
+  }
+  const payments = Array.isArray(details.payments)
+    ? (details.payments as Array<Record<string, unknown>>)
+    : null;
+  if (!payments) return fail('iyzico raporlama yanıtı beklenen yapıda değil; iade geçmişi doğrulanamadı');
+  const successful = payments.filter((p) => String(p.paymentStatus ?? '') === '1');
+  const match = payments.filter((p) => String(p.paymentId ?? '') === input.paymentId);
+  if (match.length !== 1) return fail('Ödeme iyzico raporlamasında bulunamadı; iade geçmişi doğrulanamadı');
+  if (successful.some((p) => String(p.paymentId ?? '') !== input.paymentId)) {
+    return fail('Bu sipariş için iyzico\'da birden fazla başarılı ödeme var; manuel inceleme gerekli');
+  }
+  const p = match[0]!;
+  if (String(p.paymentStatus ?? '') !== '1') return fail('Ödeme iyzico raporlamasında başarılı görünmüyor');
+  if (p.paymentRefundStatus !== 'NOT_REFUNDED') {
+    return fail('iyzico\'da bu ödeme için daha önce iade kaydı var (panel dahil); manuel inceleme gerekli');
+  }
+  if (!isEmptyOrMissingArray(p.cancels)) {
+    return fail('iyzico\'da bu ödeme için iptal kaydı var; manuel inceleme gerekli');
+  }
+  const items = Array.isArray(p.itemTransactions)
+    ? (p.itemTransactions as Array<Record<string, unknown>>)
+    : null;
+  if (!items) return fail('iyzico raporlamasında ödeme kırılımı yok; iade geçmişi doğrulanamadı');
+  const item = items.find((i) => String(i.paymentTransactionId ?? '') === input.paymentTransactionId);
+  if (!item) return fail('Ödeme kırılımı iyzico raporlamasında bulunamadı');
+  if (items.some((i) => !isEmptyOrMissingArray(i.refunds))) {
+    return fail('iyzico\'da bu ödeme kırılımı için iade kaydı var; manuel inceleme gerekli');
+  }
+  return { ok: true };
+}
+
 export type IyzicoV1RefundPlan =
   | { ok: true; paymentTransactionId: string; price: string; amountMinor: number }
   | { ok: false; blockFallback: boolean; error: string };
@@ -451,6 +526,16 @@ export const iyzicoPaymentProvider: PaymentProvider = {
       throw new PaymentNotConfiguredError('iyzico');
     }
 
+    // Kart iadesi gönderimi sandbox doğrulamasına kadar kapalıdır (kullanıcı kararı
+    // 2026-12-08). Kapalıyken istek gönderilmez; mevcut banka iadesi akışı kullanılır.
+    if (!isIyzicoV1RefundEnabled()) {
+      return {
+        ok: false,
+        error:
+          'iyzico kart iadesi sandbox doğrulamasına kadar kapalı; banka iadesi (IBAN) ile devam edin'
+      };
+    }
+
     const paymentId = input.paymentId.replace(/^iyzico:/, '').trim();
     if (!/^\d+$/.test(paymentId)) {
       return { ok: false, blockFallback: true, error: 'İyzico paymentId eksik veya geçersiz' };
@@ -485,6 +570,27 @@ export const iyzicoPaymentProvider: PaymentProvider = {
     if (!plan.ok) {
       return { ok: false, blockFallback: plan.blockFallback, error: plan.error };
     }
+
+    // Sağlayıcı tarafı geçmiş: panelden yapılmış iade/iptal veya mükerrer ödeme
+    // varsa ya da doğrulanamıyorsa istek gönderilmez. (Checkout conversationId = orderId.)
+    let details: Record<string, unknown>;
+    try {
+      details = await promisifyPaymentDetails(client, {
+        locale: Iyzipay.LOCALE.TR,
+        paymentConversationId: input.orderId
+      });
+    } catch {
+      return {
+        ok: false,
+        blockFallback: true,
+        error: 'iyzico iade geçmişi sorgulanamadı; iade gönderilmedi'
+      };
+    }
+    const history = checkIyzicoProviderRefundHistory(details, {
+      paymentId,
+      paymentTransactionId: plan.paymentTransactionId
+    });
+    if (!history.ok) return { ok: false, blockFallback: true, error: history.error };
 
     const request: Record<string, unknown> = {
       locale: Iyzipay.LOCALE.TR,
