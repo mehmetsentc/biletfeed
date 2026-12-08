@@ -27,14 +27,18 @@ async function resolveCategoryId(categorySlug: string): Promise<string> {
   return category.id;
 }
 
-/** Mevcut etkinlikleri başlık/açıklamaya göre yeniden kategorize eder */
-export async function recategorizePublishedEvents(): Promise<{
+/**
+ * Mevcut etkinlikleri başlık/açıklamaya göre yeniden kategorize eder.
+ * `externalOnly`: otomatik tarama işi yalnızca dış (toplanan) etkinlikleri
+ * düzeltir; organizatörün kendi (iç) etkinliğinin kategorisi asla değiştirilmez.
+ */
+export async function recategorizePublishedEvents(options: { externalOnly?: boolean } = {}): Promise<{
   scanned: number;
   updated: number;
   samples: Array<{ title: string; from: string; to: string }>;
 }> {
   const events = await prisma.event.findMany({
-    where: { deletedAt: null, status: 'published' },
+    where: { deletedAt: null, status: 'published', ...(options.externalOnly ? { listingType: 'external' as const } : {}) },
     select: {
       id: true,
       title: true,

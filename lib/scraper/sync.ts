@@ -953,7 +953,7 @@ export async function runEventScrapeJob(existingRunId?: string, options: { signa
           if (aiStats.errors.length) stats.errors.push(...aiStats.errors.slice(0, 5));
         }
         await promoteUpcomingExternalEvents();
-        const recategorized = await recategorizePublishedEvents();
+        const recategorized = await recategorizePublishedEvents({ externalOnly: true });
         if (recategorized.updated > 0) {
           stats.errors.push(`Kategori düzeltme: ${recategorized.updated}/${recategorized.scanned} etkinlik güncellendi`);
         }
