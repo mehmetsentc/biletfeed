@@ -1,0 +1,134 @@
+{
+ "_embedded": {
+  "events": [
+   {
+    "id": "SYN6",
+    "name": "Sentetik Konser 6",
+    "type": "event",
+    "url": "https://www.ticketmaster.com.tr/event/SYN6",
+    "dates": {
+     "start": {
+      "localDate": "2027-03-05",
+      "localTime": "19:00:00"
+     },
+     "timezone": "Europe/Istanbul",
+     "status": {
+      "code": "offsale"
+     }
+    },
+    "priceRanges": [
+     {
+      "type": "standard",
+      "currency": "TRY",
+      "min": 450.0,
+      "max": 1200.0
+     }
+    ],
+    "classifications": [
+     {
+      "segment": {
+       "name": "Music"
+      },
+      "genre": {
+       "name": "Rock"
+      }
+     }
+    ],
+    "images": [
+     {
+      "url": "https://s1.ticketm.net/x.jpg",
+      "ratio": "16_9",
+      "width": 1024,
+      "height": 576
+     }
+    ],
+    "_embedded": {
+     "venues": [
+      {
+       "id": "V6",
+       "name": "Sentetik Sahne",
+       "city": {
+        "name": "İstanbul"
+       },
+       "country": {
+        "countryCode": "TR"
+       },
+       "address": {
+        "line1": "Örnek Cad. No:1 Beşiktaş"
+       }
+      }
+     ],
+     "attractions": [
+      {
+       "id": "A6",
+       "name": "Sentetik Grup"
+      }
+     ]
+    }
+   },
+   {
+    "id": "SYN7",
+    "name": "Sentetik Konser 7",
+    "type": "event",
+    "url": "https://www.biletix.com/etkinlik/SYN7/TURKIYE/tr",
+    "dates": {
+     "start": {
+      "localDate": "2027-01-17",
+      "localTime": "20:30:00",
+      "dateTime": "2027-01-17T17:30:00Z"
+     },
+     "timezone": "Europe/Istanbul",
+     "status": {
+      "code": "onsale"
+     }
+    },
+    "priceRanges": [
+     {
+      "type": "standard",
+      "currency": "TRY",
+      "min": 450.0,
+      "max": 1200.0
+     }
+    ],
+    "classifications": [
+     {
+      "segment": {
+       "name": "Music"
+      },
+      "genre": {
+       "name": "Rock"
+      }
+     }
+    ],
+    "images": [
+     {
+      "url": "https://s1.ticketm.net/x.jpg",
+      "ratio": "16_9",
+      "width": 1024,
+      "height": 576
+     }
+    ],
+    "_embedded": {
+     "venues": [
+      {
+       "id": "V7",
+       "name": "Yurt Dışı",
+       "city": {
+        "name": "Berlin"
+       },
+       "country": {
+        "countryCode": "DE"
+       }
+      }
+     ]
+    }
+   }
+  ]
+ },
+ "page": {
+  "size": 6,
+  "totalElements": 8,
+  "totalPages": 2,
+  "number": 1
+ }
+}

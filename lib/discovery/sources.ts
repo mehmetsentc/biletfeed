@@ -426,7 +426,7 @@ export const SOURCE_REGISTRY: readonly SourceDefinition[] = [
     allowedHosts: ['app.ticketmaster.com'],
     limits: { ...DEFAULT_LIMITS, budgetMs: 60_000, requestTimeoutMs: 15_000, maxRequests: 20, maxRecords: 1000, concurrency: 1 },
     fieldCoverage: ['event id', 'venue id', 'attraction id', 'durum', 'tarih (yerel + saat dilimi)', 'fiyat aralığı + para birimi', 'resmî URL', 'şehir/ülke'],
-    updateMechanism: 'events.json?countryCode=TR, sayfalama (size*page<1000), updatedSince ile artımlı; kota 5000/gün, 2–5 istek/sn',
+    updateMechanism: 'events.json?countryCode=TR, sayfalama (size*page<1000), startDateTime…endDateTime penceresi + kaynak kimliğiyle artımlı (API\'de updatedSince yok); kota 5000/gün, 2–5 istek/sn; TICKETMASTER_* ile ayarlanır',
     termsSummary:
       'Affiliate programı Türkiye ve Biletix\'i kapsıyor (resmî sayfa). API koşulları: makul süreden uzun saklama yok, ticari gelir yalnız affiliate sözleşmesiyle, istek üzerine 24 saatte kaldırma.',
     termsUrl: 'https://developer.ticketmaster.com/support/terms-of-use/',

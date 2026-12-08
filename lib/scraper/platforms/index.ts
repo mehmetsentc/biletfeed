@@ -17,6 +17,7 @@ import { extractBiletinoProductStubs } from '@/lib/scraper/platforms/biletino';
 import { scrapePasso } from '@/lib/scraper/platforms/passo';
 import { mapWithConcurrency } from '@/lib/discovery/http';
 import type { ScrapedEventRaw, ScraperAdapter, ScraperResult } from '@/lib/scraper/types';
+import { ticketmasterAdapter } from '@/lib/discovery/adapters/ticketmaster';
 import { izmirOpenDataAdapter } from '@/lib/discovery/adapters/izmir';
 import { PLATFORM_LABELS } from '@/lib/scraper/types';
 

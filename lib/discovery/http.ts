@@ -28,6 +28,11 @@ export type FetchErrorKind =
   | 'request_cap'
   | 'cancelled';
 
+/** Hata/log metinlerinde sorgu dizgesindeki anahtarları maskeler (apikey, token…) */
+export function redactUrl(raw: string): string {
+  return raw.replace(/([?&](?:api[_-]?key|apikey|key|token|access_token|secret|sig|signature)=)[^&#\s]*/gi, '$1***');
+}
+
 export class DiscoveryFetchError extends Error {
   constructor(
     public readonly kind: FetchErrorKind,
@@ -171,7 +176,7 @@ export async function discoveryFetch(rawUrl: string, options: DiscoveryFetchOpti
       }
       if (!res || (res.status >= 300 && res.status < 400)) {
         record(ctx, 'http_error');
-        throw new DiscoveryFetchError('http_error', `Çok fazla yönlendirme: ${rawUrl}`);
+        throw new DiscoveryFetchError('http_error', `Çok fazla yönlendirme: ${redactUrl(rawUrl)}`);
       }
       if (res.status === 429 || res.status >= 500) {
         const kind: FetchErrorKind = res.status === 429 ? 'rate_limited' : 'http_error';
@@ -186,7 +191,7 @@ export async function discoveryFetch(rawUrl: string, options: DiscoveryFetchOpti
           continue;
         }
         record(ctx, kind);
-        throw new DiscoveryFetchError(kind, `HTTP ${res.status} for ${url.href}`, res.status);
+        throw new DiscoveryFetchError(kind, `HTTP ${res.status} for ${redactUrl(url.href)}`, res.status);
       }
       if (res.status === 401 || res.status === 403) {
         // Erişim kontrolü / bot koruması: AŞILMAZ, kaynak BLOCKED sayılır
@@ -195,7 +200,7 @@ export async function discoveryFetch(rawUrl: string, options: DiscoveryFetchOpti
       }
       if (!res.ok) {
         record(ctx, 'http_error');
-        throw new DiscoveryFetchError('http_error', `HTTP ${res.status} for ${url.href}`, res.status);
+        throw new DiscoveryFetchError('http_error', `HTTP ${res.status} for ${redactUrl(url.href)}`, res.status);
       }
       if (ctx) ctx.health.ok++;
       return res;
@@ -208,7 +213,7 @@ export async function discoveryFetch(rawUrl: string, options: DiscoveryFetchOpti
         }
         const kind: FetchErrorKind = ctx && Date.now() >= ctx.deadline ? 'deadline' : 'timeout';
         record(ctx, kind);
-        throw new DiscoveryFetchError(kind, `Zaman aşımı: ${rawUrl.slice(0, 120)}`);
+        throw new DiscoveryFetchError(kind, `Zaman aşımı: ${redactUrl(rawUrl).slice(0, 120)}`);
       }
       record(ctx, 'network');
       throw new DiscoveryFetchError('network', e instanceof Error ? e.message : String(e));

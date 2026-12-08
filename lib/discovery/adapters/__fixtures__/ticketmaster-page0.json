@@ -1,0 +1,340 @@
+{
+ "_embedded": {
+  "events": [
+   {
+    "id": "SYN1",
+    "name": "Sentetik Konser 1",
+    "type": "event",
+    "url": "https://www.biletix.com/etkinlik/SYN1/TURKIYE/tr",
+    "dates": {
+     "start": {
+      "localDate": "2027-01-11",
+      "localTime": "20:30:00",
+      "dateTime": "2027-01-11T17:30:00Z"
+     },
+     "timezone": "Europe/Istanbul",
+     "status": {
+      "code": "onsale"
+     }
+    },
+    "priceRanges": [
+     {
+      "type": "standard",
+      "currency": "TRY",
+      "min": 450.0,
+      "max": 1200.0
+     }
+    ],
+    "classifications": [
+     {
+      "segment": {
+       "name": "Music"
+      },
+      "genre": {
+       "name": "Rock"
+      }
+     }
+    ],
+    "images": [
+     {
+      "url": "https://s1.ticketm.net/x.jpg",
+      "ratio": "16_9",
+      "width": 1024,
+      "height": 576
+     }
+    ],
+    "_embedded": {
+     "venues": [
+      {
+       "id": "V1",
+       "name": "Sentetik Sahne",
+       "city": {
+        "name": "İstanbul"
+       },
+       "country": {
+        "countryCode": "TR"
+       },
+       "address": {
+        "line1": "Örnek Cad. No:1 Beşiktaş"
+       }
+      }
+     ],
+     "attractions": [
+      {
+       "id": "A1",
+       "name": "Sentetik Grup"
+      }
+     ]
+    }
+   },
+   {
+    "id": "SYN2",
+    "name": "Sentetik Konser 2",
+    "type": "event",
+    "url": "https://www.ticketmaster.com.tr/event/SYN2",
+    "dates": {
+     "start": {
+      "localDate": "2027-01-12",
+      "localTime": "20:30:00",
+      "dateTime": "2027-01-12T17:30:00Z"
+     },
+     "timezone": "Europe/Istanbul",
+     "status": {
+      "code": "onsale"
+     }
+    },
+    "priceRanges": [
+     {
+      "type": "standard",
+      "currency": "TRY",
+      "min": 450.0,
+      "max": 1200.0
+     }
+    ],
+    "classifications": [
+     {
+      "segment": {
+       "name": "Music"
+      },
+      "genre": {
+       "name": "Rock"
+      }
+     }
+    ],
+    "images": [
+     {
+      "url": "https://s1.ticketm.net/x.jpg",
+      "ratio": "16_9",
+      "width": 1024,
+      "height": 576
+     }
+    ],
+    "_embedded": {
+     "venues": [
+      {
+       "id": "V2",
+       "name": "Sentetik Sahne",
+       "city": {
+        "name": "İstanbul"
+       },
+       "country": {
+        "countryCode": "TR"
+       },
+       "address": {
+        "line1": "Örnek Cad. No:1 Beşiktaş"
+       }
+      }
+     ],
+     "attractions": [
+      {
+       "id": "A2",
+       "name": "Sentetik Grup"
+      }
+     ]
+    }
+   },
+   {
+    "id": "SYN3",
+    "name": "Sentetik Konser 3",
+    "type": "event",
+    "url": "https://www.biletix.com/etkinlik/SYN3/TURKIYE/tr",
+    "dates": {
+     "start": {
+      "localDate": "2027-02-01",
+      "dateTBA": true
+     },
+     "status": {
+      "code": "onsale"
+     }
+    },
+    "priceRanges": [
+     {
+      "type": "standard",
+      "currency": "TRY",
+      "min": 450.0,
+      "max": 1200.0
+     }
+    ],
+    "classifications": [
+     {
+      "segment": {
+       "name": "Music"
+      },
+      "genre": {
+       "name": "Rock"
+      }
+     }
+    ],
+    "images": [
+     {
+      "url": "https://s1.ticketm.net/x.jpg",
+      "ratio": "16_9",
+      "width": 1024,
+      "height": 576
+     }
+    ],
+    "_embedded": {
+     "venues": [
+      {
+       "id": "V3",
+       "name": "Sentetik Sahne",
+       "city": {
+        "name": "İstanbul"
+       },
+       "country": {
+        "countryCode": "TR"
+       },
+       "address": {
+        "line1": "Örnek Cad. No:1 Beşiktaş"
+       }
+      }
+     ],
+     "attractions": [
+      {
+       "id": "A3",
+       "name": "Sentetik Grup"
+      }
+     ]
+    }
+   },
+   {
+    "id": "SYN4",
+    "name": "Sentetik Konser 4",
+    "type": "event",
+    "url": "https://www.ticketmaster.com.tr/event/SYN4",
+    "dates": {
+     "start": {
+      "dateTime": "2027-02-02T17:00:00Z"
+     },
+     "status": {
+      "code": "cancelled"
+     }
+    },
+    "priceRanges": [
+     {
+      "type": "standard",
+      "currency": "TRY",
+      "min": 450.0,
+      "max": 1200.0
+     }
+    ],
+    "classifications": [
+     {
+      "segment": {
+       "name": "Music"
+      },
+      "genre": {
+       "name": "Rock"
+      }
+     }
+    ],
+    "images": [
+     {
+      "url": "https://s1.ticketm.net/x.jpg",
+      "ratio": "16_9",
+      "width": 1024,
+      "height": 576
+     }
+    ],
+    "_embedded": {
+     "venues": [
+      {
+       "id": "V4",
+       "name": "Sentetik Sahne",
+       "city": {
+        "name": "İstanbul"
+       },
+       "country": {
+        "countryCode": "TR"
+       },
+       "address": {
+        "line1": "Örnek Cad. No:1 Beşiktaş"
+       }
+      }
+     ],
+     "attractions": [
+      {
+       "id": "A4",
+       "name": "Sentetik Grup"
+      }
+     ]
+    }
+   },
+   {
+    "id": "SYN5",
+    "name": "Sentetik Konser 5",
+    "type": "event",
+    "url": "https://www.biletix.com/etkinlik/SYN5/TURKIYE/tr",
+    "dates": {
+     "start": {
+      "localDate": "2027-01-15",
+      "localTime": "20:30:00",
+      "dateTime": "2027-01-15T17:30:00Z"
+     },
+     "timezone": "Europe/Istanbul",
+     "status": {
+      "code": "onsale"
+     }
+    },
+    "priceRanges": [
+     {
+      "type": "standard",
+      "currency": "EUR",
+      "min": 40,
+      "max": 90
+     }
+    ],
+    "classifications": [
+     {
+      "segment": {
+       "name": "Music"
+      },
+      "genre": {
+       "name": "Rock"
+      }
+     }
+    ],
+    "images": [
+     {
+      "url": "https://s1.ticketm.net/x.jpg",
+      "ratio": "16_9",
+      "width": 1024,
+      "height": 576
+     }
+    ],
+    "_embedded": {
+     "venues": [
+      {
+       "id": "V5",
+       "name": "Sentetik Sahne",
+       "city": {
+        "name": "İstanbul"
+       },
+       "country": {
+        "countryCode": "TR"
+       },
+       "address": {
+        "line1": "Örnek Cad. No:1 Beşiktaş"
+       }
+      }
+     ],
+     "attractions": [
+      {
+       "id": "A5",
+       "name": "Sentetik Grup"
+      }
+     ]
+    }
+   },
+   {
+    "name": "idsiz"
+   }
+  ]
+ },
+ "page": {
+  "size": 6,
+  "totalElements": 8,
+  "totalPages": 2,
+  "number": 0
+ }
+}
