@@ -34,10 +34,33 @@ export interface ScrapedEventRaw {
   sessionId?: string;
 }
 
+/**
+ * Yapılandırılmış tarama sağlığı (GÖREV 06.2). Güncellik (freshness) kararı
+ * metin hata listesine değil bu alana dayanır: tarama eksiksiz değilse
+ * kaynakta görünmeyen etkinlikler için hiçbir işlem yapılmaz.
+ */
+export interface ScrapeCompleteness {
+  listingPlanned: number;
+  listingOk: number;
+  listingFailed: number;
+  detailPlanned: number;
+  detailOk: number;
+  /** Detay okunamadı, liste verisiyle yetinildi */
+  detailFallback: number;
+  /** maxDetails / sayfa sınırı nedeniyle işlenmeyen kayıt var mı */
+  truncated: boolean;
+  /** Tüm liste sayfaları başarıyla işlendi ve kesilme yok */
+  complete: boolean;
+  /** Kaynakta görülen tüm dış kimlikler (detay alınamasa bile) */
+  seenExternalIds?: string[];
+}
+
 export interface ScraperResult {
   platform: ExternalPlatform;
   events: ScrapedEventRaw[];
+  /** Hatalar + bilgi satırları (geriye uyumluluk için metin) */
   errors: string[];
+  completeness?: ScrapeCompleteness;
 }
 
 export interface ScraperAdapter {

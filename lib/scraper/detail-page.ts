@@ -11,7 +11,11 @@ import {
 } from '@/lib/scraper/normalize';
 import { PLATFORM_LABELS } from '@/lib/scraper/types';
 import type { ScrapedEventRaw } from '@/lib/scraper/types';
+import { mapWithConcurrency } from '@/lib/discovery/http';
 import { cityFieldsFromEvidence, type LocationEvidence } from '@/lib/discovery/location';
+
+/** Detay sayfası okunamadığında yalnız liste verisiyle oluşan kayıt etiketi */
+export const DETAIL_FALLBACK_TAG = 'detay-okunamadi';
 
 export interface EventStub {
   platform: ExternalPlatform;
@@ -390,28 +394,24 @@ export async function enrichEventFromDetailPage(
       price: 0,
       isFree: false,  // bilinmiyor, ücretsiz saymıyoruz
       priceKnown: false,
-      tags: [PLATFORM_LABELS[stub.platform], 'eksik-gorsel', 'eksik-aciklama']
+      tags: [PLATFORM_LABELS[stub.platform], 'eksik-gorsel', 'eksik-aciklama', DETAIL_FALLBACK_TAG]
     };
   }
 }
 
-async function mapConcurrent<T, R>(
-  items: T[],
-  fn: (item: T) => Promise<R>,
-  concurrency = 4
-): Promise<R[]> {
-  const out: R[] = [];
-  for (let i = 0; i < items.length; i += concurrency) {
-    const batch = items.slice(i, i + concurrency);
-    out.push(...(await Promise.all(batch.map(fn))));
-  }
-  return out;
-}
 
 export async function enrichStubsWithDetails(
   stubs: EventStub[],
   maxDetails = 80
-): Promise<{ events: ScrapedEventRaw[]; errors: string[] }> {
+): Promise<{
+  events: ScrapedEventRaw[];
+  errors: string[];
+  planned: number;
+  truncated: boolean;
+  skipped: number;
+  fallback: number;
+  failed: number;
+}> {
   const unique = new Map<string, EventStub>();
   for (const s of stubs) {
     unique.set(s.externalUrl, s);
@@ -420,12 +420,20 @@ export async function enrichStubsWithDetails(
   const list = [...unique.values()].slice(0, maxDetails);
   const errors: string[] = [];
 
-  const results = await mapConcurrent(list, async (stub) => {
+  const { results, skipped } = await mapWithConcurrency(list, 4, async (stub) => {
     const event = await enrichEventFromDetailPage(stub);
     if (!event) errors.push(`Detay alınamadı: ${stub.externalUrl}`);
     return event;
   });
 
-  const events = results.filter((e): e is ScrapedEventRaw => e !== null);
-  return { events, errors };
+  const events = results.filter((e): e is ScrapedEventRaw => !!e);
+  return {
+    events,
+    errors,
+    planned: list.length,
+    truncated: unique.size > list.length || skipped > 0,
+    skipped,
+    fallback: events.filter((e) => e.tags?.includes(DETAIL_FALLBACK_TAG)).length,
+    failed: results.filter((e) => e === null).length
+  };
 }

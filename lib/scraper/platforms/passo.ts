@@ -9,6 +9,7 @@
  */
 
 import { mapCategory } from '@/lib/scraper/normalize';
+import { discoveryFetch } from '@/lib/discovery/http';
 import { cityFieldsFromEvidence, type LocationEvidence } from '@/lib/discovery/location';
 import type { ScrapedEventRaw, ScraperResult } from '@/lib/scraper/types';
 
@@ -203,9 +204,9 @@ function buildEventImageUrl(image: string): string {
 
 async function apiGet<T>(path: string): Promise<T | null> {
   try {
-    const resp = await fetch(`${TICKETING_API}${path}`, {
+    const resp = await discoveryFetch(`${TICKETING_API}${path}`, {
       headers: FETCH_HEADERS,
-      signal: AbortSignal.timeout(15_000),
+      timeoutMs: 15_000,
     });
     if (!resp.ok) return null;
     return (await resp.json()) as T;
@@ -216,11 +217,11 @@ async function apiGet<T>(path: string): Promise<T | null> {
 
 async function apiPost<T>(path: string, body: unknown): Promise<T | null> {
   try {
-    const resp = await fetch(`${TICKETING_API}${path}`, {
+    const resp = await discoveryFetch(`${TICKETING_API}${path}`, {
       method: 'POST',
       headers: { ...FETCH_HEADERS, 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
-      signal: AbortSignal.timeout(20_000),
+      timeoutMs: 20_000,
     });
     if (!resp.ok) return null;
     return (await resp.json()) as T;
@@ -384,5 +385,23 @@ export async function scrapePasso(): Promise<ScraperResult> {
 
   errors.push(`PASSO: toplam ${events.length} etkinlik`);
 
-  return { platform: 'PASSO', events, errors };
+  // allevents tam listeyi verir; o çağrı başarısızsa tarama eksiktir
+  // (yalnız slider ile "kaynakta görünmüyor" kararı verilemez).
+  const listingOk = (sliderResp?.valueList ? 1 : 0) + (allItems.length > 0 ? 1 : 0);
+  return {
+    platform: 'PASSO',
+    events,
+    errors,
+    completeness: {
+      listingPlanned: 2,
+      listingOk,
+      listingFailed: 2 - listingOk,
+      detailPlanned: 0,
+      detailOk: 0,
+      detailFallback: 0,
+      truncated: false,
+      complete: allItems.length > 0,
+      seenExternalIds: events.map((e) => e.externalId)
+    }
+  };
 }

@@ -17,6 +17,7 @@ import {
 } from '@/lib/scraper/listing-urls';
 import { extractBiletinoProductStubs } from '@/lib/scraper/platforms/biletino';
 import { scrapePasso } from '@/lib/scraper/platforms/passo';
+import { mapWithConcurrency } from '@/lib/discovery/http';
 import type { ScrapedEventRaw, ScraperAdapter, ScraperResult } from '@/lib/scraper/types';
 import { PLATFORM_LABELS } from '@/lib/scraper/types';
 
@@ -229,7 +230,7 @@ async function scrapePlatformWithDetails(
   // Paralel fetch için batch boyutu
   const CONCURRENCY = Math.min(8, Math.max(1, options?.concurrency ?? 4));
 
-  async function processListingUrl(listingUrl: string) {
+  async function processListingUrl(listingUrl: string): Promise<boolean> {
     try {
       const html = await fetchHtml(listingUrl);
 
@@ -277,32 +278,50 @@ async function scrapePlatformWithDetails(
           externalUrl: link
         });
       }
+      return true;
     } catch (e) {
       errors.push(
         `${platform}: ${listingUrl} — ${e instanceof Error ? e.message : String(e)}`
       );
+      return false;
     }
   }
 
-  // Listing sayfalarını CONCURRENCY kadar paralel çek
-  for (let i = 0; i < pages.length; i += CONCURRENCY) {
-    await Promise.all(pages.slice(i, i + CONCURRENCY).map(processListingUrl));
-  }
+  // Listing sayfalarını sınırlı eşzamanlılıkla çek (bütçe dolunca durur)
+  let listingOk = 0;
+  const { skipped: listingSkipped } = await mapWithConcurrency(pages, CONCURRENCY, async (url) => {
+    if (await processListingUrl(url)) listingOk++;
+  });
+  const listingTruncated = listingUrls.length > pages.length || listingSkipped > 0;
 
   if (stubMap.size === 0) {
     errors.push(`${platform}: liste sayfasında etkinlik bulunamadı`);
-    return result(platform, [], errors);
+    return {
+      ...result(platform, [], errors),
+      completeness: {
+        listingPlanned: pages.length,
+        listingOk,
+        listingFailed: pages.length - listingOk,
+        detailPlanned: 0,
+        detailOk: 0,
+        detailFallback: 0,
+        truncated: listingTruncated,
+        complete: false,
+        seenExternalIds: []
+      }
+    };
   }
 
   const stubsForDetail = [...stubMap.values()].filter((s) =>
     isEventDetailUrl(s.externalUrl, platform)
   );
 
-  const { events: enriched, errors: detailErrors } = await enrichStubsWithDetails(
+  const detail = await enrichStubsWithDetails(
     stubsForDetail.length > 0 ? stubsForDetail : [...stubMap.values()],
     options?.maxDetails ?? 80
   );
-  errors.push(...detailErrors);
+  const enriched = detail.events;
+  errors.push(...detail.errors);
 
   const enrichedUrls = new Set(enriched.map((e) => e.externalUrl));
   for (const [url, aiEv] of aiEventByUrl) {
@@ -319,7 +338,21 @@ async function scrapePlatformWithDetails(
     `${platform}: ${stubMap.size} kaynak, ${valid.length} etkinlik işlendi`
   );
 
-  return result(platform, valid, errors);
+  const truncated = listingTruncated || detail.truncated;
+  return {
+    ...result(platform, valid, errors),
+    completeness: {
+      listingPlanned: pages.length,
+      listingOk,
+      listingFailed: pages.length - listingOk,
+      detailPlanned: detail.planned,
+      detailOk: detail.planned - detail.failed - detail.fallback,
+      detailFallback: detail.fallback,
+      truncated,
+      complete: listingOk === pages.length && !truncated,
+      seenExternalIds: [...stubMap.values()].map((s) => s.externalId)
+    }
+  };
 }
 
 /**
