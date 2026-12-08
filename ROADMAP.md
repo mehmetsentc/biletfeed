@@ -15,7 +15,7 @@
 - [ ] **GÖREV 02** — Ödeme sonrası stok yetersizliğinde güvenli otomatik iade
 - [ ] **GÖREV 03** — iyzico ödeme mutabakat sistemi
 - [ ] **GÖREV 04** — Baseline migration ve şema güvenliği
-- [ ] **GÖREV 05** — Marka kimliği ve merkezi design system standardizasyonu (P2, aşağıda)
+- [~] **GÖREV 05** — Marka kimliği ve merkezi design system standardizasyonu (P2, aşağıda) — dal hazır, production onayı bekliyor
 - [ ] **GÖREV 06** — Harici etkinlik toplama, güncelleme ve doğrulama
 - [ ] **GÖREV 07** — Feed ve AI haber ajanının yeniden aktifleştirilmesi
 - [ ] **GÖREV 08** — Mobil, masaüstü, SEO, erişilebilirlik ve performans denetimi

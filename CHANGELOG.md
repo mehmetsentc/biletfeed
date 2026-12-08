@@ -1,5 +1,16 @@
 # Değişiklik Günlüğü
 
+## 2026-12-08 — GÖREV 05 marka kimliği, dal `feat/gorev-05-brand-design-system` (production'a ALINMADI)
+
+- Resmi renkler merkezi tokenlara işlendi: Neon Lime `#D9F61A`, siyah `#000000`, beyaz `#FFFFFF` (`app/theme.css` v3, `lib/config/design-tokens.ts` → `brandColors`, `neonAlpha()`).
+- Yeni semantik tokenlar: `surface`, `primary-hover/active`, `hover`, `active`, `focus-ring`, `disabled(-foreground)`, `information`, `error(-foreground)`, `*-foreground` durumlar, `accent-ink` (vurgu metni: açıkta siyah, koyuda neon).
+- Koyu tema zemini tam siyah; koyu temada `accent-foreground` siyah-üstü-siyah hatası düzeltildi; odak halkası açık temada siyah + neon hale.
+- Sabit eski renkler (`#DFFF00`, `#FF8A00`, `rgba(223,255,0)`, `rgba(255,138,0)`, `#050505`) kaldırıldı: bilet görseli/PDF/tasarım tokenları, banner motoru, feed kapağı, e-posta, platform teması, manifest, global-error, ödeme ekranlarının yalnız görsel sınıfları (ödeme mantığına dokunulmadı).
+- Açık zeminde neon metin: yasal sayfalar, 404, feed etiketi, mobil-uygulama, mekanlar, destek hover → `text-accent-ink` / siyah.
+- Favicon seti yeniden üretildi (hareketli "B" bilet, geometri aynı, #D9F61A + siyah zemin): `favicon.png`, `favicon-192.png`, `app/icon.png`, `app/apple-icon.png`, `app/favicon.ico`; `brandAssetsVersion` 23. Üretim betiği `scripts/brand/generate-favicons.py`. Kopya `* 2.png/ico` dosyaları silindi.
+- `lib/config/design-tokens.test.ts`: theme.css ↔ TS senkronu ve WCAG AA kontrast testleri (18 test).
+- `docs/DESIGN_SYSTEM.md` v3 olarak yeniden yazıldı.
+
 ## 2026-12-07 — GÖREV 01.2, dal `claude/dazzling-gates-ob9pb1` (production'a ALINMADI)
 
 ### Güvenlik — bağımlılıklar

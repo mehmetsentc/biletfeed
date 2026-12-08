@@ -341,7 +341,7 @@ Küçük etkinlik/davetiye planlayıcı. Veri **tarayıcı localStorage**'ında 
 (site) keşif 19 + satın alma 15 + bilet/davetiye 3 + print 3 + auth 4 + hesap 13 + yasal 15 + panel 21 + kapı 2 + admin 24 + destek 4 + eventjoy 17 + deneme 1 + dashboard 11 = **152** ✔
 
 ### 2.16 Kök düzey özel dosyalar
-`app/not-found.tsx` (404 + `NotFoundTracker`), `app/error.tsx`, `app/global-error.tsx`, `app/(site)/loading.tsx`, `app/(site)/template.tsx` (fade-in), `app/deneme/hot-tickets/error.tsx`, `app/robots.ts` (EventJoy kapalıyken `/eventjoy/` disallow), `app/sitemap.ts` (statik + kategoriler + şehirler + etkinlik/organizatör/feed — Prisma), `app/manifest.ts`, `app/globals.css`, `app/theme.css`, ikonlar. (Not: `app/favicon 2.ico`, `apple-icon 2.png`, `icon 2.png` kopya dosyalar.)
+`app/not-found.tsx` (404 + `NotFoundTracker`), `app/error.tsx`, `app/global-error.tsx`, `app/(site)/loading.tsx`, `app/(site)/template.tsx` (fade-in), `app/deneme/hot-tickets/error.tsx`, `app/robots.ts` (EventJoy kapalıyken `/eventjoy/` disallow), `app/sitemap.ts` (statik + kategoriler + şehirler + etkinlik/organizatör/feed — Prisma), `app/manifest.ts`, `app/globals.css`, `app/theme.css`, ikonlar. (Favicon seti: `scripts/brand/generate-favicons.py`; kopya `* 2.*` dosyaları GÖREV 05'te silindi.)
 
 ---
 
