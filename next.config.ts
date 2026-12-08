@@ -1,6 +1,11 @@
 import type { NextConfig } from 'next';
 import path from 'path';
 import { corporateLegacyRedirects } from '@/lib/layout/corporate-links';
+import { assertNoEmulatorOnVercel, emulatorCspSource } from '@/lib/firebase/emulator';
+
+// Vercel (Production/Preview) build'inde Firebase emulator değişkeni varsa build durur.
+assertNoEmulatorOnVercel();
+const authEmulatorCsp = emulatorCspSource();
 
 const nextConfig: NextConfig = {
   async headers() {
@@ -10,7 +15,8 @@ const nextConfig: NextConfig = {
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
-      "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://accounts.google.com https://www.googleapis.com https://oauth2.googleapis.com https://www.google.com wss://*.firebaseio.com https://vitals.vercel-insights.com",
+      "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://accounts.google.com https://www.googleapis.com https://oauth2.googleapis.com https://www.google.com wss://*.firebaseio.com https://vitals.vercel-insights.com" +
+        (authEmulatorCsp ? ` ${authEmulatorCsp}` : ''),
       "frame-src 'self' https://accounts.google.com https://*.firebaseapp.com https://*.google.com https://apis.google.com https://www.gstatic.com https://*.iyzipay.com https://*.iyzico.com",
       "object-src 'none'",
       "base-uri 'self'",
