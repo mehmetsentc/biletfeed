@@ -200,7 +200,17 @@ async function waitFor(fn: () => Promise<boolean>, timeout = 15000, step = 250):
 }
 
 async function login(page: Page, email: string, password = PASSWORD, path = '/giris') {
-  await page.goto(`${BASE}${path}`, { waitUntil: 'domcontentloaded' });
+  // Çıkış sonrası uygulamanın kendi /giris yönlendirmesi bu gezinmeyi kesebilir:
+  // bir kez yeniden dene (aynı hedef).
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await page.goto(`${BASE}${path}`, { waitUntil: 'domcontentloaded' });
+      break;
+    } catch (err) {
+      if (attempt >= 1 || !/interrupted by another navigation/.test(String(err))) throw err;
+      await page.waitForLoadState('domcontentloaded').catch(() => undefined);
+    }
+  }
   const emailSel = path.startsWith('/organizator-panel') ? '#panel-email' : '#email';
   const passSel = path.startsWith('/organizator-panel') ? '#panel-password' : '#password';
   await page.waitForSelector(emailSel, { timeout: 20000 });
@@ -658,10 +668,13 @@ async function main() {
 
   await scenario(24, 'Lazy Auth SDK yükleme hatası', async () => {
     if (!isLazy) return ['NOT_APPLICABLE', 'baseline: SDK ilk pakette statik (lazy yükleme yok)'];
+    // GÖREV 08.2: anonim ziyaretçide SDK hiç istenmez (senaryo 36). Hata yolunu
+    // SDK'ya ihtiyaç duyan oturumlu kullanıcıda sına: giriş → chunk engeli → yenileme.
     const ctx = await newContext(browser);
+    const page = await ctx.newPage();
+    await loginAndWait(page, s.u1.email);
     const counter = { n: 0, urls: new Set<string>() };
     await routeFirebaseChunk(ctx, 'fail-once', counter);
-    const page = await ctx.newPage();
     const errs: string[] = [];
     page.on('pageerror', (e) => errs.push(e.message));
     await gotoSettled(page, '/');
