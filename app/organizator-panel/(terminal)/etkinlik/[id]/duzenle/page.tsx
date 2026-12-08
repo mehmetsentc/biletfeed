@@ -61,6 +61,11 @@ export default async function OrganizatorEditEventPage({ params }: PageProps) {
   };
   try {
     ruleSetData = await getEventRuleSet(event.id);
+    // Sistem duyuruları (negatif sıra) düzenleme formuna gelmez; yeniden kayıtta korunur
+    ruleSetData = {
+      ...ruleSetData,
+      announcements: ruleSetData.announcements.filter((a) => (a.sortOrder ?? 0) >= 0)
+    };
   } catch (err) {
     if (process.env.NODE_ENV !== 'production') {
       console.error('[organizer/edit-event] getEventRuleSet failed', err);

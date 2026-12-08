@@ -486,7 +486,8 @@ export function CreateOrganizerEventWizard({
       : [newTicketCategory()]
   );
   const [publishing, setPublishing] = useState(false);
-  const [submitSuccess, setSubmitSuccess] = useState<'pending' | null>(null);
+  const [submitSuccess, setSubmitSuccess] = useState<'pending' | 'revision' | null>(null);
+  const [moderationMessage, setModerationMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [draftRestored, setDraftRestored] = useState(isEdit);
   const ticketCategoriesRef = useRef(ticketCategories);
@@ -953,6 +954,14 @@ export function CreateOrganizerEventWizard({
 
       if (!isEdit) clearEventWizardDraft();
 
+      // Onaylı etkinlikte önemli değişiklik editoryal onaya gitti (canlı sürüm korunuyor)
+      if (isEdit && data.moderation?.message) {
+        setModerationMessage(String(data.moderation.message));
+        setSubmitSuccess('revision');
+        setPublishing(false);
+        return;
+      }
+
       if (!isEdit && targetStatus === 'pending') {
         setSubmitSuccess('pending');
         setPublishing(false);
@@ -970,6 +979,27 @@ export function CreateOrganizerEventWizard({
     categories.find((c) => c.slug === category)?.name ?? 'Kategori seçilmedi';
   const cityName =
     SUPPORTED_CITIES.find((c) => c.slug === citySlug)?.name ?? citySlug;
+
+  if (submitSuccess === 'revision') {
+    return (
+      <div className="mx-auto flex min-h-[60vh] max-w-lg flex-col items-center justify-center px-4 text-center">
+        <span className="flex size-16 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+          <Clock className="size-8" />
+        </span>
+        <h1 className="mt-6 text-2xl font-bold text-foreground">Değişiklikler incelemede</h1>
+        <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{moderationMessage}</p>
+        <p className="mt-2 text-xs text-muted-foreground">
+          İptal veya erteleme gibi acil durumlar için etkinlik sayfasındaki &quot;Acil bildirim&quot; seçeneğini kullanın;
+          bu bildirimler beklemeden yayınlanır.
+        </p>
+        <Button asChild className="mt-8">
+          <Link href={eventId ? `/organizator-panel/etkinlik/${eventId}` : '/organizator-panel/etkinlikler'}>
+            Etkinliğe Dön
+          </Link>
+        </Button>
+      </div>
+    );
+  }
 
   if (submitSuccess === 'pending') {
     return (

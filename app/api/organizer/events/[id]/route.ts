@@ -9,17 +9,14 @@ import {
   isOrganizerProfileComplete,
   organizerProfileIncompleteError
 } from '@/lib/services/organizer-profile-readiness';
-import {
-  updateOrganizerEvent,
-  updateOrganizerEventStatus
-} from '@/lib/services/organizer-events';
+import { updateOrganizerEventStatus } from '@/lib/services/organizer-events';
+import { applyOrganizerEventPatch, moderateOrganizerEdit } from '@/lib/services/event-revisions';
 import {
   optionalCoverImageSchema,
   optionalOnlineUrlSchema,
   zodErrorMessage
 } from '@/lib/api/zod-validation';
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
-import { setEventArtists } from '@/lib/services/artist';
 
 const ticketCategorySchema = z.object({
   id: z.string().uuid().optional(),
@@ -200,78 +197,37 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
   try {
     if (hasContentUpdate) {
-      const event = await updateOrganizerEvent({
+      // GÖREV 06.4: onaylı + yayındaki etkinlikte önemli alanlar yeniden onaya gider,
+      // canlı sürüm onaya kadar korunur; önemsiz düzeltmeler doğrudan uygulanır.
+      const decision = await moderateOrganizerEdit({
         organizerId: organizer.id,
         eventId: id,
-        ...(data.title && { title: data.title }),
-        ...(data.description && { description: data.description }),
-        ...(data.categorySlug && { categorySlug: data.categorySlug }),
-        ...(data.citySlug && { citySlug: data.citySlug }),
-        ...(data.venueName !== undefined && { venueName: data.venueName }),
-        ...(data.venueId !== undefined && { venueId: data.venueId }),
-        ...(data.venueAddress !== undefined && { venueAddress: data.venueAddress }),
-        // For recurring edits sessions[0] carries the main event dates
-        ...(data.sessions?.length
-          ? {
-              startDate: new Date(data.sessions[0].startDate),
-              endDate: new Date(data.sessions[0].endDate)
-            }
-          : {
-              ...(data.startDate && { startDate: new Date(data.startDate) }),
-              ...(data.endDate && { endDate: new Date(data.endDate) })
-            }),
-        ...(data.isFree !== undefined && { isFree: data.isFree }),
-        ...(data.price !== undefined && { price: data.price }),
-        ...(data.capacity !== undefined && { capacity: data.capacity }),
-        ...(data.coverImage && { coverImage: data.coverImage }),
-        ...(data.gallery !== undefined && { gallery: data.gallery }),
-        ...(data.mediaAssets !== undefined && { mediaAssets: data.mediaAssets }),
-        ...(data.status && { status: data.status }),
-        ...(data.ticketCategories && { ticketCategories: data.ticketCategories }),
-        ...(data.tags !== undefined && { tags: data.tags }),
-        ...(data.venueDetail !== undefined && { venueDetail: data.venueDetail }),
-        ...(data.isOnline !== undefined && { isOnline: data.isOnline }),
-        ...(data.onlineUrl !== undefined && { onlineUrl: data.onlineUrl || undefined }),
-        ...(data.performers !== undefined && { performers: data.performers }),
-        ...(data.attendeeQuestions !== undefined && {
-          attendeeQuestions: data.attendeeQuestions
-        }),
-        ...(data.preventQuestionCopy !== undefined && {
-          preventQuestionCopy: data.preventQuestionCopy
-        }),
-        ...(data.accessPassword !== undefined && { accessPassword: data.accessPassword }),
-        ...(data.venueMapUrl !== undefined && { venueMapUrl: data.venueMapUrl }),
-        ...(data.hiddenFromSearch !== undefined && {
-          hiddenFromSearch: data.hiddenFromSearch
-        }),
-        ...(data.organizerTermsAccepted !== undefined && {
-          organizerTermsAccepted: data.organizerTermsAccepted
-        })
+        patch: data,
+        actorUid: resolved.ctx.user.id
       });
-      // Sync EventArtist relations
-      if (data.performers !== undefined) {
-        const artistLinks = data.performers
-          .filter((p) => p.artistId)
-          .map((p, i) => ({ artistId: p.artistId!, role: p.role ?? '', sortOrder: i }));
-        await setEventArtists(id, artistLinks);
-      }
+      const live = { ...decision.livePatch, ...(data.status && { status: data.status }) };
+      const event = Object.keys(live).length
+        ? await applyOrganizerEventPatch(organizer.id, id, live)
+        : await prisma.event.findFirstOrThrow({ where: { id, organizerId: organizer.id, deletedAt: null } });
 
-      // Sync recurring session dates (sessions[0] is the main event, already updated above)
-      if (data.sessions && data.sessions.length >= 2) {
-        for (const session of data.sessions) {
-          if (!session.eventId || session.eventId === id) continue; // main event handled above
-          // Verify the session event belongs to this organizer
-          await prisma.event.updateMany({
-            where: { id: session.eventId, organizerId: organizer.id, deletedAt: null },
-            data: {
-              startDate: new Date(session.startDate),
-              endDate: new Date(session.endDate)
-            }
-          });
-        }
-      }
-
-      return NextResponse.json({ success: true, event });
+      return NextResponse.json(
+        {
+          success: true,
+          event,
+          moderation: {
+            mode: decision.mode,
+            revisionPending: decision.revisionPending,
+            fields: decision.significant,
+            message:
+              decision.mode === 'revision' && decision.significant.length
+                ? 'Önemli değişiklikler editoryal onaya gönderildi; onaylanana kadar yayındaki bilgiler gösterilir.'
+                : decision.mode === 'reset_approval' && decision.significant.length
+                  ? 'Önemli değişiklik nedeniyle etkinliğin yeniden onaya gönderilmesi gerekir.'
+                  : null
+          }
+        },
+        { status: decision.mode === 'revision' && decision.significant.length ? 202 : 200 }
+      );
     }
 
     if (!data.status) {

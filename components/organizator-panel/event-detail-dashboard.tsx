@@ -1,5 +1,6 @@
 'use client';
 
+import { UrgentEventNotice } from '@/components/organizator-panel/urgent-event-notice';
 import { useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
@@ -602,6 +603,11 @@ export function EventDetailDashboard({
 
         <Widget title="Durum Yönetimi">
           {actionError && <p className="mb-2 text-xs text-destructive">{actionError}</p>}
+          {status === 'published' && !isPast && (
+            <div className="mb-3">
+              <UrgentEventNotice eventId={event.id} />
+            </div>
+          )}
           <div className="flex flex-col gap-2">
             <Button asChild variant="outline" size="sm" className="justify-start gap-2">
               <Link href={`/organizator-panel/etkinlik/${event.id}/duzenle`}>

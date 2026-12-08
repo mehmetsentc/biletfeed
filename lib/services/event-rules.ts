@@ -196,7 +196,8 @@ export async function saveEventRuleSet(
     });
 
     if (data.announcements) {
-      await tx.eventAnnouncement.deleteMany({ where: { eventId } });
+      // Negatif sıralı duyurular sistemindir (iptal/erteleme/onaylı değişiklik): organizatör silemez
+      await tx.eventAnnouncement.deleteMany({ where: { eventId, sortOrder: { gte: 0 } } });
       if (data.announcements.length > 0) {
         await tx.eventAnnouncement.createMany({
           data: data.announcements.map((a, idx) => {
@@ -207,7 +208,7 @@ export async function saveEventRuleSet(
               titleEn: normalized.titleEn ?? null,
               contentTr: normalized.contentTr,
               contentEn: normalized.contentEn ?? null,
-              sortOrder: normalized.sortOrder ?? idx
+              sortOrder: Math.max(0, normalized.sortOrder ?? idx)
             };
           })
         });
