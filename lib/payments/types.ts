@@ -61,6 +61,20 @@ export interface PaymentVerifyResult {
   /** Provider doğrulamasından gelen tutar (callback'te siparişle karşılaştırılır) */
   amount?: number;
   currency?: string;
+  /** GÖREV 02.1 — PSP ödeme kırılımları (iade kırılım bazında izlenir) */
+  items?: PaymentCaptureItem[];
+  /** iyzico fraudStatus (1 onaylı, 0 incelemede, -1 red) — bilgi amaçlı saklanır */
+  fraudStatus?: number;
+  /** Yanıt imzası doğrulaması: true/false; imza yoksa veya hesaplanamadıysa undefined */
+  signatureValid?: boolean;
+}
+
+/** PSP ödeme kırılımı (iyzico itemTransactions) */
+export interface PaymentCaptureItem {
+  paymentTransactionId: string;
+  itemId?: string;
+  /** Kırılımın tahsil edilen tutarı, kuruş */
+  paidPriceMinor: number;
 }
 
 export interface PaymentRefundInput {
@@ -71,6 +85,11 @@ export interface PaymentRefundInput {
   reason?: string;
   /** İade defteri satırı (payment_refunds.id) — PSP'ye conversationId olarak gider */
   refundId?: string;
+  /**
+   * GÖREV 02.1 — iade edilecek kırılım (v1). Verilirse sağlayıcı kırılımı kendisi
+   * aramaz; verilmezse yalnızca tek kırılımlı ödemede v1 gönderilir.
+   */
+  paymentTransactionId?: string;
 }
 
 /**
@@ -91,6 +110,11 @@ export interface PaymentRefundResult {
   errorCode?: string;
   /** Hassas veri içermeyen PSP yanıt özeti (denetim için) */
   raw?: Record<string, unknown>;
+  /** İadesi yapılan kırılım (v1) */
+  paymentTransactionId?: string;
+  /** iyzico `retryable` alanı (bilgi amaçlı; otomatik tekrar yapılmaz) */
+  retryable?: boolean;
+  signatureValid?: boolean;
 }
 
 export interface PaymentProvider {

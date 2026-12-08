@@ -6,6 +6,14 @@ import {
   isIyzicoConfigured
 } from '@/lib/payments/config';
 import { cacheIyzicoCheckout } from '@/lib/payments/iyzico-checkout-cache';
+import { createHmac, timingSafeEqual } from 'crypto';
+import { formatMinor, stripTrailingZeros, toMinor } from '@/lib/payments/money';
+import {
+  isCardRefundKillSwitchOn,
+  isIyzicoRefundV2Enabled,
+  iyzicoSignatureMode
+} from '@/lib/payments/financial-flags';
+import type { PaymentCaptureItem } from '@/lib/payments/types';
 import {
   PaymentNotConfiguredError,
   type PaymentInitInput,
@@ -218,9 +226,100 @@ export function buildIyzicoCheckoutRequest(
   };
 }
 
+/**
+ * GÖREV 02.1 — iyzico yanıt imzası (resmi doküman "İmza Yanıtının Doğrulanması"):
+ * HMAC-SHA256(secretKey, alanlar ':' ile birleştirilmiş), hex. Fiyat alanları
+ * ardıl sıfırsız yazılır. Alan sırası uç noktaya göre:
+ *  - CheckoutForm sonucu: paymentStatus, paymentId, currency, basketId,
+ *    conversationId, paidPrice, price, token
+ *  - Refund (v1 ve v2): paymentId, price, currency, conversationId
+ * Ayırıcı (':') SDK'nın `calculateHmacSHA256Signature` yardımcısından alınmıştır.
+ */
+export function computeIyzicoSignature(parts: Array<string | number | null | undefined>, secretKey: string): string {
+  return createHmac('sha256', secretKey)
+    .update(parts.map((p) => (p === null || p === undefined ? '' : String(p))).join(':'))
+    .digest('hex');
+}
+
+function priceForSignature(v: unknown): string {
+  return v === null || v === undefined ? '' : stripTrailingZeros(typeof v === 'number' ? v : String(v));
+}
+
+function safeEqualHex(a: string, b: string): boolean {
+  const ab = Buffer.from(a.toLowerCase());
+  const bb = Buffer.from(b.toLowerCase());
+  return ab.length === bb.length && timingSafeEqual(ab, bb);
+}
+
+/** undefined: imza yok veya anahtar yok (doğrulanamadı) */
+export function verifyCheckoutRetrieveSignature(
+  result: Record<string, unknown>,
+  secretKey: string | undefined
+): boolean | undefined {
+  const sig = typeof result.signature === 'string' ? result.signature : '';
+  if (!sig || !secretKey) return undefined;
+  const expected = computeIyzicoSignature(
+    [
+      result.paymentStatus as string,
+      result.paymentId as string,
+      result.currency as string,
+      result.basketId as string,
+      result.conversationId as string,
+      priceForSignature(result.paidPrice),
+      priceForSignature(result.price),
+      result.token as string
+    ],
+    secretKey
+  );
+  return safeEqualHex(sig, expected);
+}
+
+export function verifyRefundSignature(
+  result: Record<string, unknown>,
+  secretKey: string | undefined
+): boolean | undefined {
+  const sig = typeof result.signature === 'string' ? result.signature : '';
+  if (!sig || !secretKey) return undefined;
+  const expected = computeIyzicoSignature(
+    [
+      result.paymentId as string,
+      priceForSignature(result.price),
+      result.currency as string,
+      result.conversationId as string
+    ],
+    secretKey
+  );
+  return safeEqualHex(sig, expected);
+}
+
+/**
+ * Ödeme kırılımları. Resmi alan adı `itemTransactions`'tır (doküman + SDK
+ * test verisi). Eski kod `paymentItems` okuyordu → kırılım hiç bulunamıyordu.
+ */
+export function extractIyzicoItems(result: Record<string, unknown>): PaymentCaptureItem[] {
+  const raw = Array.isArray(result.itemTransactions)
+    ? result.itemTransactions
+    : Array.isArray(result.paymentItems)
+      ? result.paymentItems
+      : [];
+  const items: PaymentCaptureItem[] = [];
+  for (const it of raw as Array<Record<string, unknown>>) {
+    const tx = it?.paymentTransactionId ?? it?.paymentTransactionID;
+    const paid = toMinor((it?.paidPrice ?? it?.price) as number | string | undefined);
+    if ((typeof tx !== 'string' && typeof tx !== 'number') || paid === null) continue;
+    items.push({
+      paymentTransactionId: String(tx).trim(),
+      itemId: typeof it.itemId === 'string' ? it.itemId : undefined,
+      paidPriceMinor: paid
+    });
+  }
+  return items;
+}
+
 export function mapIyzicoRetrieveToVerify(
   result: Record<string, unknown>,
-  fallbackOrderId?: string
+  fallbackOrderId?: string,
+  secretKey?: string
 ): PaymentVerifyResult {
   const conversationId =
     typeof result.conversationId === 'string'
@@ -252,8 +351,27 @@ export function mapIyzicoRetrieveToVerify(
     status: paid ? 'paid' : 'failed',
     amount,
     currency:
-      typeof result.currency === 'string' ? result.currency : 'TRY'
+      typeof result.currency === 'string' ? result.currency : 'TRY',
+    items: extractIyzicoItems(result),
+    fraudStatus: Number.isFinite(fraudStatus) ? fraudStatus : undefined,
+    signatureValid: verifyCheckoutRetrieveSignature(result, secretKey)
   };
+}
+
+/**
+ * İmza uyuşmazlığı: `log` modunda yalnızca kaydedilir (akış değişmez);
+ * `enforce` modunda sonuç olduğu gibi döner, çağıran (handleVerifiedPayment)
+ * signatureValid=false'u manual_review'a çevirir.
+ */
+function applySignaturePolicy(v: PaymentVerifyResult, where: string): PaymentVerifyResult {
+  if (v.signatureValid === false) {
+    console.warn('[iyzico] response_signature_mismatch', {
+      where,
+      mode: iyzicoSignatureMode(),
+      orderId: v.orderId
+    });
+  }
+  return v;
 }
 
 export const iyzicoPaymentProvider: PaymentProvider = {
@@ -332,32 +450,42 @@ export const iyzicoPaymentProvider: PaymentProvider = {
       token
     });
 
-    const preliminary = mapIyzicoRetrieveToVerify(result);
-    if (preliminary.orderId) return preliminary;
+    const secret = process.env.IYZICO_SECRET_KEY?.trim();
+    const preliminary = mapIyzicoRetrieveToVerify(result, undefined, secret);
+    if (preliminary.orderId) return applySignaturePolicy(preliminary, 'callback');
 
     const order = await prisma.order.findFirst({
       where: { paymentSessionId: token },
       select: { id: true }
     });
-    return mapIyzicoRetrieveToVerify(result, order?.id);
+    return applySignaturePolicy(mapIyzicoRetrieveToVerify(result, order?.id, secret), 'callback');
   },
 
   /**
-   * GÖREV 02 — iade sonucu üç değerlidir (bkz. PaymentRefundOutcome):
+   * GÖREV 02/02.1 — iade sonucu üç değerlidir (bkz. PaymentRefundOutcome):
    *  - İstek gönderilmeden dönülen her durum `failed` (para hareketi yok).
    *  - iyzico `status=success` → `succeeded`.
    *  - iyzico `status=failure` + errorCode → `failed` (PSP açıkça reddetti).
    *  - İstek gönderildikten sonra ağ hatası / çözümlenemeyen yanıt → `unknown`.
+   *  - `IYZICO_SIGNATURE_MODE=enforce` iken başarılı yanıtın imzası tutmazsa → `unknown`.
    *
-   * API seçimi: varsayılan v1 (`/payment/refund`, paymentTransactionId ile;
-   * production'da bugüne kadar kullanılan yol). `IYZICO_REFUND_API=v2`
-   * (`/v2/payment/refund`, paymentId ile) iyzico sandbox'ta doğrulanmadan
-   * production'da açılmamalıdır. iyzico'nun idempotency garantisi resmi
-   * dokümandan doğrulanamadı; conversationId yalnızca eşleştirme referansıdır.
+   * Resmi doküman (İptal ve İade): v1 `/payment/refund` paymentTransactionId
+   * (ödeme kırılımı) ile, tutar kırılımın kalan iade edilebilir tutarını aşamaz;
+   * v2 `/v2/payment/refund` paymentId ile, kırılımı iyzico seçer. conversationId
+   * yalnızca istek/yanıt eşleştirmesidir; idempotency garantisi belgelenmemiştir.
+   * v2 sandbox doğrulamasına kadar kapalıdır (IYZICO_REFUND_V2_VERIFIED).
    */
   async refundPayment(input) {
     if (!this.isConfigured()) {
       throw new PaymentNotConfiguredError('iyzico');
+    }
+    if (isCardRefundKillSwitchOn()) {
+      return {
+        ok: false,
+        outcome: 'failed',
+        errorCode: 'CARD_REFUND_DISABLED',
+        error: 'Kart iadesi geçici olarak kapalı (IYZICO_CARD_REFUND_DISABLED); iade isteği gönderilmedi'
+      };
     }
 
     const paymentId = input.paymentId.replace(/^iyzico:/, '').trim();
@@ -369,26 +497,31 @@ export const iyzicoPaymentProvider: PaymentProvider = {
         error: 'İyzico paymentId eksik veya geçersiz'
       };
     }
+    const amountMinor = toMinor(input.amount);
+    if (amountMinor === null || amountMinor <= 0) {
+      return { ok: false, outcome: 'failed', errorCode: 'AMOUNT_INVALID', error: 'Geçersiz iade tutarı' };
+    }
 
     const client = createClient();
     const conversationId = input.refundId ?? input.orderId;
-    const useV2 = (process.env.IYZICO_REFUND_API ?? '').trim().toLowerCase() === 'v2';
+    const useV2 = isIyzicoRefundV2Enabled();
 
     const request: Record<string, unknown> = {
       locale: Iyzipay.LOCALE.TR,
       conversationId,
-      price: formatPrice(input.amount),
+      price: formatMinor(amountMinor),
       currency: Iyzipay.CURRENCY.TRY,
       ip: '127.0.0.1'
     };
 
+    let txId = input.paymentTransactionId?.trim() || '';
     if (useV2) {
       request.paymentId = paymentId;
+    } else if (txId) {
+      request.paymentTransactionId = txId;
     } else {
-      // v1: kalem bazlı paymentTransactionId gerekir. Tek kalemli ödemede
-      // güvenli; çok kalemlide ilk kaleme iade, kalem tutarını aşabilir ve
-      // yanlış kalemi iade eder → istek GÖNDERİLMEZ, manuel/v2 gerekir.
-      let items: unknown[] = [];
+      // Kırılım verilmedi: yalnızca tek kırılımlı ödemede güvenle belirlenebilir.
+      let items: PaymentCaptureItem[] = [];
       try {
         const order = await prisma.order.findUnique({
           where: { id: input.orderId },
@@ -400,10 +533,10 @@ export const iyzicoPaymentProvider: PaymentProvider = {
             token: order.paymentSessionId,
             conversationId: input.orderId
           });
-          if (Array.isArray(retrieved.paymentItems)) items = retrieved.paymentItems;
+          if (String(retrieved.paymentId ?? '') === paymentId) items = extractIyzicoItems(retrieved);
         }
       } catch {
-        // retrieve başarısız: işlem kimliği bilinmiyor
+        // retrieve başarısız: kırılım bilinmiyor
       }
       if (items.length !== 1) {
         return {
@@ -412,21 +545,15 @@ export const iyzicoPaymentProvider: PaymentProvider = {
           errorCode: items.length > 1 ? 'MULTI_ITEM_V1_UNSUPPORTED' : 'TRANSACTION_ID_UNKNOWN',
           error:
             items.length > 1
-              ? 'Çok kalemli ödeme v1 iade ile güvenli iade edilemez (banka iadesi veya doğrulanmış v2 gerekir)'
-              : 'İyzico ödeme kalemi bulunamadı; iade isteği gönderilmedi'
+              ? 'Çok kırılımlı ödeme: kırılım belirtilmeden iade gönderilmez (kırılım bazlı iade veya banka iadesi)'
+              : 'İyzico ödeme kırılımı bulunamadı; iade isteği gönderilmedi'
         };
       }
-      const first = items[0] as Record<string, unknown>;
-      const txId = first.paymentTransactionId ?? first.paymentTransactionID;
-      if (typeof txId !== 'string' && typeof txId !== 'number') {
-        return {
-          ok: false,
-          outcome: 'failed',
-          errorCode: 'TRANSACTION_ID_UNKNOWN',
-          error: 'İyzico paymentTransactionId bulunamadı; iade isteği gönderilmedi'
-        };
+      if (amountMinor > items[0]!.paidPriceMinor) {
+        return { ok: false, outcome: 'failed', errorCode: 'AMOUNT_EXCEEDS_ITEM', error: 'İade tutarı kırılım tutarını aşıyor' };
       }
-      request.paymentTransactionId = String(txId).trim();
+      txId = items[0]!.paymentTransactionId;
+      request.paymentTransactionId = txId;
     }
 
     let result: Record<string, unknown>;
@@ -440,11 +567,15 @@ export const iyzicoPaymentProvider: PaymentProvider = {
         ok: false,
         outcome: 'unknown',
         errorCode: 'NETWORK_OR_TIMEOUT',
-        error: err instanceof Error ? err.message.slice(0, 300) : 'İyzico iade yanıtı alınamadı'
+        error: err instanceof Error ? err.message.slice(0, 300) : 'İyzico iade yanıtı alınamadı',
+        paymentTransactionId: txId || undefined
       };
     }
 
     const status = String(result.status ?? '').toLowerCase();
+    const signatureValid = verifyRefundSignature(result, process.env.IYZICO_SECRET_KEY?.trim());
+    const retryable = typeof result.retryable === 'boolean' ? result.retryable : undefined;
+    // Hassas veri yok: kart/alıcı alanları alınmaz
     const raw = {
       api: useV2 ? 'v2' : 'v1',
       status: result.status ?? null,
@@ -453,26 +584,74 @@ export const iyzicoPaymentProvider: PaymentProvider = {
       paymentId: result.paymentId ?? null,
       paymentTransactionId: result.paymentTransactionId ?? null,
       price: result.price ?? null,
-      currency: result.currency ?? null
+      currency: result.currency ?? null,
+      hostReference: result.hostReference ?? null,
+      refundHostReference: result.refundHostReference ?? null,
+      retryable: retryable ?? null,
+      signatureValid: signatureValid ?? null
     };
 
     if (status === 'success') {
-      const refundId =
-        result.paymentTransactionId != null
-          ? String(result.paymentTransactionId)
-          : result.paymentId != null
-            ? String(result.paymentId)
-            : `iyzico-refund:${conversationId}`;
-      return { ok: true, outcome: 'succeeded', providerRefundId: refundId, raw };
+      if (signatureValid === false) {
+        console.warn('[iyzico] refund_signature_mismatch', { mode: iyzicoSignatureMode(), conversationId });
+        if (iyzicoSignatureMode() === 'enforce') {
+          return {
+            ok: false,
+            outcome: 'unknown',
+            errorCode: 'SIGNATURE_MISMATCH',
+            error: 'İade yanıtının imzası doğrulanamadı; PSP panelinden doğrulayın',
+            raw,
+            paymentTransactionId: txId || undefined,
+            signatureValid
+          };
+        }
+      }
+      // Yanıttaki tutar istenenden farklıysa sonuç belirsizdir (manuel doğrulama)
+      const returnedMinor = toMinor(result.price as number | string | undefined);
+      if (returnedMinor !== null && returnedMinor !== amountMinor) {
+        return {
+          ok: false,
+          outcome: 'unknown',
+          errorCode: 'AMOUNT_MISMATCH_IN_RESPONSE',
+          error: 'PSP farklı bir iade tutarı bildirdi',
+          raw,
+          paymentTransactionId: txId || undefined,
+          signatureValid
+        };
+      }
+      const refundRef =
+        typeof result.refundHostReference === 'string' && result.refundHostReference
+          ? `iyzico-refund:${result.refundHostReference}`
+          : result.paymentTransactionId != null
+            ? String(result.paymentTransactionId)
+            : result.paymentId != null
+              ? String(result.paymentId)
+              : `iyzico-refund:${conversationId}`;
+      return {
+        ok: true,
+        outcome: 'succeeded',
+        providerRefundId: refundRef,
+        raw,
+        paymentTransactionId: (result.paymentTransactionId != null ? String(result.paymentTransactionId) : txId) || undefined,
+        retryable,
+        signatureValid
+      };
     }
 
     const code = result.errorCode != null ? String(result.errorCode) : '';
     const msg =
       typeof result.errorMessage === 'string' ? result.errorMessage : 'İyzico iade başarısız';
     if (status === 'failure' && code) {
-      return { ok: false, outcome: 'failed', errorCode: code, error: msg, raw };
+      return { ok: false, outcome: 'failed', errorCode: code, error: msg, raw, paymentTransactionId: txId || undefined, retryable };
     }
-    return { ok: false, outcome: 'unknown', errorCode: code || 'UNPARSEABLE_RESPONSE', error: msg, raw };
+    return {
+      ok: false,
+      outcome: 'unknown',
+      errorCode: code || 'UNPARSEABLE_RESPONSE',
+      error: msg,
+      raw,
+      paymentTransactionId: txId || undefined
+    };
   },
 
   /** Mutabakat: bekleyen siparişin checkout token'ı ile PSP'deki gerçek durumu */
@@ -484,6 +663,9 @@ export const iyzicoPaymentProvider: PaymentProvider = {
       token: order.paymentSessionId,
       conversationId: order.id
     });
-    return mapIyzicoRetrieveToVerify(result, order.id);
+    return applySignaturePolicy(
+      mapIyzicoRetrieveToVerify(result, order.id, process.env.IYZICO_SECRET_KEY?.trim()),
+      'reconciliation'
+    );
   }
 };

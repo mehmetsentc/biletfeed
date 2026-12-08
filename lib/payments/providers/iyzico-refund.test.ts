@@ -19,7 +19,8 @@ vi.mock('iyzipay', () => {
     static CURRENCY = { TRY: 'TRY' };
     checkoutForm = {
       retrieve: (_r: unknown, cb: (e: Error | null, res: unknown) => void) =>
-        cb(null, { status: 'success', paymentItems: sdk.retrieveItems })
+        // Gerçek SDK şekli (iyzipay test fixture): itemTransactions + paymentId
+        cb(null, { status: 'success', paymentId: '12345', itemTransactions: sdk.retrieveItems })
     };
     refund = {
       create: (r: Record<string, unknown>, cb: (e: Error | null, res: unknown) => void) => {
@@ -57,8 +58,10 @@ describe('iyzico refundPayment sonuç eşlemesi', () => {
     vi.stubEnv('IYZICO_API_KEY', 'test-key');
     vi.stubEnv('IYZICO_SECRET_KEY', 'test-secret');
     vi.stubEnv('IYZICO_REFUND_API', '');
-    sdk.retrieveItems = [{ paymentTransactionId: '999' }];
-    sdk.refundImpl = (_r, cb) => cb(null, { status: 'success', paymentTransactionId: '999' });
+    sdk.retrieveItems = [{ paymentTransactionId: '999', itemId: 'tt-1', paidPrice: 100 }];
+    sdk.refundImpl = (_r, cb) =>
+      cb(null, { status: 'success', paymentId: '12345', paymentTransactionId: '999', price: 100, currency: 'TRY' });
+    sdk.refundV2Impl = (_r, cb) => cb(null, { status: 'success', paymentId: '12345', price: 100, currency: 'TRY' });
     sdk.lastRefundRequest = null;
   });
   afterEach(() => vi.unstubAllEnvs());
@@ -94,7 +97,10 @@ describe('iyzico refundPayment sonuç eşlemesi', () => {
   });
 
   it('çok kalemli ödemede v1 isteği gönderilmez → failed', async () => {
-    sdk.retrieveItems = [{ paymentTransactionId: '1' }, { paymentTransactionId: '2' }];
+    sdk.retrieveItems = [
+      { paymentTransactionId: '1', paidPrice: 50 },
+      { paymentTransactionId: '2', paidPrice: 50 }
+    ];
     const r = await iyzicoPaymentProvider.refundPayment!(input);
     expect(r.outcome).toBe('failed');
     expect(r.errorCode).toBe('MULTI_ITEM_V1_UNSUPPORTED');
@@ -108,11 +114,57 @@ describe('iyzico refundPayment sonuç eşlemesi', () => {
     expect(sdk.lastRefundRequest).toBeNull();
   });
 
-  it('IYZICO_REFUND_API=v2 → paymentId ile v2 isteği', async () => {
+  it('IYZICO_REFUND_API=v2 tek başına yetmez: sandbox doğrulama bayrağı yoksa v1 kullanılır', async () => {
     vi.stubEnv('IYZICO_REFUND_API', 'v2');
+    const r = await iyzicoPaymentProvider.refundPayment!(input);
+    expect(r.outcome).toBe('succeeded');
+    expect(sdk.lastRefundRequest?.paymentTransactionId).toBe('999');
+  });
+
+  it('IYZICO_REFUND_API=v2 + IYZICO_REFUND_V2_VERIFIED → paymentId ile v2 isteği', async () => {
+    vi.stubEnv('IYZICO_REFUND_API', 'v2');
+    vi.stubEnv('IYZICO_REFUND_V2_VERIFIED', 'true');
     const r = await iyzicoPaymentProvider.refundPayment!(input);
     expect(r.outcome).toBe('succeeded');
     expect(sdk.lastRefundRequest?.paymentId).toBe('12345');
     expect(sdk.lastRefundRequest?.paymentTransactionId).toBeUndefined();
+  });
+
+  it('çağıran kırılımı verirse retrieve yapılmadan o kırılım iade edilir', async () => {
+    sdk.retrieveItems = [];
+    const r = await iyzicoPaymentProvider.refundPayment!({ ...input, paymentTransactionId: '777' });
+    expect(r.outcome).toBe('succeeded');
+    expect(sdk.lastRefundRequest?.paymentTransactionId).toBe('777');
+  });
+
+  it('kırılım tutarını aşan iade gönderilmez (AMOUNT_EXCEEDS_ITEM)', async () => {
+    const r = await iyzicoPaymentProvider.refundPayment!({ ...input, amount: 150 });
+    expect(r.outcome).toBe('failed');
+    expect(r.errorCode).toBe('AMOUNT_EXCEEDS_ITEM');
+    expect(sdk.lastRefundRequest).toBeNull();
+  });
+
+  it('kart iadesi acil kapatma anahtarı → istek gönderilmez', async () => {
+    vi.stubEnv('IYZICO_CARD_REFUND_DISABLED', 'true');
+    const r = await iyzicoPaymentProvider.refundPayment!(input);
+    expect(r.outcome).toBe('failed');
+    expect(r.errorCode).toBe('CARD_REFUND_DISABLED');
+    expect(sdk.lastRefundRequest).toBeNull();
+  });
+
+  it('başarılı yanıtta dönen tutar istenenden farklı → unknown (kendiliğinden başarılı sayılmaz)', async () => {
+    sdk.refundImpl = (_r, cb) => cb(null, { status: 'success', paymentId: '12345', paymentTransactionId: '999', price: 60, currency: 'TRY' });
+    const r = await iyzicoPaymentProvider.refundPayment!(input);
+    expect(r.outcome).toBe('unknown');
+    expect(r.errorCode).toBe('AMOUNT_MISMATCH_IN_RESPONSE');
+  });
+
+  it('imza enforce modunda tutmazsa → unknown (SIGNATURE_MISMATCH)', async () => {
+    vi.stubEnv('IYZICO_SIGNATURE_MODE', 'enforce');
+    sdk.refundImpl = (_r, cb) =>
+      cb(null, { status: 'success', paymentId: '12345', paymentTransactionId: '999', price: 100, currency: 'TRY', conversationId: 'ref-1', signature: 'deadbeef' });
+    const r = await iyzicoPaymentProvider.refundPayment!(input);
+    expect(r.outcome).toBe('unknown');
+    expect(r.errorCode).toBe('SIGNATURE_MISMATCH');
   });
 });
