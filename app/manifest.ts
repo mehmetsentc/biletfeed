@@ -42,26 +42,11 @@ export default function manifest(): MetadataRoute.Manifest {
         src: brandAssetUrl('/brand/favicon-192.png'),
         sizes: '192x192',
         type: 'image/png',
-        purpose: 'maskable'
-      }
-    ],
-    screenshots: [
-      {
-        src: brandAssetUrl('/brand/favicon-192.png'),
-        sizes: '390x844',
-        type: 'image/png',
-        form_factor: 'narrow',
-        label:
-          'BiletFeed mobil — public/brand/screenshot-mobile.png ile değiştirin'
-      },
-      {
-        src: brandAssetUrl(brandLogos.favicon),
-        sizes: '1280x720',
-        type: 'image/png',
-        form_factor: 'wide',
-        label:
-          'BiletFeed masaüstü — public/brand/screenshot-desktop.png ile değiştirin'
+        // Favicon güvenli alan (safe zone) içermediği için maskable beyan edilmez
+        purpose: 'any'
       }
     ]
+    // GÖREV 08: sahte ekran görüntüleri kaldırıldı (favicon, yanlış boyut beyanı). Gerçek
+    // public/brand/screenshot-*.png eklendiğinde screenshots yeniden tanımlanabilir.
   };
 }
