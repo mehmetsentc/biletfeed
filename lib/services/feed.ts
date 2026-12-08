@@ -69,26 +69,29 @@ function isFeedDbUnavailable(error: unknown): boolean {
  * görünür olur (publishedAt <= şimdi); cron beklemez. Taslak/inceleme asla görünmez.
  */
 export function publishedWithImageWhere(now: Date = new Date()): Prisma.FeedPostWhereInput {
+  // DİKKAT (GÖREV 07.2): burada üst düzey OR/AND KULLANILMAZ. Çağıranlar bu nesneyi yayıp
+  // kendi `OR` (arama, kategori, ilgili haber) anahtarlarını ekliyor; üst düzey OR olsaydı
+  // ezilir ve incelemedeki/reddedilmiş haberler herkese açık yüzeylere sızardı.
   return {
-    // Zamanlanmış haber yalnızca GEÇERLİ bir editör onayı (parmak izi) taşıyorsa görünür;
-    // onayı geri alınmış veya eski metadata'lı kayıtlar görünmez (GÖREV 07.1).
-    OR: [
-      { status: 'published' },
-      {
-        status: 'scheduled',
-        AND: [
-          { aiMetadata: { path: ['approvedBy'], string_starts_with: '' } },
-          { aiMetadata: { path: ['approvalFingerprint'], string_starts_with: '' } }
-        ]
-      }
-    ],
+    status: { in: ['published', 'scheduled'] },
     deletedAt: null,
     publishedAt: { not: null, lte: now },
     coverImage: { not: '' },
     NOT: [
       { coverImage: { contains: 'brand/logo' } },
       { coverImage: { contains: 'og-default' } },
-      { coverImage: FEED_FALLBACK_COVER }
+      { coverImage: FEED_FALLBACK_COVER },
+      // Zamanlanmış haber yalnızca GEÇERLİ bir editör onayı (parmak izi) taşıyorsa görünür;
+      // onayı geri alınmış veya eski metadata'lı kayıtlar görünmez (GÖREV 07.1).
+      {
+        status: 'scheduled',
+        NOT: {
+          AND: [
+            { aiMetadata: { path: ['approvedBy'], string_starts_with: '' } },
+            { aiMetadata: { path: ['approvalFingerprint'], string_starts_with: '' } }
+          ]
+        }
+      }
     ]
   };
 }
