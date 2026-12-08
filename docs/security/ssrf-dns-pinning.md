@@ -83,6 +83,6 @@ Bu döngü her adımda `assertSafeUrl` çalıştırır, ancak bağlantıyı sabi
   sağlayıcı host'larına gider (AI, Firebase REST, Paraşüt/GİB, Resend, Tosla, Tavily, Google Places).
 - **Canlı internet testi yapılamadı**: bu ortamda dış HTTPS bir ajan proxy'si üzerinden geçtiği için
   gerçek DNS yeniden bağlama (rebinding) / yönlendirme senaryoları yalnızca birim testlerde (sahte
-  lookup + transport) doğrulandı. Production'da ilk kullanımda log'lar (`ssrf.blocked`) izlenmelidir.
+  lookup + transport) doğrulandı. Engellenen istekler `SsrfBlockedError` olarak çağırana döner; ayrı bir yapılandırılmış log yoktur, çağıranın hata log’ları izlenmelidir.
 - Scraper production'da pasif (`SCRAPER_ENABLED` tanımsız); RSS kaynakları değişmedi, yeni kaynak açılmadı.
 - GÖREV 06 planı (finansal/keşif migration'ları) bu release'e dahil değildir; BLOCKED kalır.
