@@ -10,7 +10,7 @@
     "start:local": "npm run build && npm run start",
     "build": "tsx scripts/migrate-deploy.ts && prisma generate && next build",
     "test": "vitest run",
-    "test:integration": "vitest run --no-file-parallelism lib/db/prisma.integration.test.ts lib/services/orders.integration.test.ts",
+    "test:integration": "vitest run --no-file-parallelism lib/db/prisma.integration.test.ts lib/services/orders.integration.test.ts lib/services/feed-engine.integration.test.ts",
     "test:watch": "vitest",
     "postinstall": "prisma generate",
     "start": "next start",
