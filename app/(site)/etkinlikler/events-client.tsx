@@ -1,6 +1,13 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import {
+  DISCOVERY_PRESETS,
+  isDiscoveryPresetId,
+  matchesAllPresets,
+  matchesDiscoveryPreset,
+  type DiscoveryPresetId
+} from '@/lib/discovery/presets';
 import { useSearchParams } from 'next/navigation';
 import {
   EventsFeedHeader,
@@ -84,62 +91,25 @@ function SortSelect({
   );
 }
 
-function isSameDay(a: Date, b: Date) {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
-}
-
-function isThisWeekend(date: Date, now: Date) {
-  const day = now.getDay();
-  const daysUntilSaturday = (6 - day + 7) % 7;
-  const saturday = new Date(now);
-  saturday.setDate(now.getDate() + daysUntilSaturday);
-  saturday.setHours(0, 0, 0, 0);
-  const sunday = new Date(saturday);
-  sunday.setDate(saturday.getDate() + 1);
-  const eventDay = new Date(date);
-  eventDay.setHours(0, 0, 0, 0);
-  return isSameDay(eventDay, saturday) || isSameDay(eventDay, sunday);
-}
-
-function isThisWeek(date: Date, now: Date) {
-  const start = new Date(now);
-  start.setHours(0, 0, 0, 0);
-  const end = new Date(start);
-  end.setDate(start.getDate() + 6);
-  end.setHours(23, 59, 59, 999);
-  const eventDate = new Date(date);
-  return eventDate >= start && eventDate <= end;
-}
+// GÖREV 06.2: tarih filtreleri Europe/Istanbul takvim gününe göre (tarayıcı saat diliminden bağımsız)
+const DATE_FILTER_TO_PRESET: Partial<Record<DateFilter, DiscoveryPresetId>> = {
+  today: 'bugun',
+  tomorrow: 'yarin',
+  week: 'bu-hafta',
+  weekend: 'hafta-sonu'
+};
 
 function matchesDateFilter(event: MockEvent, filters: EventsFilters): boolean {
   if (filters.date.length === 0) return true;
-
   const now = new Date();
-  const tomorrow = new Date(now);
-  tomorrow.setDate(now.getDate() + 1);
-  const eventDate = new Date(event.startDate);
-
   return filters.date.some((filter: DateFilter) => {
-    switch (filter) {
-      case 'today':
-        return isSameDay(eventDate, now);
-      case 'tomorrow':
-        return isSameDay(eventDate, tomorrow);
-      case 'week':
-        return isThisWeek(eventDate, now);
-      case 'weekend':
-        return isThisWeekend(eventDate, now);
-      case 'pick':
-        return filters.customDate
-          ? event.startDate.slice(0, 10) === filters.customDate
-          : true;
-      default:
-        return true;
+    if (filter === 'pick') {
+      return filters.customDate
+        ? new Date(event.startDate).toLocaleDateString('en-CA', { timeZone: 'Europe/Istanbul' }) === filters.customDate
+        : true;
     }
+    const preset = DATE_FILTER_TO_PRESET[filter];
+    return preset ? matchesDiscoveryPreset(event, preset, { now }) : true;
   });
 }
 
@@ -234,7 +204,9 @@ function filterEvents(
   initialDate: string,
   urlDonem: string,
   feedPill: FeedCategoryPill,
-  onlineOnly: boolean
+  onlineOnly: boolean,
+  presets: readonly DiscoveryPresetId[] = [],
+  userCitySlug: string | null = null
 ): MockEvent[] {
   return events.filter((event) => {
     if (!isUpcomingEvent(event)) return false;
@@ -247,16 +219,16 @@ function filterEvents(
 
     if (citySlug && event.citySlug !== citySlug) return false;
 
-    const eventDate = new Date(event.startDate);
     const now = new Date();
-    if (initialDate && event.startDate.slice(0, 10) !== initialDate) return false;
-    if (urlDonem === 'weekend' && !isThisWeekend(eventDate, now)) return false;
-    if (urlDonem === 'today' && !isSameDay(eventDate, now)) return false;
-    if (urlDonem === 'tomorrow') {
-      const tomorrow = new Date(now);
-      tomorrow.setDate(now.getDate() + 1);
-      if (!isSameDay(eventDate, tomorrow)) return false;
+    if (
+      initialDate &&
+      new Date(event.startDate).toLocaleDateString('en-CA', { timeZone: 'Europe/Istanbul' }) !== initialDate
+    ) {
+      return false;
     }
+    const donemPreset = DATE_FILTER_TO_PRESET[urlDonem as DateFilter];
+    if (donemPreset && !matchesDiscoveryPreset(event, donemPreset, { now })) return false;
+    if (presets.length && !matchesAllPresets(event, presets, { now, userCitySlug })) return false;
 
     if (!matchesFeedCategoryPill(event, feedPill)) return false;
 
@@ -332,6 +304,13 @@ export default function EventsPageClient({
   const urlDonem = searchParams.get('donem') || '';
   const urlKategori = searchParams.get('kategori') || '';
   const initialOnline = searchParams.get('online') === '1';
+  const initialPresets = (searchParams.get('kesif') || '')
+    .split(',')
+    .map((p) => p.trim())
+    .filter(isDiscoveryPresetId);
+  const [presets, setPresets] = useState<DiscoveryPresetId[]>(initialPresets);
+  const togglePreset = (id: DiscoveryPresetId) =>
+    setPresets((cur) => (cur.includes(id) ? cur.filter((p) => p !== id) : [...cur, id]));
 
   const [filters, setFilters] = useState<EventsFilters>(() => ({
     ...defaultEventsFilters,
@@ -372,10 +351,14 @@ export default function EventsPageClient({
       initialDate,
       urlDonem,
       feedPill,
-      initialOnline
+      initialOnline,
+      presets,
+      preferredCitySlug || null
     );
     return sortEvents(filtered, sort);
   }, [
+    presets,
+    preferredCitySlug,
     filters,
     sort,
     textQuery,
@@ -435,6 +418,44 @@ export default function EventsPageClient({
         categories={categories}
       />
 
+      <nav
+        aria-label="Hızlı keşif"
+        className="container mx-auto flex gap-2 overflow-x-auto px-4 pt-4 [scrollbar-width:none]"
+      >
+        {DISCOVERY_PRESETS.map((p) => {
+          const active = presets.includes(p.id);
+          return (
+            <button
+              key={p.id}
+              type="button"
+              aria-pressed={active}
+              onClick={() => togglePreset(p.id)}
+              className={`shrink-0 rounded-full border px-3 py-1.5 text-sm font-medium transition-colors ${
+                active
+                  ? 'border-foreground bg-foreground text-background'
+                  : 'border-border bg-card text-foreground hover:bg-muted'
+              }`}
+            >
+              {p.label}
+            </button>
+          );
+        })}
+        {presets.length > 0 && (
+          <button
+            type="button"
+            onClick={() => setPresets([])}
+            className="shrink-0 px-2 text-sm text-muted-foreground underline-offset-2 hover:underline"
+          >
+            Temizle
+          </button>
+        )}
+      </nav>
+      {presets.includes('sehrimde') && !preferredCitySlug && (
+        <p className="container mx-auto px-4 pt-2 text-sm text-muted-foreground">
+          &ldquo;Şehrimdeki&rdquo; için önce bir şehir seçin.
+        </p>
+      )}
+
       <section className="container mx-auto px-4 py-6 md:py-8">
         {filteredEvents.length === 0 ? (
           <EmptyState
@@ -448,12 +469,14 @@ export default function EventsPageClient({
                     setSearchQuery('');
                     setFeedPill('all');
                     setFilters(defaultEventsFilters);
+                    setPresets([]);
                   }
-                : textQuery
+                : textQuery || presets.length
                   ? () => {
                       setSearchQuery('');
                       setFeedPill('all');
                       setFilters(defaultEventsFilters);
+                      setPresets([]);
                     }
                   : undefined
             }

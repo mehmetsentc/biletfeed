@@ -1,6 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { SUPPORTED_CITIES } from '@/lib/location/cities';
 import { siteConfig } from '@/lib/config/site';
+import { getUpcomingCountsByCitySlug } from '@/lib/seo/city-indexing';
 import { isEventJoyEnabled } from '@/lib/config/features';
 import { isDatabaseConfigured } from '@/lib/db/prisma';
 import { prisma } from '@/lib/db/prisma';
@@ -42,7 +43,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: path === '' ? 1 : 0.8
   }));
 
-  const cityEventPages: MetadataRoute.Sitemap = SUPPORTED_CITIES.map((city) => ({
+  // Yalnızca yaklaşan etkinliği olan iller (DB yoksa önceki davranış: hepsi)
+  const cityCounts = await getUpcomingCountsByCitySlug(now);
+  const cityEventPages: MetadataRoute.Sitemap = SUPPORTED_CITIES.filter(
+    (city) => !cityCounts || (cityCounts.get(city.slug) ?? 0) > 0
+  ).map((city) => ({
     url: `${baseUrl}/${city.slug}-etkinlikleri`,
     lastModified: now,
     changeFrequency: 'daily' as const,

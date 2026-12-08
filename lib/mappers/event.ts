@@ -75,6 +75,7 @@ export type EventWithRelations = {
   attendees: number;
   capacity: number;
   tags: string[];
+  createdAt?: Date;
   organizer: { name: string; slug: string };
   venue: { name: string; address: string } | null;
   city: { name: string; slug: string };
@@ -130,6 +131,7 @@ export function toMockEvent(event: EventWithRelations): MockEvent {
     attendees: event.attendees,
     capacity: event.capacity,
     tags: event.tags,
+    createdAt: event.createdAt?.toISOString(),
     favoriteCount: parseFavoriteCount(event.stats),
     listingType: (event.listingType as MockEvent['listingType']) || 'internal',
     isSoldOut: isEventPubliclySoldOut(event),

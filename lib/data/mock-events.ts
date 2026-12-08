@@ -39,6 +39,8 @@ export interface MockEvent {
   attendees: number;
   capacity: number;
   tags: string[];
+  /** Oluşturulma zamanı (ISO) — "Yeni Eklenenler" ön ayarı */
+  createdAt?: string;
   favoriteCount?: number;
   /** internal = BiletFeed checkout, external = kaynak siteye yönlendir */
   listingType?: 'internal' | 'external';

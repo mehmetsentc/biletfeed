@@ -111,7 +111,9 @@ export function getCitySeoContent(citySlug: string): CitySeoContent {
   const headline = `${cityName} için Etkinlik Biletlerini BiletFeed'de Keşfedin!`;
   const intro =
     overrides.intro ??
-    `${cityName}'da konser, tiyatro, festival, stand-up ve çocuk etkinlikleri gibi yüzlerce organizasyon düzenlenir. BiletFeed, ${cityName} etkinlik biletlerini güvenli ödeme, anında QR bilet ve şeffaf fiyatlandırma ile sunar.`;
+    // GÖREV 06.2: 81 il için genel metin — doğrulanmamış hacim iddiası ("yüzlerce") ve
+    // hatalı ek ('da/'de) yok; harici satışlarda satıcının platform olduğu belirtilir.
+    `${cityName} etkinlikleri: konser, tiyatro, festival, stand-up ve çocuk etkinlikleri. BiletFeed'de ${cityName} için listelenen yaklaşan etkinlikleri tarih, kategori ve fiyata göre filtreleyin. BiletFeed'in sattığı biletlerde güvenli ödeme ve QR bilet sunulur; harici platformlarda listelenen etkinliklerin satışı ilgili platform üzerinden yapılır.`;
 
   return {
     headline,

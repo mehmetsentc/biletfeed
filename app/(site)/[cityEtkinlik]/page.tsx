@@ -4,6 +4,7 @@ import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { SUPPORTED_CITIES } from '@/lib/location/cities';
 import { getCitySeoContent } from '@/lib/seo/city-seo-content';
+import { shouldIndexCityPage } from '@/lib/seo/city-indexing';
 import { getEventsByCity, getCategories } from '@/lib/services/events';
 import { siteConfig } from '@/lib/config/site';
 import EventsPageClient from '@/app/(site)/etkinlikler/events-client';
@@ -48,11 +49,14 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const description = seo.intro;
   const url = `${siteConfig.url}/${cityEtkinlik}`;
 
+  const indexable = await shouldIndexCityPage(city.slug);
   return {
     title,
     description,
     metadataBase: new URL(siteConfig.url),
     alternates: { canonical: url },
+    // Yaklaşan etkinliği olmayan il: ince içerik → indeksleme yok, bağlantılar izlenir
+    ...(indexable ? {} : { robots: { index: false, follow: true } }),
     openGraph: {
       title,
       description,
