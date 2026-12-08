@@ -59,6 +59,10 @@ describe('İzmir açık veri — sözleşme', () => {
   it('HTML düz metne çevrilir ve kısaltılır', () => {
     expect(htmlToPlainText('<p>Merhaba&nbsp;<b>&#199;ankaya</b></p>')).toBe('Merhaba Çankaya');
     expect(htmlToPlainText('a'.repeat(50), 10).length).toBeLessThanOrEqual(11);
+    // Kaynak verisindeki bozuk kesme işareti (gerçek kayıt 6835)
+    expect(htmlToPlainText('İzmir"in ve Müzesi"nin (APİKAM)')).toBe("İzmir'in ve Müzesi'nin (APİKAM)");
+    // Gerçek tırnaklar korunur
+    expect(htmlToPlainText('SERGİ: "Görsel Hafıza" Ahmet')).toBe('SERGİ: "Görsel Hafıza" Ahmet');
     expect(htmlToPlainText(null)).toBe('');
   });
 

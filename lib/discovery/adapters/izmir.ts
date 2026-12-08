@@ -121,6 +121,8 @@ export function htmlToPlainText(html: string | null | undefined, max = 600): str
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
     .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
     .replace(/&([a-z]+);/gi, (all, n) => ENTITY_MAP[n.toLowerCase()] ?? all)
+    // Kaynakta Word kaynaklı kesme işareti çift tırnağa dönmüş olabiliyor: İzmir"in → İzmir'in
+    .replace(/(\p{L})"(\p{Ll}{1,6})(?=[\s.,;:!?)]|$)/gu, "$1'$2")
     .replace(/\s+/g, ' ')
     .trim();
   if (t.length > max) t = `${t.slice(0, max - 1).replace(/\s+\S*$/, '')}…`;

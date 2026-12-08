@@ -193,6 +193,22 @@ const CATEGORY_NAMES: Record<string, string> = {
   cocuk: 'Çocuk',
 };
 
+/**
+ * Kaynak görseli lisanssızken kullanılacak yer tutucu: admin'in kategoriye atadığı
+ * BiletFeed görseli (varsa), yoksa marka görseli. Üçüncü taraf görseli asla.
+ */
+export const BRAND_PLACEHOLDER_IMAGE = '/brand/favicon.png';
+async function categoryPlaceholderImage(categoryId: string): Promise<string> {
+  const cat = await prisma.category.findUnique({ where: { id: categoryId }, select: { image: true } });
+  return pickCategoryPlaceholder(cat?.image);
+}
+export function pickCategoryPlaceholder(image: string | null | undefined): string {
+  const img = image?.trim();
+  // Yalnızca BiletFeed'in kendi yolları / depolaması (dış alan adlı görsel kabul edilmez)
+  if (img && (img.startsWith('/') || img.startsWith('https://firebasestorage.googleapis.com/'))) return img;
+  return BRAND_PLACEHOLDER_IMAGE;
+}
+
 async function resolveCategoryId(categorySlug: string) {
   const slug = categorySlug.toLowerCase();
   const name = CATEGORY_NAMES[slug] ?? (slug.charAt(0).toUpperCase() + slug.slice(1));
@@ -507,7 +523,7 @@ async function executeEventImport(
   const description = usableDescription ? normalizedDescription : factual;
   const cover = isImageLicensed(raw)
     ? await resolveCoverImage(raw)
-    : { coverImage: '/brand/favicon.png', tags: [...(raw.tags || []), 'kaynak-gorseli-kullanilmadi'] };
+    : { coverImage: await categoryPlaceholderImage(categoryId), tags: [...(raw.tags || []), 'kaynak-gorseli-kullanilmadi'] };
   const tags = [...new Set(cover.tags)];
   if (raw.priceKnown === false && !raw.isFree && !tags.includes('fiyat-bilinmiyor')) tags.push('fiyat-bilinmiyor');
   if (raw.locationStatus === 'inferred' && !tags.includes('konum-cikarim')) tags.push('konum-cikarim');
