@@ -3,6 +3,7 @@
  * Onay = yayın veya zamanlama; her ikisinde de onaylayan admin kimliği kaydedilir.
  * Reddetme haberi SİLMEZ (status=rejected + gerekçe).
  */
+import { assertNotUnderRecoveryReview } from '@/lib/feed/recovery/plan';
 import { Prisma } from '@prisma/client';
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { aiChat } from '@/lib/ai/client';
@@ -37,6 +38,7 @@ export async function scheduleFeedPost(postId: string, at: Date, actorUid: strin
   });
   if (!post) throw new Error('Haber bulunamadı');
   if (post.status === 'published') throw new Error('Haber zaten yayında');
+  assertNotUnderRecoveryReview(post.aiMetadata);
   if (isMissingFeedCoverImage(post.coverImage)) throw new Error(FEED_COVER_REQUIRED_MESSAGE);
   const nowIso = new Date().toISOString();
   const fingerprint = await computeApprovalFingerprint(postId);

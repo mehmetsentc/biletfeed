@@ -23,6 +23,7 @@ import { scoreFeedContentQuality } from '@/lib/feed/quality';
 import { fetchOgImage } from '@/lib/feed/discovery/og-image';
 import { generateAndUploadBrandedFeedCover } from '@/lib/feed/branded-cover';
 import { assertPublishAllowed, type PublishActor } from '@/lib/feed/publish-policy';
+import { assertNotUnderRecoveryReview } from '@/lib/feed/recovery/plan';
 import {
   approvalFingerprint,
   mergeClientMeta,
@@ -69,26 +70,29 @@ function isFeedDbUnavailable(error: unknown): boolean {
  * görünür olur (publishedAt <= şimdi); cron beklemez. Taslak/inceleme asla görünmez.
  */
 export function publishedWithImageWhere(now: Date = new Date()): Prisma.FeedPostWhereInput {
+  // DİKKAT (GÖREV 07.2): burada üst düzey OR/AND KULLANILMAZ. Çağıranlar bu nesneyi yayıp
+  // kendi `OR` (arama, kategori, ilgili haber) anahtarlarını ekliyor; üst düzey OR olsaydı
+  // ezilir ve incelemedeki/reddedilmiş haberler herkese açık yüzeylere sızardı.
   return {
-    // Zamanlanmış haber yalnızca GEÇERLİ bir editör onayı (parmak izi) taşıyorsa görünür;
-    // onayı geri alınmış veya eski metadata'lı kayıtlar görünmez (GÖREV 07.1).
-    OR: [
-      { status: 'published' },
-      {
-        status: 'scheduled',
-        AND: [
-          { aiMetadata: { path: ['approvedBy'], string_starts_with: '' } },
-          { aiMetadata: { path: ['approvalFingerprint'], string_starts_with: '' } }
-        ]
-      }
-    ],
+    status: { in: ['published', 'scheduled'] },
     deletedAt: null,
     publishedAt: { not: null, lte: now },
     coverImage: { not: '' },
     NOT: [
       { coverImage: { contains: 'brand/logo' } },
       { coverImage: { contains: 'og-default' } },
-      { coverImage: FEED_FALLBACK_COVER }
+      { coverImage: FEED_FALLBACK_COVER },
+      // Zamanlanmış haber yalnızca GEÇERLİ bir editör onayı (parmak izi) taşıyorsa görünür;
+      // onayı geri alınmış veya eski metadata'lı kayıtlar görünmez (GÖREV 07.1).
+      {
+        status: 'scheduled',
+        NOT: {
+          AND: [
+            { aiMetadata: { path: ['approvedBy'], string_starts_with: '' } },
+            { aiMetadata: { path: ['approvalFingerprint'], string_starts_with: '' } }
+          ]
+        }
+      }
     ]
   };
 }
@@ -811,6 +815,22 @@ export async function maybeAutoCoverOnIngest(postId: string): Promise<void> {
   }
 }
 
+/** Herkese açık olmayan habere yeni etkileşim eklenmez (GÖREV 07.3). */
+export class FeedPostNotPublicError extends Error {
+  constructor() {
+    super('Haber bulunamadı');
+    this.name = 'FeedPostNotPublicError';
+  }
+}
+
+async function assertPubliclyVisiblePost(postId: string): Promise<void> {
+  const visible = await prisma.feedPost.findFirst({
+    where: { id: postId, ...publishedWithImageWhere() },
+    select: { id: true }
+  });
+  if (!visible) throw new FeedPostNotPublicError();
+}
+
 export async function toggleFeedLike(postId: string, userId: string): Promise<{ liked: boolean }> {
   await ensureDbConnection();
   const existing = await prisma.feedLike.findUnique({
@@ -828,6 +848,7 @@ export async function toggleFeedLike(postId: string, userId: string): Promise<{ 
     return { liked: false };
   }
 
+  await assertPubliclyVisiblePost(postId);
   await prisma.$transaction([
     prisma.feedLike.create({ data: { postId, userId } }),
     prisma.feedPost.update({
@@ -852,6 +873,7 @@ export async function toggleFeedBookmark(postId: string, userId: string): Promis
     return { bookmarked: false };
   }
 
+  await assertPubliclyVisiblePost(postId);
   await prisma.$transaction([
     prisma.feedBookmark.create({ data: { postId, userId } }),
     prisma.feedPost.update({ where: { id: postId }, data: { bookmarkCount: { increment: 1 } } })
@@ -1132,6 +1154,7 @@ export async function publishFeedPost(postId: string, actor: PublishActor): Prom
     throw new Error(FEED_COVER_REQUIRED_MESSAGE);
   }
   const meta = readAiMetadata(existing.aiMetadata);
+  assertNotUnderRecoveryReview(existing.aiMetadata);
   assertPublishAllowed(actor, publishCandidateFromMeta(meta, Boolean(existing.aiProvider)));
   const now = new Date();
   await prisma.feedPost.update({
@@ -1170,14 +1193,73 @@ export async function bulkUnfeatureFeedPosts(ids: string[]): Promise<number> {
   return result.count;
 }
 
-export async function listAdminFeedPosts(status?: FeedPostStatus, missingImageOnly = false) {
+/** GÖREV 07.2 — editoryal inceleme merkezi filtreleri (gerçek veriden). */
+export type AdminFeedFilters = {
+  /** İnceleme sınıfı (FACTUAL_RISK …), 'any' = 07.2 incelemesindeki tümü, 'rights' = görsel hakkı belirsiz, 'verified' = kontrol listesiyle doğrulanmış */
+  review?: string;
+  origin?: 'ai' | 'manual';
+  source?: string;
+  categoryId?: string;
+  from?: Date;
+  to?: Date;
+  skip?: number;
+};
+
+export function adminFeedFilterWhere(f: AdminFeedFilters): Prisma.FeedPostWhereInput[] {
+  const and: Prisma.FeedPostWhereInput[] = [];
+  const review = f.review?.trim();
+  if (review === 'any') {
+    and.push({ aiMetadata: { path: ['editorialReview', 'reportId'], string_starts_with: '' } });
+  } else if (review === 'rights') {
+    and.push({
+      OR: [
+        { aiMetadata: { path: ['editorialReview', 'reasons'], array_contains: ['RIGHTS_UNVERIFIED'] } },
+        { aiMetadata: { path: ['editorialReview', 'flags'], array_contains: ['GORSEL_HAKKI_DOGRULANMADI'] } }
+      ]
+    });
+  } else if (review === 'verified') {
+    and.push({ aiMetadata: { path: ['editorialReview', 'verification', 'by'], string_starts_with: '' } });
+  } else if (review && /^[A-Z_]{3,40}$/.test(review)) {
+    and.push({ aiMetadata: { path: ['editorialReview', 'class'], equals: review } });
+  }
+  if (f.origin === 'ai') and.push({ aiProvider: { not: null } });
+  if (f.origin === 'manual') and.push({ aiProvider: null });
+  if (f.source?.trim()) and.push({ sourceName: f.source.trim().slice(0, 120) });
+  if (f.categoryId) and.push({ feedCategoryId: f.categoryId });
+  if (f.from || f.to) {
+    and.push({ publishedAt: { ...(f.from ? { gte: f.from } : {}), ...(f.to ? { lte: f.to } : {}) } });
+  }
+  return and;
+}
+
+function readEditorialReview(meta: Record<string, unknown>) {
+  const r = meta.editorialReview;
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return null;
+  const o = r as Record<string, unknown>;
+  const v = o.verification && typeof o.verification === 'object' ? (o.verification as Record<string, unknown>) : null;
+  return {
+    reportId: String(o.reportId ?? ''),
+    group: String(o.group ?? ''),
+    class: String(o.class ?? ''),
+    reasons: Array.isArray(o.reasons) ? (o.reasons as unknown[]).map(String) : [],
+    flags: Array.isArray(o.flags) ? (o.flags as unknown[]).map(String) : [],
+    decision: typeof o.decision === 'string' ? o.decision : null,
+    verifiedBy: v && typeof v.by === 'string' ? v.by : null,
+    verifiedAt: v && typeof v.at === 'string' ? v.at : null
+  };
+}
+
+export async function listAdminFeedPosts(status?: FeedPostStatus, missingImageOnly = false, filters: AdminFeedFilters = {}) {
   await ensureDbConnection();
+  const extra = adminFeedFilterWhere(filters);
   const rows = await prisma.feedPost.findMany({
     where: {
       deletedAt: null,
       ...(status ? { status } : {}),
-      ...(missingImageOnly ? missingImageWhere() : {})
+      ...(missingImageOnly ? missingImageWhere() : {}),
+      ...(extra.length ? { AND: extra } : {})
     },
+    skip: Math.min(Math.max(filters.skip ?? 0, 0), 5000),
     select: {
       id: true,
       slug: true,
@@ -1221,7 +1303,10 @@ export async function listAdminFeedPosts(status?: FeedPostStatus, missingImageOn
       suggestedEventIds: Array.isArray(meta.suggestedEventIds) ? (meta.suggestedEventIds as string[]).slice(0, 3) : [],
       approvedBy: typeof meta.approvedBy === 'string' ? meta.approvedBy : null,
       approvedAt: typeof meta.approvedAt === 'string' ? meta.approvedAt : null,
-      rejectedBy: typeof meta.rejectedBy === 'string' ? meta.rejectedBy : null
+      rejectedBy: typeof meta.rejectedBy === 'string' ? meta.rejectedBy : null,
+      review: readEditorialReview(meta),
+      coverSource: typeof meta.coverSource === 'string' ? meta.coverSource : null,
+      history: Array.isArray(meta.editorialHistory) ? (meta.editorialHistory as unknown[]).slice(-10) : []
     };
     const quality = scoreFeedContentQuality({
       content,
@@ -1475,6 +1560,8 @@ export async function updateAdminFeedPost(
   if (shouldPublish && !actorUid) {
     throw new Error('Yayın için onaylayan admin kimliği gerekli');
   }
+  // 07.2 incelemesindeki haber yalnızca kontrol listeli karar ile yayına döner
+  if (shouldPublish) assertNotUnderRecoveryReview(existing.aiMetadata);
   // Zamanlama yalnızca "Zamanla" işlemiyle (onay parmak izi ile) yapılır
   if (input.status === 'scheduled' && existing.status !== 'scheduled') {
     throw new Error('Zamanlamak için "Zamanla" işlemini kullanın');
@@ -1494,12 +1581,19 @@ export async function updateAdminFeedPost(
     baseMeta.coverSetBy = actorUid ?? null;
   }
   const nowIso = new Date().toISOString();
+  const coverChanged = input.coverImage !== undefined && input.coverImage !== existing.coverImage;
+  // Denetim izi: editoryal metin/kapak değişikliği damgası (07.2 — sonraki toplu işlemler ezmez)
+  if (textChanged || coverChanged || (input.summary !== undefined && input.summary !== existing.summary)) {
+    baseMeta.lastEditedAt = nowIso;
+    baseMeta.lastEditedBy = actorUid ?? null;
+  }
+  const editStamped = baseMeta.lastEditedAt === nowIso;
   const nextMeta: Record<string, unknown> | null =
     shouldPublish
       ? { ...baseMeta, approvedBy: actorUid, approvedAt: nowIso }
       : existing.status === 'published' && textChanged
         ? { ...baseMeta, lastUpdateAt: nowIso, lastUpdateBy: actorUid ?? null }
-        : input.aiMetadata !== undefined || baseMeta.coverSource === 'admin'
+        : input.aiMetadata !== undefined || baseMeta.coverSource === 'admin' || editStamped
           ? baseMeta
           : null;
 

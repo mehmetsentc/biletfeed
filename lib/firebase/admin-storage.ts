@@ -1,3 +1,4 @@
+import { fetchPublicImageBuffer } from '@/lib/security/safe-url';
 import { randomUUID } from 'crypto';
 import { getStorage } from 'firebase-admin/storage';
 import { getAdminApp, isFirebaseAdminConfigured } from '@/lib/firebase/admin';
@@ -175,6 +176,13 @@ async function uploadPublicBuffer(
   return `https://firebasestorage.googleapis.com/v0/b/${bucketName}/o/${encodedPath}?alt=media&token=${downloadToken}`;
 }
 
+function sniffImageContentType(buf: Buffer): string {
+  if (buf.length >= 8 && buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (buf.length >= 6 && buf.subarray(0, 3).toString('ascii') === 'GIF') return 'image/gif';
+  if (buf.length >= 12 && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  return 'image/jpeg';
+}
+
 export async function downloadAndUploadEventCover(
   platform: string,
   eventId: string,
@@ -185,23 +193,13 @@ export async function downloadAndUploadEventCover(
   }
 
   try {
-    const res = await fetch(sourceUrl, {
-      headers: {
-        'User-Agent':
-          'Mozilla/5.0 (compatible; BiletFeedBot/1.0; +https://biletfeed.com)',
-        Accept: 'image/*'
-      },
-      signal: AbortSignal.timeout(15000)
+    // GÖREV 07.3: uzak görsel yalnızca SSRF korumalı yoldan (IP sabitleme, boyut/süre sınırı)
+    const buffer = await fetchPublicImageBuffer(sourceUrl, {
+      timeoutMs: 15000,
+      userAgent: 'Mozilla/5.0 (compatible; BiletFeedBot/1.0; +https://biletfeed.com)'
     });
-
-    if (!res.ok) return null;
-
-    const contentType = res.headers.get('content-type') || 'image/jpeg';
-    if (!contentType.startsWith('image/')) return null;
-
-    const arrayBuffer = await res.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
     if (buffer.length === 0 || buffer.length > MAX_IMAGE_BYTES) return null;
+    const contentType = sniffImageContentType(buffer);
 
     return uploadEventCoverFromBuffer(platform, eventId, buffer, contentType);
   } catch {

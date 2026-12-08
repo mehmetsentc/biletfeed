@@ -4,6 +4,7 @@
 import type { DiscoveredItem } from '@/lib/feed/ai-editor';
 import type { RssSource } from './sources';
 import { fetchPublicText, safeExternalLink } from '@/lib/security/safe-url';
+import { hostAllowlistFor } from '@/lib/security/pinned-fetch';
 
 interface RssItem {
   title: string;
@@ -92,7 +93,9 @@ async function fetchRssXml(source: RssSource): Promise<string> {
   const xml = await fetchPublicText(source.url, {
     userAgent: 'BiletFeed-Bot/1.0 (news aggregator)',
     timeoutMs: 10_000,
-    maxBytes: 2_000_000
+    maxBytes: 2_000_000,
+    // Kaynak bazlı izin listesi: yönlendirme başka bir ana bilgisayara giderse reddedilir.
+    allowedHosts: hostAllowlistFor(source.url, source.allowedHosts)
   });
   assertSafeFeedXml(xml);
   return xml;

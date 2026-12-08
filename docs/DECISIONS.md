@@ -2,6 +2,12 @@
 
 Kalıcı teknik ve ürün kararları. Yeni karar en üste eklenir. Çelişkide en güncel, kullanıcı onaylı karar geçerlidir.
 
+## 2026-12-08 — GÖREV 07.2: Editoryal kurtarma ve sunucu tarafı istekler (kullanıcı onaylı)
+- **Toplu editoryal işlem yalnızca sabit ID manifestiyle** yapılır (sorgu filtresiyle hedef seçilmez); önce salt okunur dry-run, sonra aynı planHash + onay ifadesi; gruplar (A 706 / B 14) ayrı onaylanır.
+- **Yayından kaldırma = `review` durumu**, silme değil; ID/slug/tarih/ilişkiler korunur, yeniden yayın aynı slug ve orijinal tarihle. Eski URL'ler anasayfaya yönlendirilmez (404).
+- Rapordan sonra editörün dokunduğu haber otomatik işlenmez, ayrı incelemeye kalır. AI yeniden değerlendirmede karar vermez.
+- **Sunucu tarafı dış istekler IP sabitlemeli istemciyle** (`pinnedFetch`): yalnızca https/443, tüm DNS sonuçları doğrulanır, TLS kapatılmaz; sabitleme yapılamıyorsa istek başarısızdır. Ücretli vekil kullanılmaz.
+
 ## 2026-12-08 — GÖREV 08: Dil ve performans kararları
 - **Accept-Language yoksa dil Türkçe** (`PRIMARY_LOCALE`): arama motoru tarayıcıları canonical/hreflang `tr-TR` ile tutarlı Türkçe HTML alır. Desteklenmeyen diller için İngilizce varsayılanı korunur.
 - **Kök layout çerez okumaz** (sayfalar statik/önbelleklenebilir kalsın); istemci tercihleri (tema, çerez onayı) ilk boyamadan önce engelleyici betikle uygulanır.

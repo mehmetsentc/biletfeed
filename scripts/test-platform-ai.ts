@@ -1,5 +1,5 @@
 import { extractEventsWithAi } from '@/lib/scraper/ai/extract-events';
-import { fetchHtml } from '@/lib/scraper/normalize';
+import { fetchHtml } from '@/lib/scraper/fetch-html';
 
 async function test(platform: 'BILETIX' | 'BILETIMO', url: string) {
   console.log(`\n--- ${platform} ${url} ---`);

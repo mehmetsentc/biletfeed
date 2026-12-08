@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidatePublicFeedSurfaces } from '@/lib/feed/revalidate-public';
 import { z } from 'zod';
 import { guardAdminMutation, guardAdminRead } from '@/lib/auth/guard-admin-api';
 import {
@@ -88,9 +89,26 @@ export async function GET(request: NextRequest) {
   const status = request.nextUrl.searchParams.get('status') ?? undefined;
   const missingImage = request.nextUrl.searchParams.get('missingImage') === '1';
   const periodDays = parseFeedAdminStatsPeriod(request.nextUrl.searchParams.get('period'));
+  const sp = request.nextUrl.searchParams;
+  const parseDate = (v: string | null) => {
+    if (!v) return undefined;
+    const d = new Date(v);
+    return Number.isNaN(d.getTime()) ? undefined : d;
+  };
+  const origin = sp.get('origin');
+  const categoryId = sp.get('categoryId');
+  const filters = {
+    review: sp.get('review') ?? undefined,
+    origin: origin === 'ai' || origin === 'manual' ? origin : undefined,
+    source: sp.get('source') ?? undefined,
+    categoryId: categoryId && /^[0-9a-f-]{36}$/i.test(categoryId) ? categoryId : undefined,
+    from: parseDate(sp.get('from')),
+    to: parseDate(sp.get('to')),
+    skip: Number(sp.get('skip') ?? 0) || 0
+  } as const;
   const [stats, posts, queue] = await Promise.all([
     getFeedAdminStats(periodDays),
-    listAdminFeedPosts(status as never, missingImage),
+    listAdminFeedPosts(status as never, missingImage, filters),
     listEditorialQueue(30)
   ]);
 
@@ -99,7 +117,7 @@ export async function GET(request: NextRequest) {
 
 const publishSchema = z.object({ postId: z.string().uuid(), note: z.string().max(500).optional() });
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   const guard = await guardAdminMutation(request, 'feed.manage');
   if ('error' in guard) return guard.error;
 
@@ -400,4 +418,11 @@ export async function POST(request: NextRequest) {
     const message = err instanceof Error ? err.message : 'Yayınlanamadı';
     return NextResponse.json({ error: message }, { status: 400 });
   }
+}
+
+/** Başarılı her admin feed değişikliğinden sonra herkese açık önbellekler tazelenir (GÖREV 07.3). */
+export async function POST(request: NextRequest) {
+  const response = await handlePost(request);
+  if (response?.ok) revalidatePublicFeedSurfaces();
+  return response;
 }

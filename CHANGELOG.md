@@ -1,5 +1,15 @@
 # Değişiklik Günlüğü
 
+## 2026-12-08 — GÖREV 07.2 Editoryal kurtarma + DNS rebinding (dallar `feat/gorev-07-2-editorial-recovery`, `fix/gorev-07-2-ssrf-dns-pinning`; production'a ALINMADI, migration yok)
+
+- **Güvenlik (production hatası):** `publishedWithImageWhere` üst düzey OR taşıdığı için arama/kategori/ilgili haber sorgularında durum kısıtı eziliyordu; `review`/`archived` haberler bu yüzeylerde görünebiliyordu. Kapı `status IN + NOT` ile yeniden yazıldı.
+- 720 haber için sabit manifest (706 A + 14 B), salt okunur dry-run (karar + gerekçe + içerik hash'i + planHash), grup bazında onaylı uygulama (`published → review`, iyimser kilit, parti, idempotent, kaldığı yerden devam), audit/önceki durum `aiMetadata.recovery`'de; hard-delete yok.
+- Yeniden değerlendirme: 5 maddelik kontrol listesi + not ile aynı slug ve orijinal tarihle yeniden yayın veya arşiv; kontrol listesi tamamlanmadan publish/schedule/admin güncelleme yeniden yayını reddeder.
+- Admin `/admin/feed`: inceleme merkezi (gerçek KPI, dry-run indir, grup seçimi, filtreler, haber başına kaynak/görsel/geçmiş/aksiyonlar).
+- Rapor: `docs/reports/feed-kurtarma-dry-run-2026-12-08.md`; kapsam dışı 548 haber listesi (aynı 06.12 toplu işlemin ilk kısmı).
+- SSRF: IP sabitlemeli HTTPS istemcisi (`lib/security/pinned-fetch.ts`), tüm DNS sonuçlarının doğrulanması, IPv4/IPv6 özel/metadata blokları, kaynak bazlı host izin listesi, og:image çekicisindeki korumasız `fetch` kapatıldı.
+- Testler: birim 406 (editoryal dal) / 450 (SSRF dalı); entegrasyon 40/40 yerel PostgreSQL.
+
 ## 2026-12-08 — GÖREV 08 Mobil, SEO ve performans (dal `feat/gorev-08-mobile-seo-performance`, production'a ALINMADI, migration yok)
 
 - Ana sayfa masaüstü CLS: şehir barı aktif şehir yokken render edilmiyor (production lab 0.974; production koşulunda Playwright 0.195 → ≤0.024).
