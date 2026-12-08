@@ -941,11 +941,11 @@ export function FeedAdminDashboard() {
             {autoPublishing ? (
               <>
                 <Loader2 className="mr-2 size-4 animate-spin" />
-                Oluşturuluyor ve yayınlanıyor
+                Taslaklar oluşturuluyor
                 {batchRemaining !== null ? ` — ${batchRemaining.toLocaleString('tr-TR')} kaldı` : '…'}
               </>
             ) : (
-              'Son 30 günü oluştur ve yayınla'
+              'Son 30 günü taslağa çevir (editör onayına)'
             )}
           </Button>
           {(stats?.queuePending ?? 0) > 0 && (
