@@ -1,5 +1,16 @@
 # Değişiklik Günlüğü
 
+## 2026-12-08 — GÖREV 08 Mobil, SEO ve performans (dal `feat/gorev-08-mobile-seo-performance`, production'a ALINMADI, migration yok)
+
+- Ana sayfa masaüstü CLS: şehir barı aktif şehir yokken render edilmiyor (production lab 0.974; production koşulunda Playwright 0.195 → ≤0.024).
+- Çerez bandı SSR'da; seçim yapılmışsa ilk boyamadan önce gizlenir (mobil LCP'nin istemci render gecikmesi kalktı). Kök layout çerez okumuyor.
+- Hero `<picture>` art direction + mobil LCP görselinde `fetchpriority=high`.
+- Feed videoları tıkla-yükle (ilk çizimde üçüncü taraf iframe yok); istemci oynatıcı sunucu modüllerini çekmiyor (`lib/feed/embed-constants.ts`).
+- SEO: başlıksız (bot) istekler Türkçe HTML alır (önceden `lang="en"`); kişisel/gizli belirteçli sayfalar noindex.
+- PWA manifest: sahte ekran görüntüleri ve yanlış maskable beyanı düzeltildi.
+- `npm run perf:budget` JS paket bütçesi; yeni testler: noindex, tıkla-yükle, şehir barı CLS, dil çözümleme (409 test).
+- Rapor: `docs/reports/gorev-08-mobil-seo-performans-2026-12-08.md` (önce/sonra, bölge, Upstash kök nedeni, DB sorgu sayıları).
+
 ## 2026-12-08 — GÖREV 07.1 Feed güvenlik hotfix'i (dal `feat/gorev-07-ai-entertainment-feed`, migration yok)
 
 - **Production acil:** `FEED_DAILY_AUTOPUBLISH=off` (production) + main `7835bcb` yeniden dağıtım (`dpl_5AtyK6GCNQ5hKGrxFYeeJoTqx6CX`); cron'un keşif/AI/yayın/görsel aynalaması durdu.

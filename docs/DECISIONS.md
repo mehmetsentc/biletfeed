@@ -2,6 +2,13 @@
 
 Kalıcı teknik ve ürün kararları. Yeni karar en üste eklenir. Çelişkide en güncel, kullanıcı onaylı karar geçerlidir.
 
+## 2026-12-08 — GÖREV 08: Dil ve performans kararları
+- **Accept-Language yoksa dil Türkçe** (`PRIMARY_LOCALE`): arama motoru tarayıcıları canonical/hreflang `tr-TR` ile tutarlı Türkçe HTML alır. Desteklenmeyen diller için İngilizce varsayılanı korunur.
+- **Kök layout çerez okumaz** (sayfalar statik/önbelleklenebilir kalsın); istemci tercihleri (tema, çerez onayı) ilk boyamadan önce engelleyici betikle uygulanır.
+- **Üçüncü taraf gömülü oynatıcılar tıkla-yükle**; ilk çizimde dış istek yok.
+- **JS bütçesi:** `npm run perf:budget` aşılırsa gerekçesiz yükseltilmez.
+- Firebase Auth'un tembel yüklenmesi ve web font stratejisi ayrı onaylı görev olarak bekliyor (auth/marka riski).
+
 ## 2026-12-08 — GÖREV 07.1: Feed güvenlik kararları (kullanıcı onaylı)
 - **AI tek başına yayınlayamaz** — kaynak sınıfı ne olursa olsun (owned/licensed dahil). Her AI haberi editör onayıyla yayınlanır.
 - **Onay içerikle bağlıdır:** önemli alan (başlık, metin, olgu, alıntı, kaynak, görsel, video, etkinlik, kategori/anlam) değişirse zamanlanmış onay düşer. Onay sunucuda doğrulanır; istemciden gelen onay bilgisine güvenilmez.

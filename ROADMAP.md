@@ -8,6 +8,14 @@
 - [x] ~~Admin → Feed → "Son 30 günü oluştur ve yayınla" çalıştır~~ — GÖREV 07.1: bu işlem 06.12'de 706 haberi onaysız yayınladı; artık yalnızca taslak üretir. ÇALIŞTIRMAYIN (editör onayı olmadan).
 - [ ] Production'da `EINVOICE_PROVIDER` değerini doğrula (gib + kimlik bilgisi yoksa faturalar artık "skipped")
 
+## GÖREV 08 sonrası (onay bekliyor)
+- [ ] GÖREV 08 dalının production'a alınması (kullanıcı onayı)
+- [ ] P1 Firebase Auth SDK'sını kök layout'tan tembel yüklemeye almak (her sayfada ~40–45 KiB gzip; auth + native regresyon testi şart)
+- [ ] P2 Upstash eski `redis` dışa aktarımını kaldır (`lib/subdomains.ts`, `lib/eventjoy/invitations.ts` → `getRedisClient()`)
+- [ ] P2 Web font stratejisi (Inter alt küme önyükleme / `display: optional`) — tasarımla
+- [ ] P2 Neon bölgesini doğrula (fra1 fonksiyonlarla aynı bölge mi)
+- [ ] P2 Search Console Alan mülkü + sitemap gönderimi (sahibi)
+
 ## Görev sırası (kullanıcı onaylı, 2026-12-07)
 - [x] **GÖREV 01** — P2024/P1017 DB stabilizasyonu (dalda; Preview + production onayı bekliyor)
 - [x] **GÖREV 01.1** — Production readiness doğrulaması (rapor sunuldu; production onayı bekliyor)
