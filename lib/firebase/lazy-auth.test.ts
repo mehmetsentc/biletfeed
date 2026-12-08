@@ -43,11 +43,24 @@ describe('lazy-auth (GÖREV 08.1)', () => {
     expect(late).toHaveBeenCalledTimes(1);
   });
 
-  it('yükleme hatası kalıcı değildir: sonraki çağrı yeniden dener', async () => {
+  it('tek seferlik geçici hata çağırana yansımaz (dahili bir yeniden deneme)', async () => {
     let calls = 0;
     vi.doMock('@/lib/firebase/auth-runtime', () => {
       calls += 1;
       if (calls === 1) throw new Error('chunk load failed');
+      return { signOut: signOutMock };
+    });
+    const lazy = await import('@/lib/firebase/lazy-auth');
+    await expect(lazy.loadAuthRuntime()).resolves.toHaveProperty('signOut');
+    vi.doUnmock('@/lib/firebase/auth-runtime');
+  });
+
+  it('yükleme hatası kalıcı değildir: sonraki çağrı yeniden dener', async () => {
+    let calls = 0;
+    vi.doMock('@/lib/firebase/auth-runtime', () => {
+      calls += 1;
+      // ilk deneme + dahili tek yeniden deneme başarısız
+      if (calls <= 2) throw new Error('chunk load failed');
       return { signOut: signOutMock };
     });
     const lazy = await import('@/lib/firebase/lazy-auth');

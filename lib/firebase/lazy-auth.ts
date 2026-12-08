@@ -11,6 +11,7 @@ import type * as Runtime from '@/lib/firebase/auth-runtime';
 type RuntimeModule = typeof Runtime;
 
 let runtimePromise: Promise<RuntimeModule> | null = null;
+const RETRY_DELAY_MS = 600;
 let requested = false;
 const requestListeners = new Set<() => void>();
 
@@ -34,11 +35,16 @@ export function loadAuthRuntime(): Promise<RuntimeModule> {
     requestListeners.clear();
   }
   if (!runtimePromise) {
-    runtimePromise = import('@/lib/firebase/auth-runtime').catch((err) => {
-      // Ağ hatasında bir sonraki çağrı yeniden denesin (kalıcı reddedilmiş Promise tutma).
-      runtimePromise = null;
-      throw err;
-    });
+    const importRuntime = () => import('@/lib/firebase/auth-runtime');
+    runtimePromise = importRuntime()
+      // GÖREV 08.2: SDK artık ilk kez kullanıcı eyleminde (giriş tıklaması) yüklenebilir;
+      // tek seferlik geçici ağ hatası girişi bozmasın diye kısa beklemeyle bir kez yeniden dene.
+      .catch(() => new Promise<void>((r) => setTimeout(r, RETRY_DELAY_MS)).then(importRuntime))
+      .catch((err) => {
+        // Yine başarısızsa bir sonraki çağrı yeniden denesin (kalıcı reddedilmiş Promise tutma).
+        runtimePromise = null;
+        throw err;
+      });
   }
   return runtimePromise;
 }
