@@ -44,7 +44,7 @@ export function EventTicketSidebar({
           className="h-14 w-full gap-2 rounded-lg bg-primary text-base font-bold text-primary-foreground hover:bg-primary/90"
           asChild
         >
-          {external ? (
+          {external || cta.external ? (
             <a href={ticketUrl} target="_blank" rel="noopener noreferrer nofollow">
               <ExternalLink className="size-5" />
               {getTicketButtonLabel(event)}
@@ -67,7 +67,7 @@ export function EventTicketSidebar({
         </Button>
       )}
 
-      {!ended && cta.notice && (external || !cta.href) && (
+      {!ended && cta.notice && (external || cta.external || !cta.href) && (
         <p className="text-xs text-muted-foreground">{cta.notice}</p>
       )}
 

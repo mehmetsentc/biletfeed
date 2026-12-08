@@ -35,7 +35,7 @@ export function EventPurchaseCard({
   const ticketUrl = getEventTicketUrl(event);
   const accent = external ? theme.accent : brandTheme.orange;
   const cta = resolveEventCta(event);
-  const ctaLabel = external ? cta.label : t.events.buyTicket;
+  const ctaLabel = external || cta.kind !== 'buy' || cta.external ? cta.label : t.events.buyTicket;
 
   const priceText =
     isPriceUnknown(event)
@@ -81,7 +81,7 @@ export function EventPurchaseCard({
               style={{ backgroundColor: theme.accent, color: theme.accentForeground }}
               asChild
             >
-              {external ? (
+              {external || cta.external ? (
                 <a href={ticketUrl} target="_blank" rel="noopener noreferrer nofollow">
                   <ExternalLink className="size-5" />
                   {ctaLabel}
@@ -102,7 +102,7 @@ export function EventPurchaseCard({
               {ended ? 'Etkinlik sona erdi' : !cta.href ? cta.label : 'Bilet satışı henüz açık değil'}
             </Button>
           )}
-          {!ended && cta.notice && (external || !cta.href) && (
+          {!ended && cta.notice && (external || cta.external || !cta.href) && (
             <p className="text-xs text-muted-foreground" data-testid="event-cta-notice">{cta.notice}</p>
           )}
 
@@ -111,10 +111,10 @@ export function EventPurchaseCard({
               <li className="flex items-start gap-2">
                 <ExternalLink className="mt-0.5 size-4 shrink-0" />
                 {cta.kind === 'buy' || cta.kind === 'reservation'
-                  ? `İşlem ${theme.label} üzerinden tamamlanır; BiletFeed ödeme almaz.`
-                  : `Bilgiler ${theme.label} kaynağından derlenmiştir.`}
+                    ? `İşlem ${theme.label} üzerinden tamamlanır; BiletFeed ödeme almaz.`
+                    : `Bilgiler ${theme.label} kaynağından derlenmiştir.`}
               </li>
-            ) : (
+            ) : !cta.href?.startsWith('/') ? null : (
               <>
                 <li className="flex items-start gap-2">
                   <ShieldCheck className="mt-0.5 size-4 shrink-0 text-[var(--bf-accent-ink)]" />

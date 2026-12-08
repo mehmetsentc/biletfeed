@@ -1,3 +1,4 @@
+import { SOURCE_BADGE_LABELS, type SourceBadge } from '@/lib/discovery/sources';
 import Link from 'next/link';
 import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import { ensureDbConnection } from '@/lib/db/prisma';
@@ -10,6 +11,21 @@ import { DiscoveryReviewActions } from '@/components/admin/discovery-review-acti
 import { adminHref } from '@/lib/config/domain';
 
 export const dynamic = 'force-dynamic';
+
+const BADGE_VARIANT: Partial<Record<SourceBadge, 'default' | 'secondary' | 'destructive' | 'outline'>> = {
+  active: 'default',
+  failed: 'destructive',
+  open_license_verified: 'secondary',
+  technically_ready: 'secondary'
+};
+
+const KIND_LABEL: Record<string, string> = {
+  OPEN_DATA: 'Açık veri',
+  PARTNER_API: 'Ortak API',
+  ORGANIZER_SUBMISSION: 'Organizatör gönderimi',
+  MANUAL_EDITORIAL: 'Editoryal',
+  TICKET_PLATFORM: 'Bilet platformu'
+};
 
 const STATUS_VARIANT: Record<string, 'success' | 'warning' | 'destructive' | 'secondary' | 'outline'> = {
   ACTIVE: 'success',
@@ -113,7 +129,7 @@ export default async function AdminEventSourcesPage() {
               <tr>
                 <th className="p-2">Kaynak</th>
                 <th className="p-2">Durum</th>
-                <th className="p-2">İzin</th>
+                <th className="p-2">Lisans / izin</th>
                 <th className="p-2">Yöntem</th>
                 <th className="p-2">Son çalışma</th>
                 <th className="p-2">Son başarı / hata</th>
@@ -142,10 +158,30 @@ export default async function AdminEventSourcesPage() {
                     </details>
                   </td>
                   <td className="p-2">
-                    <Badge variant={STATUS_VARIANT[s.status] ?? 'outline'}>{s.status}</Badge>
-                    <div className="mt-1 text-[11px] text-muted-foreground">{s.gateReason}</div>
+                    <div className="flex flex-wrap gap-1" data-testid={`source-badges-${s.id}`}>
+                      {s.badges.map((b) => (
+                        <Badge key={b} variant={BADGE_VARIANT[b] ?? 'outline'} className="whitespace-nowrap">
+                          {SOURCE_BADGE_LABELS[b]}
+                        </Badge>
+                      ))}
+                    </div>
+                    <div className="mt-1 text-[11px] text-muted-foreground">
+                      {s.status} · {KIND_LABEL[s.kind] ?? s.kind}
+                    </div>
+                    <div className="text-[11px] text-muted-foreground">{s.gateReason}</div>
                   </td>
-                  <td className="p-2">{s.permission}</td>
+                  <td className="p-2 text-xs">
+                    <div>{s.legal.license}</div>
+                    <div className="text-muted-foreground">
+                      İzin: {s.permission} · Ticari: {s.legal.commercialUse} · Görsel: {s.legal.imageRights}
+                    </div>
+                    <div className="text-muted-foreground">
+                      Yayın izni: {s.publishAllowed ? 'var' : 'yok'} · Kullanıcı onayı: {s.userApproved ? 'var' : 'yok'}
+                      {s.credentialsEnv ? ` · Anahtar: ${s.credentialsEnv}` : ''}
+                    </div>
+                    <div className="text-muted-foreground">Doğrulandı: {s.legal.verifiedAt} ({s.legal.verifiedBy})</div>
+                    {s.userApprovalNote ? <div className="text-muted-foreground">{s.userApprovalNote}</div> : null}
+                  </td>
                   <td className="p-2">{s.method}</td>
                   <td className="p-2">
                     {s.lastReport ? (

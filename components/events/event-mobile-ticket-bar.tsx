@@ -64,7 +64,7 @@ export function EventMobileTicketBar({
             style={{ backgroundColor: theme.accent, color: theme.accentForeground }}
             asChild
           >
-            {external ? (
+            {external || cta.external ? (
               <a href={ticketUrl} target="_blank" rel="noopener noreferrer nofollow">
                 <ExternalLink className="size-5" />
                 {cta.label}

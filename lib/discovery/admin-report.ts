@@ -2,7 +2,14 @@ import { notEndedWhere } from '@/lib/discovery/event-timing';
 import type { EventStatus, ExternalPlatform, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db/prisma';
 import { TURKEY_PROVINCES, type TurkeyRegion } from '@/lib/discovery/provinces';
-import { SOURCE_REGISTRY, sourceGate, type SourceRunReport } from '@/lib/discovery/sources';
+import {
+  SOURCE_REGISTRY,
+  sourceBadges,
+  sourceGate,
+  type SourceBadge,
+  type SourceDefinition,
+  type SourceRunReport
+} from '@/lib/discovery/sources';
 import { effectiveFreshnessMode, getImportMode } from '@/lib/discovery/freshness';
 
 /**
@@ -47,6 +54,14 @@ export interface SourceControlCenter {
     lastSuccessAt: string | null;
     lastFailureAt: string | null;
     publishedUpcoming: number;
+    kind: SourceDefinition['kind'];
+    legal: SourceDefinition['legal'];
+    publishAllowed: boolean;
+    userApproved: boolean;
+    userApprovalNote: string | null;
+    credentialsEnv: string | null;
+    badges: SourceBadge[];
+    openReviewCount: number;
   }>;
   totals: {
     sources: number;
@@ -128,6 +143,15 @@ export async function getSourceControlCenter(now = new Date()): Promise<SourceCo
     })
   ]);
 
+  // Kaynak başına açık inceleme sayısı (tablo yoksa 0)
+  const openBySource = new Map<string, number>();
+  try {
+    const g = await prisma.discoveryReviewItem.groupBy({ by: ['sourceId'], where: { status: 'open' }, _count: { _all: true } });
+    for (const r of g) openBySource.set(r.sourceId, r._count._all);
+  } catch {
+    /* tablo henüz yok */
+  }
+
   const sources = SOURCE_REGISTRY.map((def) => {
     const gate = sourceGate(def);
     let lastReport: (SourceRunReport & { runId: string }) | null = null;
@@ -166,6 +190,14 @@ export async function getSourceControlCenter(now = new Date()): Promise<SourceCo
       lastReport,
       lastSuccessAt,
       lastFailureAt,
+      kind: def.kind,
+      legal: def.legal,
+      publishAllowed: def.publishAllowed,
+      userApproved: def.userApproval.approved,
+      userApprovalNote: def.userApproval.note,
+      credentialsEnv: def.credentialsEnv ?? null,
+      badges: sourceBadges(def, { lastOutcome: lastReport?.outcome ?? null, openReviewCount: openBySource.get(def.id) ?? 0 }),
+      openReviewCount: openBySource.get(def.id) ?? 0,
       publishedUpcoming: def.platform ? upcomingMap.get(def.platform as ExternalPlatform) ?? 0 : 0
     };
   });

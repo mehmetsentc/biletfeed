@@ -42,7 +42,7 @@ export function EventTabletTicketBar({
           className="h-12 gap-2 rounded-xl px-8 text-base font-bold"
           asChild
         >
-          {external ? (
+          {external || cta.external ? (
             <a href={ticketUrl} target="_blank" rel="noopener noreferrer nofollow">
               <ExternalLink className="size-5" />
               {getTicketButtonLabel(event)}
