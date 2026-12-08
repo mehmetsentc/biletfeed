@@ -16,11 +16,15 @@
 - [ ] **GÖREV 03** — iyzico ödeme mutabakat sistemi
 - [ ] **GÖREV 04** — Baseline migration ve şema güvenliği
 - [x] **GÖREV 05** — Marka kimliği ve merkezi design system standardizasyonu — production `95d5252` (açık: açık temada logo "feed" kontrastı, marka kararı)
-- [~] **GÖREV 06** — Türkiye geneli etkinlik keşif motoru (harici etkinlik toplama, güncelleme, doğrulama) — 1. aşama dalda (KB 06)
+- [~] **GÖREV 06** — Türkiye geneli etkinlik keşif motoru (harici etkinlik toplama, güncelleme, doğrulama) — 06.1 + 06.2 dalda (KB 06), production'a alınmadı
   - [x] 81 il sözlüğü, yazma öncesi doğrulama, güvenli güncellik planı (`dry_run`)
-  - [ ] Boş şehirde İstanbul varsayılanını kaldır (adaptörler); adaptör zaman bütçesi / paralel tarama
-  - [ ] Admin kapsama raporu (il × kategori × platform), platform sağlık geçmişi
-  - [ ] `DISCOVERY_FRESHNESS_MODE=apply` — birkaç temiz `dry_run` raporundan sonra, ayrı onayla
+  - [x] İstanbul varsayılanı kaldırıldı (kanıt öncelikli konum, konumsuz → inceleme); kaynak bütçesi, yalıtım, kilit, çalışma modları
+  - [x] Admin kaynak kontrol merkezi + kapsama raporu (81 il × kategori × platform); güvenli dış bilet linki; İstanbul saat dilimli ön ayarlar
+  - [ ] Production release: migration `20261208000000` + kullanıcı onayı (merge sonrası cron `dry_run` → içe aktarma durur)
+  - [ ] Kaynak izinleri (yazılı izin / iş ortaklığı); Biletix Discovery API (affiliate) adaptörü; İzmir BB açık veri adaptörü
+  - [ ] Gerçek kaynak doğrulaması (ağ erişimi olan izole ortam, izinli kaynak)
+  - [ ] `DISCOVERY_IMPORT_MODE=import` ve `DISCOVERY_FRESHNESS_MODE=apply` — temiz `dry_run` raporlarından sonra, ayrı onayla
+- [ ] **Küçük marka işi (GÖREV 05 artığı):** açık temada logo varyantı ("feed" kontrastı) güncellenmedi; depo kökündeki `biletfeed_App_icon.png` (1000²) ve `playstore-assets/biletfeed_icon_512.png` hâlâ eski turuncu (ort. renk ≈ #FB7B3D). Kodda referans yok; mağaza/uygulama ikonu olarak kullanılıyorsa Neon Lime ile yeniden üretilmeli (`scripts/brand/generate-favicons.py` geometrisi).
 - [ ] **GÖREV 07** — Feed ve AI haber ajanının yeniden aktifleştirilmesi
 - [ ] **GÖREV 08** — Mobil, masaüstü, SEO, erişilebilirlik ve performans denetimi
 

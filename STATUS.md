@@ -5,7 +5,11 @@
 ## Production durumu (2026-12-08)
 - main = `7835bcb`: iyzico V1 iade hotfix (`f2cd70f`, kart iadesi bayrakla KAPALI), GÖREV 05 marka (`95d5252`), purge-all finansal koruma (`7835bcb`). Üç build'de de "No pending migrations"; health ok; runtime hatası 0. Kayıt: `docs/kb/06-gorev-06-kesif-motoru.md`.
 - main'de DEĞİL: GÖREV 01/02/03 (dal `claude/dazzling-gates-ob9pb1`), finansal migration'lar `20261208000000` / `20261209000000` (BLOCKED). Canlı satış ve otomatik iade kapalı.
-- Geliştirmede: GÖREV 06 keşif motoru (`feat/gorev-06-discovery-engine`).
+- Geliştirmede: GÖREV 06 keşif motoru (`feat/gorev-06-discovery-engine`, 06.1 + 06.2), production'a ALINMADI. Ayrıntı: KB 06.
+  - **UYGULANDI, DOĞRULANMADI (canlı kaynak):** kaynak siteleri bu ortamdan erişilemedi; adaptörler gerçek kaynağa karşı çalıştırılmadı. Tüm ticari kaynaklar izin gerektiriyor → varsayılan olarak hiçbir kaynak çalışmaz.
+  - **ÇALIŞIYOR (doğrulandı, birim + yerel PostgreSQL entegrasyon):** İstanbul varsayılanı yok / konumsuz kayıt incelemeye, kilit (eşzamanlı tek tarama), fetch_only/dry_run yazmaz, seans ayrımı, iç etkinlik korunur, eksik taramada güncellik işlem yapmaz, güvenli dış bilet linki, İstanbul saat dilimli keşif ön ayarları.
+  - Migration `20261208000000_discovery_sources_review` (yalnız ekleme) — production benzeri tabanda doğrulandı, production'da uygulanmadı.
+  - Merge sonrası production cron'u varsayılan `dry_run` ile içe aktarmayı DURDURUR (bilinçli; bkz. KB 06 release koşulları).
 
 Durum etiketleri: **ÇALIŞIYOR (doğrulandı)** · **UYGULANDI, DOĞRULANMADI** · **KISMİ** · **PLANLI** · **EKSİK** · **BOZUK**
 

@@ -2,6 +2,15 @@
 
 Kalıcı teknik ve ürün kararları. Yeni karar en üste eklenir. Çelişkide en güncel, kullanıcı onaylı karar geçerlidir.
 
+## 2026-12-08 — GÖREV 06.2: etkinlik keşfi
+- **Konum asla varsayılmaz.** Doğrulanamayan konum hiçbir şehre (İstanbul dahil) atanmaz; inceleme kuyruğuna gider. Çok illi bölgeler tek ile çözülmez.
+- **Kaynak izni olmadan kaynak çalışmaz.** İzin durumu `required/unknown` olan kaynak yalnız `DISCOVERY_SOURCES_ENABLED` ile, bilinçli olarak açılır. CAPTCHA/erişim kontrolü aşılmaz; 401/403 `blocked` sayılır.
+- **Telifli içerik kopyalanmaz.** İzinsiz kaynağın açıklaması/afişi alınmaz; olgusal açıklama + yer tutucu görsel.
+- **Varsayılan mod `dry_run`.** İçe aktarma (`import`) ve güncellik `apply` ayrı kullanıcı onayı ister; güncellik yalnız eksiksiz taramada ve yalnız `draft` (silme yok).
+- **İç etkinliklere dokunulmaz.** Tarama işi BiletFeed iç etkinliklerini oluşturmaz, güncellemez, yeniden kategorize etmez.
+- **BiletFeed dış etkinliklerin satıcısı değildir.** Dış link yalnız güvenli (https, izinli alan adı) ise gösterilir; aksi halde etkinlik sayfası, asla ödeme sayfası.
+- **Boş il sayfası indekslenmez** (`noindex,follow`, sitemap dışı); "81 ilde kapsama" iddiası yalnız gerçek sayılarla.
+
 ## 2026-12-07 — GÖREV 01.2: ortam izolasyonu, feed sayacı, bağımlılık politikası
 - **Ortam = `VERCEL_ENV`.** `NODE_ENV` Preview'da da `production` olduğundan ortam ayrımında kullanılmaz. `VERCEL_ENV` yoksa ortam `development` sayılır (fail-closed). Merkezi modül: `lib/runtime/deployment-env.ts`.
 - **Canlı finansal işlem yalnızca production'da.** Ödeme, iade, e-Fatura/e-Arşiv/Paraşüt çağrıları `VERCEL_ENV=production` dışında yapılmaz; Preview/yerelde yalnızca iyzico sandbox (`sandbox-api.iyzipay.com`) ve mock. Yanlış yapılandırmada istek reddedilir.

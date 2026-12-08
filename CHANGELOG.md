@@ -1,5 +1,17 @@
 # Değişiklik Günlüğü
 
+## 2026-12-08 — GÖREV 06.2 keşif motoru sertleştirme (dal `feat/gorev-06-discovery-engine`, production'a ALINMADI)
+- Konum: kanıt öncelikli çözümleyici (`lib/discovery/location.ts`), İstanbul varsayılanı kaldırıldı, konumsuz kayıt → inceleme.
+- Kaynaklar: envanter + izin durumu (`lib/discovery/sources.ts`), güvenli HTTP katmanı (`lib/discovery/http.ts`), kaynak bütçesi/yalıtım, çalıştırma kilidi (`run-lock.ts`), modlar `fetch_only/dry_run/import`.
+- Güncellik v2, seans duyarlı eşleştirme (`dedupe-match.ts`), çok kaynaklı etkinlik kaydı.
+- Migration `20261208000000_discovery_sources_review`: `event_external_sources`, `discovery_review_items` (yalnız ekleme).
+- Admin: `/admin/etkinlikler/kaynaklar`, `/admin/etkinlikler/kapsama`, inceleme API'si.
+- Güvenli dış bilet linki + "satıcı değildir" notu; doğrulanmamış fiyatta JSON-LD offers yok.
+- 81 il şehir seçimi, İstanbul saat dilimli 16 keşif ön ayarı, boş il sayfası noindex.
+- Düzeltme: tarama işi iç etkinliklerin kategorisini değiştiriyordu (`recategorizePublishedEvents({ externalOnly })`).
+- Düzeltme: `fetchHtml` istemci paketine `node:async_hooks` sızdırıyordu → `lib/scraper/fetch-html.ts`.
+- Testler: yeni birim testleri + `lib/scraper/sync.integration.test.ts` (yerel PostgreSQL).
+
 ## 2026-12-08 — Production release'ları ve GÖREV 06 başlangıcı
 
 ### Production (main)
