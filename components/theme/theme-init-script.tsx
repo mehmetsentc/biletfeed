@@ -20,6 +20,12 @@ export function ThemeInitScript() {
     var theme = stored === 'light' || stored === 'dark' || stored === 'system'
       ? stored
       : ${JSON.stringify(DEFAULT_THEME_PREFERENCE)};
+    // GÖREV 08.2: next-themes'in satır içi betiği bundan sonra çalışır ve yalnızca
+    // localStorage'ı okur. Çerez .biletfeed.com genelinde paylaşılır, localStorage
+    // alan başınadır; boş/eski değer ilk boyamada yanlış temaya döndürüyordu.
+    if (cookieMatch && theme === stored) {
+      try { if (localStorage.getItem(storageKey) !== theme) localStorage.setItem(storageKey, theme); } catch (e) {}
+    }
     var resolved = theme;
     if (theme === 'system') {
       resolved = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
