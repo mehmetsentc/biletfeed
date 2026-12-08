@@ -27,7 +27,13 @@ type BrowserContext = import('playwright').BrowserContext;
 type Page = import('playwright').Page;
 
 const args = new Map<string, string>();
-for (let i = 2; i < process.argv.length; i += 2) args.set(process.argv[i].replace(/^--/, ''), process.argv[i + 1]);
+for (let i = 2; i < process.argv.length; i++) {
+  const key = process.argv[i].replace(/^--/, '');
+  const next = process.argv[i + 1];
+  // Değersiz bayrak (ör. --lazy): sonraki argüman yine bir bayraksa değer alma
+  if (next === undefined || next.startsWith('--')) args.set(key, 'true');
+  else args.set(key, next), i++;
+}
 const BASE = args.get('base') ?? 'http://localhost:3201';
 const LABEL = args.get('label') ?? 'run';
 const ONLY = args.get('only')?.split(',').map(Number);
