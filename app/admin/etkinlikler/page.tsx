@@ -51,9 +51,17 @@ export default async function AdminEventsPage({
             {searching ? ' · arama sonucu (geçmiş dahil)' : ' · yaklaşan'}
           </p>
         </div>
-        <Button variant="outline" asChild>
-          <Link href={adminHref('/etkinlikler')}>Yaklaşanlar</Link>
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" asChild>
+            <Link href={adminHref('/etkinlikler')}>Yaklaşanlar</Link>
+          </Button>
+          <Button variant="outline" asChild>
+            <Link href={adminHref('/etkinlikler/kaynaklar')}>Kaynaklar</Link>
+          </Button>
+          <Button variant="outline" asChild>
+            <Link href={adminHref('/etkinlikler/kapsama')}>Kapsama</Link>
+          </Button>
+        </div>
       </div>
 
       <Suspense>
