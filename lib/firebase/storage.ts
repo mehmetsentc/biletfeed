@@ -1,5 +1,14 @@
-import { ref, uploadBytes, getDownloadURL, deleteObject } from 'firebase/storage';
-import { getFirebaseStorage, isFirebaseConfigured } from '@/lib/firebase/client';
+import { getStorage, ref, uploadBytes, getDownloadURL, deleteObject, type FirebaseStorage } from 'firebase/storage';
+import { getFirebaseApp } from '@/lib/firebase/client';
+import { isFirebaseConfigured } from '@/lib/firebase/config';
+
+let storage: FirebaseStorage | undefined;
+
+/** Storage SDK'sı yalnızca yükleme yapan ekranlarda yüklenir (client.ts'ten ayrıldı). */
+export function getFirebaseStorage(): FirebaseStorage {
+  if (!storage) storage = getStorage(getFirebaseApp());
+  return storage;
+}
 
 export async function uploadFile(
   path: string,

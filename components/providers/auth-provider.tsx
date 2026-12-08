@@ -9,24 +9,22 @@ import {
   useRef,
   type ReactNode
 } from 'react';
+import type { User as FirebaseUser } from 'firebase/auth';
+import { isFirebaseConfigured } from '@/lib/firebase/config';
 import {
-  onAuthStateChanged,
+  loadAuthRuntime,
+  ensureAuthReady,
+  getFirebaseAuthAsync,
+  firebaseSignOut,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
-  signOut as firebaseSignOut,
   sendPasswordResetEmail,
   sendEmailVerification,
   updateProfile,
-  EmailAuthProvider,
   reauthenticateWithCredential,
   updatePassword,
-  type User as FirebaseUser
-} from 'firebase/auth';
-import {
-  getFirebaseAuth,
-  isFirebaseConfigured,
-  ensureAuthReady
-} from '@/lib/firebase/client';
+  alignFirebaseWithSessionCookie
+} from '@/lib/firebase/lazy-auth';
 import {
   establishClientSessionWithRetry,
   establishPanelClientSessionWithRetry,
@@ -40,7 +38,6 @@ import {
   markGlobalLogout
 } from '@/lib/auth/global-logout';
 import { clearAllServerSessions } from '@/lib/auth/clear-server-sessions';
-import { alignFirebaseWithSessionCookie } from '@/lib/auth/firebase-session-sync';
 import { isGateAuthContext, isPanelAuthContext } from '@/lib/auth/panel-auth-context';
 import {
   fetchPanelSessionUser,
@@ -228,11 +225,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let unsubscribe: (() => void) | undefined;
     let cancelled = false;
 
-    const auth = getFirebaseAuth();
     void Promise.all([
+      getFirebaseAuthAsync(),
       import('@/lib/firebase/google-auth'),
       import('@/lib/firebase/apple-auth')
-    ]).then(async ([googleAuth, appleAuth]) => {
+    ]).then(async ([auth, googleAuth, appleAuth]) => {
       // Not: consumeOAuthRedirectResult artık burada doğrudan/koşulsuz
       // çağrılmıyor. finishGoogleRedirectSignIn / finishAppleRedirectSignIn
       // zaten bunu (oauth-redirect.ts'deki paylaşılan cache üzerinden)
@@ -270,10 +267,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     });
 
-    void ensureAuthReady().then((readyAuth) => {
+    void Promise.all([ensureAuthReady(), loadAuthRuntime()]).then(([readyAuth, rt]) => {
       if (cancelled) return;
 
-      unsubscribe = onAuthStateChanged(readyAuth, (fbUser) => {
+      unsubscribe = rt.onAuthStateChanged(readyAuth, (fbUser) => {
         void (async () => {
           if (signingOutRef.current) {
             if (!fbUser) {
@@ -451,7 +448,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         void (async () => {
           signingOutRef.current = true;
           try {
-            const auth = getFirebaseAuth();
+            const auth = await getFirebaseAuthAsync();
             if (auth.currentUser) await firebaseSignOut(auth);
           } catch {
             // ignore
@@ -494,7 +491,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             : await fetchPanelSessionUser();
         if (!me && !other && (user || firebaseUser)) {
           try {
-            const auth = getFirebaseAuth();
+            const auth = await getFirebaseAuthAsync();
             if (auth.currentUser) await firebaseSignOut(auth);
           } catch {
             // ignore
@@ -687,6 +684,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error('Giriş gerekli');
       }
 
+      const { EmailAuthProvider } = await loadAuthRuntime();
       const credential = EmailAuthProvider.credential(
         fbUser.email,
         currentPassword

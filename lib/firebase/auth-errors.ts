@@ -1,4 +1,4 @@
-import { FirebaseError } from 'firebase/app';
+// SDK import edilmez: FirebaseError yerine `code` alanı okunur (aynı sonuç, ilk pakette SDK yok).
 
 export type AuthProviderId = 'google' | 'apple';
 
@@ -11,10 +11,7 @@ export function getFirebaseAuthErrorMessage(
   fallback: string,
   provider: AuthProviderId = 'google'
 ): string {
-  const code =
-    error instanceof FirebaseError
-      ? error.code
-      : (error as { code?: string })?.code;
+  const code = (error as { code?: unknown } | null)?.code;
 
   const name = providerLabel(provider);
 

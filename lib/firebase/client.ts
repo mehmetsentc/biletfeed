@@ -5,16 +5,9 @@ import {
   browserLocalPersistence,
   type Auth
 } from 'firebase/auth';
-import { getStorage, type FirebaseStorage } from 'firebase/storage';
+import { firebaseConfig, isFirebaseConfigured } from '@/lib/firebase/config';
 
-const firebaseConfig = {
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
-  authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
-  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
-  storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET,
-  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
-  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID
-};
+export { isFirebaseConfigured };
 
 function createFirebaseApp(): FirebaseApp {
   if (getApps().length > 0) {
@@ -25,7 +18,6 @@ function createFirebaseApp(): FirebaseApp {
 
 let app: FirebaseApp;
 let auth: Auth | undefined;
-let storage: FirebaseStorage;
 let persistenceReady: Promise<void> | undefined;
 
 export function getFirebaseApp(): FirebaseApp {
@@ -70,14 +62,3 @@ export async function ensureAuthReady(): Promise<Auth> {
   return instance;
 }
 
-export function getFirebaseStorage(): FirebaseStorage {
-  if (!storage) storage = getStorage(getFirebaseApp());
-  return storage;
-}
-
-export function isFirebaseConfigured(): boolean {
-  return Boolean(
-    process.env.NEXT_PUBLIC_FIREBASE_API_KEY &&
-      process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID
-  );
-}
