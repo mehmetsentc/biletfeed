@@ -2,6 +2,15 @@
 
 Kalıcı teknik ve ürün kararları. Yeni karar en üste eklenir. Çelişkide en güncel, kullanıcı onaylı karar geçerlidir.
 
+## 2026-12-08 — GÖREV 07.1: Feed güvenlik kararları (kullanıcı onaylı)
+- **AI tek başına yayınlayamaz** — kaynak sınıfı ne olursa olsun (owned/licensed dahil). Her AI haberi editör onayıyla yayınlanır.
+- **Onay içerikle bağlıdır:** önemli alan (başlık, metin, olgu, alıntı, kaynak, görsel, video, etkinlik, kategori/anlam) değişirse zamanlanmış onay düşer. Onay sunucuda doğrulanır; istemciden gelen onay bilgisine güvenilmez.
+- **İzin sınıfı ≠ kullanım hakkı:** haklar (otomatik erişim, metadata, tam metin, AI işleme, özgün haber, görsel, video, ticari, yayın, saklama) ayrı ayrı ve gerekçeyle açılır; doğrulanmamış kaynak otomatik yükseltilmez.
+- **AI bütçesi $1/gün, $15/ay tavandır;** kullanıcı onayı olmadan artırılmaz. Rezervasyon atomik; başarısız çağrı sıfır maliyet sayılmaz.
+- **Zamanlanmış cron'da AI varsayılan kapalı** (`FEED_DAILY_AI_DRAFTS=on` ile açılır); production'da `FEED_DAILY_AUTOPUBLISH=off`.
+- **Mevcut içerik toplu silinmez;** arşiv/düzeltme/görsel değişikliği ayrı onayla.
+- **Rollback yalnızca `FEED_DAILY_AUTOPUBLISH=off` sonrası derlenen dağıtımlara.**
+
 ## 2026-12-08 — GÖREV 07: Feed AI haber motoru
 - **Editoryal onay atlanamaz.** AI haberleri `review` durumunda oluşur; yayın veya zamanlama bir adminin onayıdır ve kimliği kaydedilir. Otomatik yayın varsayılan kapalıdır; yalnızca `FEED_DAILY_AUTOPUBLISH=on` + production + owned/licensed kaynak + temiz olgu kontrolü + kapak hakkı ile mümkündür.
 - **Kaynak erişimi ≠ yayın hakkı.** Her kaynağın izin sınıfı vardır (owned, licensed, press_release, facts_only, unverified, not_permitted). Değerlendirilmemiş kaynak yalnızca sinyaldir (başlık + bağlantı); AI ile otomatik yeniden yazılmaz, görseli kullanılmaz.

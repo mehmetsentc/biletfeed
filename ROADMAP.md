@@ -5,7 +5,7 @@
 ## Yayına alma (bu dal)
 - [x] `claude/beautiful-goldberg-saldk7` → `main` (production, 2026-12-06)
 - [ ] Bozuk feed kapaklarını yeniden üret (admin)
-- [ ] Admin → Feed → "Son 30 günü oluştur ve yayınla" çalıştır
+- [x] ~~Admin → Feed → "Son 30 günü oluştur ve yayınla" çalıştır~~ — GÖREV 07.1: bu işlem 06.12'de 706 haberi onaysız yayınladı; artık yalnızca taslak üretir. ÇALIŞTIRMAYIN (editör onayı olmadan).
 - [ ] Production'da `EINVOICE_PROVIDER` değerini doğrula (gib + kimlik bilgisi yoksa faturalar artık "skipped")
 
 ## Görev sırası (kullanıcı onaylı, 2026-12-07)
@@ -18,14 +18,24 @@
 - [~] **GÖREV 05** — Marka kimliği ve merkezi design system standardizasyonu (P2, aşağıda) — dal hazır, production onayı bekliyor
 - [ ] **GÖREV 06** — Harici etkinlik toplama, güncelleme ve doğrulama
 - [~] **GÖREV 07** — Feed AI eğlence haber motoru — dal `feat/gorev-07-ai-entertainment-feed` hazır (migration yok), Preview + production onayı bekliyor
-  - [ ] Production'da `FEED_DAILY_AUTOPUBLISH=off` (kullanıcı; onaysız yayın ve görsel kopyalama hemen durur)
+  - [x] Production'da `FEED_DAILY_AUTOPUBLISH=off` (GÖREV 07.1, 2026-12-08; `dpl_5AtyK6GCNQ5hKGrxFYeeJoTqx6CX`)
+  - [x] GÖREV 07.1 güvenlik hotfix'i: AI yayın yasağı, onay parmak izi, hak matrisi, bütçe rezervasyonu, cron AI pasif, SSRF, prompt injection
+  - [ ] **720 yayındaki haber için karar (kullanıcı onayı):** arşiv önerisi 101, olgu riski 399, görsel hakkı doğrulanmamış 358 kapak (`docs/reports/feed-icerik-incelemesi-2026-12-08.md`). Seçenek: hepsini `review`'a alıp editör onayıyla yeniden yayınlamak
+  - [ ] Aynalanmış üçüncü taraf kapakların marka kapağıyla değiştirilmesi (onaydan sonra; Firebase dosyası silinmeden önce referans kontrolü)
+  - [ ] **Basın bülteni akışı boşluğu:** organizatör/PR için bülten gönderme yolu yok; bülten yalnızca admin "yeni haber"/brief ile girilebiliyor. Yeni organizatör paneli YAPILMADI (kapsam dışı); öneri: admin'de "bülten" kaynak türü + görsel hakkı beyanı alanı. GÖREV 06'ya bağımlı değil
+  - [ ] Production DB doğrulama sorguları (Neon erişimi gelince; KB 05 → GÖREV 07.1)
+  - [ ] RSS: DNS rebinding penceresini kapatmak için IP sabitlemeli dispatcher (bilinen sınır)
   - [ ] Haber kaynakları için kullanım koşulu / robots / lisans değerlendirmesi (Türk RSS'leri, Pitchfork, Rolling Stone, NME, Billboard, Variety, MBW, Mixmag, RA, EDM.com, Beatport); ortaklık/lisans görüşmeleri
   - [ ] Basın bülteni gelen kutusu → `press_release` kaynağı
   - [ ] Feed bölüm kategorileri (Elektronik Müzik, Gece Hayatı, Kültür ve Sanat, Videolar, Magazin) admin tarafından açılması; şu an varsayılan kategorilere eşleniyor
   - [ ] Sosyal medya paylaşımı (X, Instagram, TikTok, Threads): yalnızca taslak metin mimarisi var; API anahtarı, hesap izni ve onay akışı gerekiyor
   - [ ] Ticketmaster Discovery API anahtarı (kullanıcı sağlayacak) — GÖREV 06 dalı
   - [ ] Production'dan önce mevcut AI haberlerinin olgu/görsel hakkı açısından gözden geçirilmesi (silme değil, gerekiyorsa arşiv)
-- [ ] **GÖREV 08** — Mobil, masaüstü, SEO, erişilebilirlik ve performans denetimi
+- [ ] **GÖREV 08** — Mobil, masaüstü, SEO, erişilebilirlik ve performans denetimi (yalnızca yol haritası; kod başlamadı)
+  - [ ] Feed: liste/detay sayfalarında LCP (kapak görseli boyutları, `sizes`), CLS (embed yer tutucuları), mobil tipografi
+  - [ ] SEO: NewsArticle/VideoObject şema doğrulaması, arşivlenen haberlerin sitemap ve 410/redirect davranışı, kanonik URL
+  - [ ] Erişilebilirlik: admin hak düğmeleri (aria-pressed, kontrast), klavye ile kaynak merkezi
+  - [ ] Performans: `/api/feed` imleç sayfalama önbelleği, ISR süreleri, görsel CDN
 
 ## GÖREV 01 sonrası izleme
 - [x] Preview'da smoke test (GET; Preview production verisini kullanıyor)

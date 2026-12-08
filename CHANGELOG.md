@@ -1,5 +1,19 @@
 # Değişiklik Günlüğü
 
+## 2026-12-08 — GÖREV 07.1 Feed güvenlik hotfix'i (dal `feat/gorev-07-ai-entertainment-feed`, migration yok)
+
+- **Production acil:** `FEED_DAILY_AUTOPUBLISH=off` (production) + main `7835bcb` yeniden dağıtım (`dpl_5AtyK6GCNQ5hKGrxFYeeJoTqx6CX`); cron'un keşif/AI/yayın/görsel aynalaması durdu.
+- AI üretimi içerik hiçbir otomasyonla yayınlanamaz; otomatik yayın yalnızca tam `on` + production.
+- Onay parmak izi: önemli değişiklikte zamanlanmış onay düşer; zamanlanmış haber onaysız görünmez; istemci onay alanı yazamaz.
+- Kaynak hak matrisi (9 hak + saklama süresi), gerekçe + audit, admin kaynak merkezinde hak düğmeleri.
+- AI bütçesi atomik rezervasyon; başarısız çağrının tahmini maliyeti defterde kalır.
+- Cron'da AI varsayılan pasif (`FEED_DAILY_AI_DRAFTS=on`); kuyruk atomik sahiplenme, en fazla 2 deneme, yarıda kalan öğe kurtarma; iç etkinliklerde günlük tekrar haber yok; yetersiz kaynakta AI taslağı yok.
+- RSS SSRF koruması (`fetchPublicText`), DOCTYPE/ENTITY reddi, bağlantı protokol doğrulaması; özel kaynakta IP/iç ağ/port reddi.
+- İstemler: kaynak verisi ayraçlı ve güvenilmez; asgari uzunluk yok; yorum olgudan ayrı. Olgu kontrolüne ay/fiyat/şehir/satış durumu eklendi, sınırlar belgelendi.
+- Feed gövdesinde `**kalın**` artık strong (91 haberde ham işaret görünüyordu); admin "Son 30 günü…" etiketi gerçek davranışa göre düzeltildi.
+- 720 yayındaki haberin salt okunur incelemesi (`docs/reports/`); veri değiştirilmedi.
+- Testler: 7835bcb tabanı 347 → 427 (80 yeni; değişen 3 entegrasyon testi; silinen yok); entegrasyon 29/29 yerel PostgreSQL.
+
 ## 2026-12-08 — GÖREV 07 Feed AI eğlence haber motoru, dal `feat/gorev-07-ai-entertainment-feed` (production'a ALINMADI, migration yok)
 
 - AI kullanım defteri ve günlük/aylık bütçe kapısı (`lib/ai/usage.ts`), sağlayıcı token kullanımı okunuyor.
