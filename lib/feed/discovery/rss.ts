@@ -3,6 +3,7 @@
  */
 import type { DiscoveredItem } from '@/lib/feed/ai-editor';
 import type { RssSource } from './sources';
+import { fetchPublicText, safeExternalLink } from '@/lib/security/safe-url';
 
 interface RssItem {
   title: string;
@@ -28,10 +29,12 @@ function parseRssXml(xml: string): RssItem[] {
       extractTag(block, 'summary') ||
       extractTag(block, 'content:encoded');
 
-    if (title && link) {
+    // Kaynak içeriği güvenilmezdir: yalnızca http(s) bağlantılar (javascript:, data: vb. reddedilir)
+    const safeLink = link ? safeExternalLink(decodeBasicEntities(link)) : null;
+    if (title && safeLink) {
       items.push({
-        title: stripHtml(title),
-        link: link.trim(),
+        title: stripHtml(title).slice(0, 300),
+        link: safeLink,
         description: stripHtml(description).slice(0, 600)
       });
     }
@@ -57,6 +60,10 @@ function extractTag(xml: string, tag: string): string {
   return '';
 }
 
+function decodeBasicEntities(value: string): string {
+  return value.replace(/&amp;/g, '&').trim();
+}
+
 function stripHtml(html: string): string {
   return html
     .replace(/<[^>]+>/g, ' ')
@@ -76,21 +83,24 @@ async function fetchRssFeed(source: RssSource): Promise<RssItem[]> {
   return parseRssXml(xml);
 }
 
-/** Ham RSS: 10 sn zaman aşımı, 2 MB üst sınır (hatalı/dev yanıtlar reddedilir). */
+/**
+ * Ham RSS (GÖREV 07.1): SSRF korumalı indirme (https, iç ağ/DNS, yönlendirme
+ * doğrulaması, akışta 2 MB sınırı, 10 sn). DOCTYPE/ENTITY içeren belgeler
+ * reddedilir (XXE / "billion laughs"); ayrıştırıcı zaten varlık genişletmez.
+ */
 async function fetchRssXml(source: RssSource): Promise<string> {
-  const response = await fetch(source.url, {
-    headers: { 'User-Agent': 'BiletFeed-Bot/1.0 (news aggregator)' },
-    signal: AbortSignal.timeout(10_000)
+  const xml = await fetchPublicText(source.url, {
+    userAgent: 'BiletFeed-Bot/1.0 (news aggregator)',
+    timeoutMs: 10_000,
+    maxBytes: 2_000_000
   });
-
-  if (!response.ok) {
-    throw new Error(`RSS ${response.status}: ${source.url}`);
-  }
-
-  const xml = await response.text();
-  if (xml.length > 2_000_000) throw new Error(`RSS yanıtı çok büyük: ${source.url}`);
-  if (!/<(rss|feed|rdf:RDF)[\s>]/i.test(xml)) throw new Error(`Geçersiz RSS yanıtı: ${source.url}`);
+  assertSafeFeedXml(xml);
   return xml;
+}
+
+export function assertSafeFeedXml(xml: string): void {
+  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('RSS belgesi DOCTYPE/ENTITY içeriyor — reddedildi');
+  if (!/<(rss|feed|rdf:RDF)[\s>]/i.test(xml)) throw new Error('Geçersiz RSS yanıtı');
 }
 
 /**

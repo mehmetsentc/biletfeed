@@ -7,6 +7,7 @@
  */
 import { Prisma } from '@prisma/client';
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
+import { isPrivateHostname } from '@/lib/security/safe-url';
 import {
   applyOverride,
   NEWS_LICENSES,
@@ -195,6 +196,11 @@ export async function addCustomNewsSource(
     throw new Error('Geçersiz URL');
   }
   if (parsed.protocol !== 'https:') throw new Error('Yalnızca https kaynak eklenebilir');
+  if (parsed.username || parsed.password) throw new Error('Kimlik bilgisi içeren adres eklenemez');
+  if (isPrivateHostname(parsed.hostname) || /^\d+\.\d+\.\d+\.\d+$/.test(parsed.hostname) || parsed.hostname.includes(':')) {
+    throw new Error('İç ağ / IP adresi kaynak olarak eklenemez');
+  }
+  if (parsed.port && parsed.port !== '443') throw new Error('Standart dışı port kabul edilmez');
   const id = `custom:${parsed.hostname.replace(/^www\./, '')}${parsed.pathname.replace(/\/+$/, '')}`.slice(0, 120);
   const existing = (await loadNewsSources()).find((s) => s.id === id || s.url === input.url);
   if (existing) throw new Error('Bu kaynak zaten kayıtlı');

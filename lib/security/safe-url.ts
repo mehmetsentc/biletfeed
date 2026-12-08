@@ -184,3 +184,79 @@ export async function fetchPublicImageBuffer(
   }
   throw new Error('Çok fazla yönlendirme');
 }
+
+
+/** Yanıt gövdesini akış halinde okur; sınır aşılırsa okumayı keser (dev yanıt belleği doldurmaz). */
+async function readBodyCapped(res: Response, maxBytes: number): Promise<Buffer> {
+  const declared = Number(res.headers.get('content-length') ?? '0');
+  if (declared > maxBytes) throw new Error('Yanıt çok büyük');
+  if (!res.body) return Buffer.alloc(0);
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error('Yanıt çok büyük');
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks);
+}
+
+/**
+ * GÖREV 07.1 — Herkese açık METİN kaynağını (RSS/Atom) güvenle indir:
+ * yalnızca https; iç ağ / localhost / metadata adresleri (DNS çözümlemesi dahil)
+ * reddedilir; her yönlendirme adımı yeniden doğrulanır (en fazla 3); gövde akış
+ * halinde boyut sınırıyla okunur; içerik türü metin/XML olmalıdır.
+ *
+ * Sınır: DNS kontrolü ile bağlantı arasındaki kısa pencerede (DNS rebinding)
+ * çözümleme değişebilir; özel bir dispatcher olmadan tamamen kapatılamaz.
+ * Bu nedenle yalnızca admin tarafından kayıtlı ve https kaynaklar çekilir.
+ */
+export async function fetchPublicText(
+  raw: string,
+  init: { timeoutMs?: number; userAgent?: string; maxBytes?: number; accept?: RegExp } = {}
+): Promise<string> {
+  const maxBytes = init.maxBytes ?? 2_000_000;
+  const accept = init.accept ?? /^(text\/|application\/(rss\+xml|atom\+xml|xml|rdf\+xml))/i;
+  let current = new URL(raw);
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    if (current.username || current.password) throw new Error('Kimlik bilgisi içeren adres reddedildi');
+    if (current.protocol !== 'https:') throw new Error('Yalnızca https kaynaklar');
+    await assertPublicFetchTarget(current);
+    const res = await fetch(current, {
+      redirect: 'manual',
+      signal: AbortSignal.timeout(init.timeoutMs ?? 10_000),
+      headers: { 'User-Agent': init.userAgent ?? 'BiletFeed-Bot/1.0', Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9' }
+    });
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location');
+      if (!location) throw new Error('Geçersiz yönlendirme');
+      current = new URL(location, current);
+      continue;
+    }
+    if (!res.ok) throw new Error(`Kaynak yanıtı ${res.status}`);
+    const type = (res.headers.get('content-type') ?? '').split(';')[0].trim();
+    if (type && !accept.test(type)) throw new Error(`Beklenmeyen içerik türü: ${type}`);
+    const buf = await readBodyCapped(res, maxBytes);
+    return buf.toString('utf8');
+  }
+  throw new Error('Çok fazla yönlendirme');
+}
+
+/** Kullanıcı/kaynak kaynaklı bağlantı yalnızca http(s) ve kimlik bilgisi içermiyorsa kabul edilir. */
+export function safeExternalLink(raw: string): string | null {
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    if (u.username || u.password) return null;
+    if (isPrivateHostname(u.hostname)) return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
