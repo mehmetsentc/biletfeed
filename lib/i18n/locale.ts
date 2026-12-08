@@ -6,6 +6,13 @@ export type AppLocale = (typeof SUPPORTED_LOCALES)[number];
 
 export const DEFAULT_LOCALE: AppLocale = 'en';
 
+/**
+ * Accept-Language hiç gönderilmediğinde (arama motoru tarayıcıları, önizleme botları)
+ * sitenin birincil dili. hreflang/canonical Türkçe sayfayı işaret ettiği için tarayıcının
+ * İngilizce HTML indekslemesini önler (GÖREV 08 SEO). Desteklenmeyen diller hâlâ → en.
+ */
+export const PRIMARY_LOCALE: AppLocale = 'tr';
+
 export const LOCALE_HTML_LANG: Record<AppLocale, string> = {
   tr: 'tr',
   en: 'en',
@@ -26,7 +33,7 @@ export function isAppLocale(value: string | null | undefined): value is AppLocal
 export function resolveLocaleFromAcceptLanguage(
   header: string | null | undefined
 ): AppLocale {
-  if (!header?.trim()) return DEFAULT_LOCALE;
+  if (!header?.trim()) return PRIMARY_LOCALE;
 
   const parts = header.split(',').map((part) => {
     const [tag, ...params] = part.trim().split(';');
