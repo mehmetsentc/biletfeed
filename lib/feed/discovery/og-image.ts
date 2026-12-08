@@ -11,6 +11,7 @@ export async function fetchOgImage(url: string): Promise<string | null> {
     // GÖREV 07.2: ham fetch yerine IP sabitlemeli, iç ağ/metadata korumalı istemci (SSRF + DNS rebinding).
     const response = await pinnedFetch(url, {
       timeoutMs: 8_000,
+      log: { policy: 'og-image' },
       maxBytes: 1_000_000,
       maxRedirects: 3,
       headers: {
