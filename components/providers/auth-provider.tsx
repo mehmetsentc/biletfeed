@@ -46,6 +46,7 @@ import {
 } from '@/lib/auth/global-logout';
 import { clearAllServerSessions } from '@/lib/auth/clear-server-sessions';
 import { isGateAuthContext, isPanelAuthContext } from '@/lib/auth/panel-auth-context';
+import { detectNativeAppSync } from '@/lib/tracking/platform';
 import {
   fetchPanelSessionUser,
   fetchSessionUser
@@ -253,7 +254,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       };
       const check = () =>
         shouldLoadAuthSdkNow({
-          isNative: !!(window as unknown as Record<string, unknown>)['Capacitor'],
+          // window.Capacitor web'de de tanımlı (@capacitor/core); yalnızca gerçek native kabuk sayılır
+          isNative: detectNativeAppSync(),
           isGateOrPanel: isGateAuthContext() || isPanelAuthContext(),
           oauthRedirectPending: isOAuthRedirectPending(),
           hasPersistedFirebaseUser,
