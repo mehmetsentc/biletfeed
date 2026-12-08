@@ -20,10 +20,14 @@ import { buildOrganizationSchema, buildWebsiteSchema } from '@/lib/seo/schemas';
 import { Suspense } from 'react';
 import './globals.css';
 
+// Inter yalnızca yedek (font yığını: Geist → Inter → sistem). Geist TR/DE/RU glif
+// kümesinin tamamını kapsadığı için Inter normalde hiç çizilmez; preload edilmesi
+// her sayfada ~152 KB kullanılmayan font indirmesine yol açıyordu (GÖREV 08.1).
 const inter = Inter({
   subsets: ['latin', 'latin-ext', 'cyrillic'],
   variable: '--font-inter',
-  display: 'swap'
+  display: 'swap',
+  preload: false
 });
 
 export const metadata: Metadata = {
