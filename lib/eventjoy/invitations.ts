@@ -1,5 +1,5 @@
 import { randomBytes } from 'crypto';
-import { redis } from '@/lib/redis';
+import { getRedisClient } from '@/lib/redis';
 import { getSiteUrl } from '@/lib/config/domain';
 
 const REDIS_PREFIX = 'eventjoy:invite:';
@@ -68,7 +68,9 @@ export async function getEventJoyInvitation(
   if (!sanitized) return null;
 
   try {
-    const stored = await redis.get<EventJoyPublicInvitation>(redisKey(sanitized));
+    const client = getRedisClient();
+    if (!client) throw new Error('Redis yapılandırılmamış');
+    const stored = await client.get<EventJoyPublicInvitation>(redisKey(sanitized));
     return parseStored(stored);
   } catch {
     if (process.env.NODE_ENV !== 'production') {
@@ -99,7 +101,11 @@ export async function publishEventJoyInvitation(
   };
 
   try {
-    await redis.set(redisKey(token), invitation, { ex: TTL_SECONDS });
+    const client = getRedisClient();
+    // Yapılandırma yoksa production'da fail-closed (aşağıdaki catch hata fırlatır);
+    // geliştirmede bellek içi devStore kullanılır — instance başına, kalıcı değil.
+    if (!client) throw new Error('Redis yapılandırılmamış');
+    await client.set(redisKey(token), invitation, { ex: TTL_SECONDS });
   } catch {
     if (process.env.NODE_ENV !== 'production') {
       devStore.set(token, invitation);
