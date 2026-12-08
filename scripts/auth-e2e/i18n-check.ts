@@ -103,15 +103,21 @@ async function main() {
   await page.goto(`${BASE}/`, { waitUntil: 'load', timeout: 90000 });
   await settle();
   const before = await page.evaluate(() => document.documentElement.lang);
-  await page.setExtraHTTPHeaders({ 'Accept-Language': ACCEPT.ru });
-  await page.reload({ waitUntil: 'load', timeout: 90000 });
-  await settle();
-  const after = await page.evaluate(() => document.documentElement.lang);
-  const afterText = await page.evaluate(() => document.body.innerText);
-  await page.goto(`${BASE}/feed`, { waitUntil: 'load', timeout: 90000 });
-  await settle();
-  const persisted = await page.evaluate(() => document.documentElement.lang);
-  out.switch = { method: 'Accept-Language tr→ru + yenileme', before, after, persisted, cyrillicVisible: /[а-яА-Я]/.test(afterText), pageErrors: errs.length };
+  // Chromium bağlamın locale'ini Accept-Language'e uygular; cihaz dili değişimi =
+  // aynı çerezlerle (storageState) ru dilli yeni bağlam.
+  const state = await ctx.storageState();
+  const ctxRu = await browser.newContext({ locale: 'ru', extraHTTPHeaders: { 'Accept-Language': ACCEPT.ru }, storageState: state });
+  const pageRu = await ctxRu.newPage();
+  pageRu.on('pageerror', (e) => errs.push(e.message));
+  await pageRu.goto(`${BASE}/`, { waitUntil: 'load', timeout: 90000 });
+  await pageRu.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => undefined);
+  const after = await pageRu.evaluate(() => document.documentElement.lang);
+  const afterText = await pageRu.evaluate(() => document.body.innerText);
+  await pageRu.goto(`${BASE}/feed`, { waitUntil: 'load', timeout: 90000 });
+  const persisted = await pageRu.evaluate(() => document.documentElement.lang);
+  const cookieAfter = (await ctxRu.cookies()).find((c) => c.name === 'bf-locale')?.value;
+  await ctxRu.close();
+  out.switch = { method: 'cihaz dili tr→ru (aynı çerezler)', before, after, persisted, cookieAfter, cyrillicVisible: /[а-яА-Я]/.test(afterText), pageErrors: errs.length };
   console.log(LABEL, 'switch', JSON.stringify(out.switch));
   await browser.close();
   writeFileSync(OUT, JSON.stringify({ label: LABEL, base: BASE, out }, null, 2));
