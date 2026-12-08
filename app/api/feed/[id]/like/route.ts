@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { isSameOriginRequest } from '@/lib/auth/csrf';
 import { verifySessionCookie } from '@/lib/auth/session';
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
-import { toggleFeedLike } from '@/lib/services/feed';
+import { toggleFeedLike, FeedPostNotPublicError } from '@/lib/services/feed';
 import { rateLimitOrNull } from '@/lib/security/rate-limit';
 
 type Params = { params: Promise<{ id: string }> };
@@ -29,6 +29,13 @@ export async function POST(request: NextRequest, { params }: Params) {
   if (!userId) return NextResponse.json({ error: 'Giriş gerekli' }, { status: 401 });
 
   const { id } = await params;
-  const result = await toggleFeedLike(id, userId);
-  return NextResponse.json(result);
+  try {
+    const result = await toggleFeedLike(id, userId);
+    return NextResponse.json(result);
+  } catch (err) {
+    if (err instanceof FeedPostNotPublicError) {
+      return NextResponse.json({ error: 'Haber bulunamadı' }, { status: 404 });
+    }
+    throw err;
+  }
 }

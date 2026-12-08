@@ -129,3 +129,15 @@ SELECT count(*) FROM feed_posts WHERE status='published' AND deleted_at IS NULL
 -- Kapak kaynağı dağılımı
 SELECT ai_metadata->>'coverSource' AS src, count(*) FROM feed_posts WHERE status='published' GROUP BY 1;
 ```
+
+## GÖREV 07.2 — Editoryal kurtarma (2026-12-08)
+
+- Manifest: `lib/feed/recovery/manifest-2026-12-08.json` (720 ID, grup + sınıf + gerekçe + bayrak). Karar kuralları: `lib/feed/recovery/plan.ts` (`classifyRecoveryRow`).
+- Servis: `lib/services/feed-recovery.ts` — `planEditorialRecovery(reportId, group?)` salt okunur; `applyEditorialRecovery` planHash + onay ifadesi (`YAYINDAN KALDIR VE INCELEMEYE AL`), parti 50 (≤100), 200 sn bütçe, satır bazlı iyimser kilit, Preview'da yazım engelli; `decideRecoveredPost` (yeniden yayın / arşiv / not).
+- API: `GET/POST /api/admin/feed/recovery` (`feed.view` / `feed.manage`); her parti sonrası `/feed`, `/`, `/sitemap.xml`, `/feed/{slug}` revalidate.
+- Admin: `/admin/feed` üstünde inceleme merkezi; `/api/admin/feed` filtreleri `review`, `origin`, `source`, `categoryId`, `from`, `to`, `skip`.
+- Kayıtlar `aiMetadata` içinde: `recovery` (önceki durum, tarih, hash, batch, kim), `editorialReview` (sınıf, kontrol listesi, doğrulama), `editorialHistory` (≤30). Bunlar herkese açık yanıtlarda gösterilmez (`SERVER_ONLY_META_KEYS`).
+- Metin/kapak düzenlemeleri `lastEditedAt/lastEditedBy` ile damgalanır (eşzamanlı editör tespiti).
+- Herkese açık kapı: `publishedWithImageWhere` üst düzey OR/AND **içermemeli** (çağıranlar kendi OR'larını ekliyor) — `lib/services/feed-visibility.test.ts`.
+- Entegrasyon testi: `lib/services/feed-recovery.integration.test.ts` (11 test).
+- SSRF/DNS rebinding: `docs/security/ssrf-dns-pinning.md` (dal `fix/gorev-07-2-ssrf-dns-pinning`).

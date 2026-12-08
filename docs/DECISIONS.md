@@ -2,6 +2,12 @@
 
 Kalıcı teknik ve ürün kararları. Yeni karar en üste eklenir. Çelişkide en güncel, kullanıcı onaylı karar geçerlidir.
 
+## 2026-12-08 — GÖREV 07.2: Editoryal kurtarma ve sunucu tarafı istekler (kullanıcı onaylı)
+- **Toplu editoryal işlem yalnızca sabit ID manifestiyle** yapılır (sorgu filtresiyle hedef seçilmez); önce salt okunur dry-run, sonra aynı planHash + onay ifadesi; gruplar (A 706 / B 14) ayrı onaylanır.
+- **Yayından kaldırma = `review` durumu**, silme değil; ID/slug/tarih/ilişkiler korunur, yeniden yayın aynı slug ve orijinal tarihle. Eski URL'ler anasayfaya yönlendirilmez (404).
+- Rapordan sonra editörün dokunduğu haber otomatik işlenmez, ayrı incelemeye kalır. AI yeniden değerlendirmede karar vermez.
+- **Sunucu tarafı dış istekler IP sabitlemeli istemciyle** (`pinnedFetch`): yalnızca https/443, tüm DNS sonuçları doğrulanır, TLS kapatılmaz; sabitleme yapılamıyorsa istek başarısızdır. Ücretli vekil kullanılmaz.
+
 ## 2026-12-08 — GÖREV 07.1: Feed güvenlik kararları (kullanıcı onaylı)
 - **AI tek başına yayınlayamaz** — kaynak sınıfı ne olursa olsun (owned/licensed dahil). Her AI haberi editör onayıyla yayınlanır.
 - **Onay içerikle bağlıdır:** önemli alan (başlık, metin, olgu, alıntı, kaynak, görsel, video, etkinlik, kategori/anlam) değişirse zamanlanmış onay düşer. Onay sunucuda doğrulanır; istemciden gelen onay bilgisine güvenilmez.
