@@ -39,7 +39,7 @@ export default function MobileAppInfoPage() {
             <dd>
               <a
                 href={`mailto:${mobileAppConfig.supportEmail}`}
-                className="font-medium text-primary hover:underline"
+                className="font-medium text-accent-ink underline underline-offset-2"
               >
                 {mobileAppConfig.supportEmail}
               </a>
@@ -52,25 +52,25 @@ export default function MobileAppInfoPage() {
         <h2 className="text-xl font-semibold">Yasal & Gizlilik</h2>
         <ul className="list-inside list-disc space-y-2 text-sm">
           <li>
-            <Link href="/gizlilik" className="text-primary hover:underline">
+            <Link href="/gizlilik" className="text-accent-ink underline underline-offset-2">
               Gizlilik Politikası
             </Link>
           </li>
           <li>
-            <Link href="/kosullar" className="text-primary hover:underline">
+            <Link href="/kosullar" className="text-accent-ink underline underline-offset-2">
               Kullanım Koşulları
             </Link>
           </li>
           <li>
             <Link
               href="/kullanici-sozlesmesi"
-              className="text-primary hover:underline"
+              className="text-accent-ink underline underline-offset-2"
             >
               Kullanıcı Sözleşmesi
             </Link>
           </li>
           <li>
-            <Link href="/cerezler" className="text-primary hover:underline">
+            <Link href="/cerezler" className="text-accent-ink underline underline-offset-2">
               Çerez Politikası
             </Link>
           </li>
@@ -83,7 +83,7 @@ export default function MobileAppInfoPage() {
           Hesabınızı kalıcı olarak silmek için{' '}
           <a
             href={`mailto:${mobileAppConfig.supportEmail}?subject=Hesap%20Silme%20Talebi`}
-            className="text-primary hover:underline"
+            className="text-accent-ink underline underline-offset-2"
           >
             {mobileAppConfig.supportEmail}
           </a>{' '}

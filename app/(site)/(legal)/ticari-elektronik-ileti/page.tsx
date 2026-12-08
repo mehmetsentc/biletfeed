@@ -86,7 +86,7 @@ export default function TicariElektronikIletiPage() {
               <tr>
                 <td><strong>E-posta</strong></td>
                 <td>
-                  <a href="mailto:destek@biletfeed.com" className="text-primary">
+                  <a href="mailto:destek@biletfeed.com" className="font-medium text-accent-ink underline underline-offset-2">
                     destek@biletfeed.com
                   </a>
                 </td>
@@ -118,11 +118,11 @@ export default function TicariElektronikIletiPage() {
 
           <p>
             Detaylı bilgi için{' '}
-            <Link href="/acik-riza-beyani" className="text-primary">
+            <Link href="/acik-riza-beyani" className="font-medium text-accent-ink underline underline-offset-2">
               Açık Rıza Beyanı
             </Link>{' '}
             ve{' '}
-            <Link href="/gizlilik" className="text-primary">
+            <Link href="/gizlilik" className="font-medium text-accent-ink underline underline-offset-2">
               Gizlilik Politikası
             </Link>{' '}
             sayfalarımızı inceleyebilirsiniz.

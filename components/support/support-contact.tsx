@@ -14,7 +14,7 @@ export async function SupportContactPage() {
       <div>
         <Link
           href={supportHref('/')}
-          className="text-sm font-medium text-zinc-700 hover:text-[var(--bf-neon-pressed)] hover:underline"
+          className="text-sm font-medium text-zinc-700 hover:text-black hover:underline"
         >
           ← Destek merkezi
         </Link>
@@ -55,7 +55,7 @@ export async function SupportContactPage() {
           </div>
           <a
             href={`mailto:${companyLegal.email}?subject=Destek%20Talebi`}
-            className="block text-center text-sm font-medium text-zinc-700 hover:text-[var(--bf-neon-pressed)] hover:underline"
+            className="block text-center text-sm font-medium text-zinc-700 hover:text-black hover:underline"
           >
             E-posta ile yazın →
           </a>

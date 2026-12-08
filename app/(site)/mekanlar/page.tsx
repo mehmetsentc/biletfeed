@@ -42,10 +42,10 @@ export default async function VenuesPage() {
                 <div className="min-w-0 flex-1">
                   <h2 className="text-lg font-bold">{venue.name}</h2>
                   <p className="mt-2 flex items-center gap-2 text-sm text-muted-foreground">
-                    <MapPin className="size-4 shrink-0 text-primary/80" strokeWidth={1.75} />
+                    <MapPin className="size-4 shrink-0 text-accent-ink/80" strokeWidth={1.75} />
                     {venue.address}, {venue.city}
                   </p>
-                  <p className="mt-2 flex items-center gap-2 text-sm font-medium text-primary">
+                  <p className="mt-2 flex items-center gap-2 text-sm font-medium text-accent-ink">
                     <CalendarDays className="size-4 shrink-0" strokeWidth={1.75} />
                     {venue.eventCount} etkinlik ·{' '}
                     {venue.capacity.toLocaleString('tr-TR')} kapasite

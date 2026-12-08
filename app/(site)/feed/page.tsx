@@ -60,7 +60,7 @@ export default async function FeedPage({ searchParams }: Props) {
     <div className="bg-background">
       <section className="border-b border-border bg-gradient-to-b from-card/80 to-background pb-5 pt-5 md:pb-7 md:pt-8">
         <div className="container mx-auto px-4">
-          <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-primary">
+          <p className="text-[11px] font-bold uppercase tracking-[0.22em] text-accent-ink">
             BiletFeed
           </p>
           <h1 className="mt-2 text-[1.75rem] font-extrabold tracking-tight text-foreground sm:text-3xl md:text-4xl">

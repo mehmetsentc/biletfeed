@@ -130,11 +130,11 @@ export default function SSSPage() {
             <p className="font-medium">Sorunuz burada yanıt bulamadı mı?</p>
             <p className="mt-1 text-sm text-muted-foreground">
               Bize{' '}
-              <a href="mailto:destek@biletfeed.com" className="text-primary font-medium">
+              <a href="mailto:destek@biletfeed.com" className="font-medium text-accent-ink underline underline-offset-2">
                 destek@biletfeed.com
               </a>{' '}
               adresinden veya{' '}
-              <Link href="/iletisim" className="text-primary font-medium">
+              <Link href="/iletisim" className="font-medium text-accent-ink underline underline-offset-2">
                 İletişim
               </Link>{' '}
               sayfamızdan ulaşabilirsiniz.
