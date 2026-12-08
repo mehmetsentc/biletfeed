@@ -1,6 +1,10 @@
 /**
- * BiletFeed Design System v2 — CSS token kaynağı
- * Marka: Neon Lime (#DFFF00) + Siyah / Beyaz / Gri
+ * BiletFeed Design System v3 — TEK CSS token kaynağı (GÖREV 05, 2026-12-08)
+ * Resmi marka: Primary Neon Lime #D9F61A · Brand Black #000000 · Brand White #FFFFFF
+ * (orijinal logo dosyalarından; eski #DFFF00 ve #FF8A00 kullanılmaz).
+ * TS tarafı (e-posta, SVG, PDF, manifest) lib/config/design-tokens.ts → brand
+ * sabitlerini kullanır; değerler burada ve orada AYNI olmalıdır
+ * (lib/config/design-tokens.test.ts kontrol eder).
  * Referans: Apple × Linear × Stripe × Nothing × Arc — minimal, premium, dark-first.
  * Neon SADECE vurgu içindir: primary button, seçili tab, aktif nav, fiyat, CTA,
  * aktif ikon, focus, checkbox/radio/switch, progress, loading, premium rozet.
@@ -9,15 +13,15 @@
 
 :root {
   /* ── Neon accent (logo-derived) — TEK vurgu rengi ── */
-  --bf-neon: #dfff00;
-  --bf-neon-hover: #f0ff33;
-  --bf-neon-pressed: #c9e800;
-  --bf-neon-light-surface: #f8ffd9;
-  --bf-neon-soft-border: #eaf6a8;
-  --bf-neon-transparent: rgba(223, 255, 0, 0.08);
-  --bf-neon-focus-ring: rgba(223, 255, 0, 0.35);
-  --bf-neon-glow: rgba(223, 255, 0, 0.25);
-  --bf-neon-on: #050505; /* neon zemin üzerinde metin/ikon — her zaman siyah */
+  --bf-neon: #d9f61a;
+  --bf-neon-hover: #e1f848; /* %20 beyaz karışım */
+  --bf-neon-pressed: #bfd817; /* %12 siyah karışım */
+  --bf-neon-light-surface: #fbfee8;
+  --bf-neon-soft-border: #f2fcaf;
+  --bf-neon-transparent: rgba(217, 246, 26, 0.08);
+  --bf-neon-focus-ring: rgba(217, 246, 26, 0.45);
+  --bf-neon-glow: rgba(217, 246, 26, 0.25);
+  --bf-neon-on: #000000; /* neon zemin üzerinde metin/ikon — her zaman siyah (17,2:1) */
 
   /* ── Neon scale (geriye dönük uyumluluk — eski --bf-orange-* adları) ──
      Not: 700-950 basamakları SADECE dekoratif/legacy referanslar için var;
@@ -55,7 +59,7 @@
   --bf-gray-700: #3a3a3a;
   --bf-gray-800: #242424;
   --bf-gray-900: #111111;
-  --bf-black: #050505;
+  --bf-black: #000000;
 
   /* ── Light surfaces ── */
   --bf-bg: #ffffff;
@@ -68,14 +72,14 @@
   --bf-secondary-bg: #fafafa;
   --bf-muted-surface: #f7f7f7;
 
-  /* ── Text ── */
-  --bf-text: #050505;
+  /* ── Text ── (beyaz zeminde: foreground 21:1, secondary 7,5:1, muted 4,7:1) */
+  --bf-text: #000000;
   --bf-text-secondary: #555555;
-  --bf-text-muted: #777777;
+  --bf-text-muted: #737373;
   --bf-text-disabled: #b4b4b4;
   --bf-text-inverse: #ffffff;
   --bf-text-link: var(--bf-text);
-  --bf-text-link-hover: var(--bf-neon-pressed);
+  --bf-text-link-hover: var(--bf-text); /* neon açık zeminde metin olamaz */
 
   /* Vurgu metni — neon açık zeminde OKUNMAZ (WCAG başarısız), bu yüzden
      "metin olarak" aksan rengi ayrı bir token: açık zeminde nötr, koyu
@@ -83,14 +87,22 @@
   --bf-accent-ink: var(--bf-text);
 
   /* ── Status (fonksiyonel — dekoratif değil, marka kuralının dışında) ── */
-  --bf-success: #16a34a;
+  --bf-success: #15803d; /* beyaz metinle 5,0:1 */
   --bf-success-soft: #dcfce7;
-  --bf-warning: #d97706;
+  --bf-warning: #d97706; /* semantik uyarı — dolgu; üzerine SİYAH metin (7:1) */
+  --bf-warning-text: #b45309; /* açık zeminde uyarı metni (5,0:1) */
   --bf-warning-soft: #fef3c7;
   --bf-danger: #dc2626;
   --bf-danger-soft: #fee2e2;
   --bf-info: #2563eb;
   --bf-info-soft: #dbeafe;
+
+  /* ── Etkileşim durumları (nötr) ── */
+  --bf-hover-surface: rgba(0, 0, 0, 0.04);
+  --bf-active-surface: rgba(0, 0, 0, 0.08);
+  --bf-disabled-surface: #f2f2f2;
+  /* Odak halkası: açık zeminde SİYAH iç halka (erişilebilir) + neon dış hale (marka) */
+  --bf-focus-ring: #000000;
 
   /* ── Spacing (tercih edilen adımlar: 24/32/40/48/64 → Tailwind p-6/8/10/12/16) ── */
   --space-1: 4px;
@@ -121,9 +133,10 @@
   --shadow-card: 0 1px 2px rgba(5, 5, 5, 0.03), 0 12px 32px rgba(5, 5, 5, 0.05);
   --shadow-card-hover: 0 20px 48px rgba(5, 5, 5, 0.09);
   --shadow-glass: 0 4px 20px rgba(5, 5, 5, 0.05);
-  --shadow-focus: 0 0 0 3px var(--bf-neon-focus-ring);
+  --shadow-focus: 0 0 0 2px var(--bf-focus-ring), 0 0 0 5px var(--bf-neon-focus-ring);
   --shadow-focus-glow:
-    0 0 0 3px var(--bf-neon-focus-ring),
+    0 0 0 2px var(--bf-focus-ring),
+    0 0 0 5px var(--bf-neon-focus-ring),
     0 4px 20px var(--bf-neon-glow);
 
   /* ── Glass ── */
@@ -157,10 +170,25 @@
   --success: var(--bf-success);
   --success-foreground: var(--bf-text-inverse);
   --warning: var(--bf-warning);
+  --warning-foreground: var(--bf-black);
   --info: var(--bf-info);
+  --info-foreground: var(--bf-text-inverse);
+  --information: var(--info);
+  --error: var(--bf-danger);
+  --error-foreground: var(--bf-text-inverse);
   --border: var(--bf-border);
   --input: var(--bf-gray-200);
-  --ring: var(--bf-neon-pressed);
+  --ring: var(--bf-focus-ring);
+
+  /* ── Merkezi semantik token'lar (GÖREV 05) — yeni kod bunları kullanır ── */
+  --surface: var(--bf-surface);
+  --primary-hover: var(--bf-neon-hover);
+  --primary-active: var(--bf-neon-pressed);
+  --hover: var(--bf-hover-surface);
+  --active: var(--bf-active-surface);
+  --focus-ring: var(--bf-focus-ring);
+  --disabled: var(--bf-disabled-surface);
+  --disabled-foreground: var(--bf-text-disabled);
 
   /* Brand aliases */
   --brand-orange: var(--bf-neon);
@@ -179,10 +207,10 @@
   --header-border: #ececec;
   --header-hover: rgba(5, 5, 5, 0.04);
   --header-btn-outline: var(--bf-gray-200);
-  --header-accent: var(--bf-neon-pressed);
+  --header-accent: var(--bf-text);
 
   /* Admin sidebar */
-  --admin-sidebar-bg: #050505;
+  --admin-sidebar-bg: #000000;
   --admin-sidebar-fg: rgba(255, 255, 255, 0.72);
   --admin-sidebar-fg-active: #ffffff;
   --admin-sidebar-border: #232323;
@@ -195,7 +223,7 @@
   --events-accent: var(--bf-neon);
 
   /* Category badges — tek marka vurgusu (tüm kategoriler için) */
-  --category-accent: var(--bf-neon-pressed);
+  --category-accent: var(--bf-accent-ink);
   --category-muzik: var(--category-accent);
   --category-konser: var(--category-accent);
   --category-party: var(--category-accent);
@@ -214,8 +242,8 @@
 
   /* Organizatör panel (Linear + Stripe) */
   --organizer-shell-bg: var(--bf-bg);
-  --organizer-header-bg: #050505;
-  --organizer-sidebar-bg: #050505;
+  --organizer-header-bg: #000000;
+  --organizer-sidebar-bg: #000000;
   --organizer-sidebar-active: #111111;
   --organizer-sidebar-hover: rgba(255, 255, 255, 0.06);
   --organizer-chrome-fg: rgba(255, 255, 255, 0.88);
@@ -236,15 +264,15 @@
   --sidebar-accent: var(--bf-neon-light-surface);
   --sidebar-accent-foreground: var(--bf-text);
   --sidebar-border: var(--bf-border);
-  --sidebar-ring: var(--bf-neon-pressed);
+  --sidebar-ring: var(--bf-focus-ring);
 }
 
 .dark {
-  --bf-bg: #050505;
+  --bf-bg: #000000;
   --bf-surface: #0b0b0b;
   --bf-card: #111111;
-  --bf-sidebar: #050505;
-  --bf-navbar: #050505;
+  --bf-sidebar: #000000;
+  --bf-navbar: #000000;
   --bf-border: #232323;
   --bf-input-bg: #111111;
   --bf-secondary-bg: #111111;
@@ -252,11 +280,18 @@
 
   --bf-text: #ffffff;
   --bf-text-secondary: #bdbdbd;
-  --bf-text-muted: #808080;
+  --bf-text-muted: #8a8a8a;
   --bf-text-disabled: #5a5a5a;
   --bf-text-link: var(--bf-text);
   --bf-text-link-hover: var(--bf-neon);
   --bf-accent-ink: var(--bf-neon);
+
+  --bf-success: #22c55e;
+  --bf-warning-text: #fbbf24;
+  --bf-hover-surface: rgba(255, 255, 255, 0.06);
+  --bf-active-surface: rgba(255, 255, 255, 0.1);
+  --bf-disabled-surface: #1a1a1a;
+  --bf-focus-ring: var(--bf-neon);
 
   /* Soft status surfaces — dark'ta pastel açık zeminleri koyulaştır */
   --bf-success-soft: rgba(22, 163, 74, 0.18);
@@ -264,9 +299,9 @@
   --bf-danger-soft: rgba(220, 38, 38, 0.2);
   --bf-info-soft: rgba(37, 99, 235, 0.2);
 
-  --bf-orange-soft: rgba(223, 255, 0, 0.14);
-  --bf-orange-surface: rgba(223, 255, 0, 0.08);
-  --bf-orange-border: rgba(223, 255, 0, 0.28);
+  --bf-orange-soft: rgba(217, 246, 26, 0.14);
+  --bf-orange-surface: rgba(217, 246, 26, 0.08);
+  --bf-orange-border: rgba(217, 246, 26, 0.28);
 
   /* Dark'ta kart gölgesi YOK — 1px border ile ince yükselti */
   --shadow-xs: none;
@@ -276,7 +311,7 @@
   --shadow-card: none;
   --shadow-card-hover: none;
 
-  --glass-bg: rgba(5, 5, 5, 0.72);
+  --glass-bg: rgba(0, 0, 0, 0.72);
   --glass-border: rgba(255, 255, 255, 0.08);
 
   --background: var(--bf-bg);
@@ -291,16 +326,17 @@
   --secondary-foreground: var(--bf-text);
   --muted: var(--bf-muted-surface);
   --muted-foreground: var(--bf-text-secondary);
-  --accent: rgba(223, 255, 0, 0.1);
-  --accent-foreground: var(--bf-neon-on);
+  --accent: rgba(217, 246, 26, 0.1);
+  --accent-foreground: var(--bf-neon);
   --border: var(--bf-border);
   --input: var(--bf-gray-700);
-  --ring: var(--bf-neon);
+  --ring: var(--bf-focus-ring);
+  --success-foreground: var(--bf-black);
 
   --brand-surface: var(--bf-bg);
   --brand-hero: var(--bf-bg);
 
-  --header-bg: rgba(5, 5, 5, 0.72);
+  --header-bg: rgba(0, 0, 0, 0.72);
   --header-bg-solid: var(--bf-navbar);
   --header-fg: var(--bf-text);
   --header-fg-muted: var(--bf-text-muted);
@@ -312,8 +348,9 @@
   --ticket-page-bg: var(--bf-bg);
   --ticket-card-bg: var(--bf-card);
 
-  --sidebar-accent: rgba(223, 255, 0, 0.1);
+  --sidebar-accent: rgba(217, 246, 26, 0.1);
   --sidebar-accent-foreground: var(--bf-neon);
+  --category-accent: var(--bf-neon);
 }
 
 /**
@@ -333,13 +370,19 @@
   --bf-secondary-bg: #fafafa;
   --bf-muted-surface: #f7f7f7;
 
-  --bf-text: #050505;
+  --bf-text: #000000;
   --bf-text-secondary: #555555;
-  --bf-text-muted: #777777;
+  --bf-text-muted: #737373;
   --bf-text-disabled: #b4b4b4;
   --bf-text-link: var(--bf-text);
-  --bf-text-link-hover: var(--bf-neon-pressed);
+  --bf-text-link-hover: var(--bf-text);
   --bf-accent-ink: var(--bf-text);
+  --bf-success: #15803d;
+  --bf-warning-text: #b45309;
+  --bf-hover-surface: rgba(0, 0, 0, 0.04);
+  --bf-active-surface: rgba(0, 0, 0, 0.08);
+  --bf-disabled-surface: #f2f2f2;
+  --bf-focus-ring: #000000;
 
   --bf-success-soft: #dcfce7;
   --bf-warning-soft: #fef3c7;
@@ -375,7 +418,9 @@
   --accent-foreground: var(--bf-text);
   --border: var(--bf-border);
   --input: var(--bf-gray-200);
-  --ring: var(--bf-neon-pressed);
+  --ring: var(--bf-focus-ring);
+  --success-foreground: var(--bf-text-inverse);
+  --category-accent: var(--bf-accent-ink);
 
   --brand-surface: var(--bf-bg);
   --brand-hero: var(--bf-bg);
@@ -387,7 +432,7 @@
   --header-border: #ececec;
   --header-hover: rgba(5, 5, 5, 0.04);
   --header-btn-outline: var(--bf-gray-200);
-  --header-accent: var(--bf-neon-pressed);
+  --header-accent: var(--bf-text);
 
   --sidebar: var(--bf-sidebar);
   --sidebar-foreground: var(--bf-text);

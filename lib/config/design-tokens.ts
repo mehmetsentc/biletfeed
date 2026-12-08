@@ -1,45 +1,62 @@
 /**
- * BiletFeed Design System v2 — TypeScript token referansı
- * Tek kaynak CSS: app/theme.css
- * Marka vurgusu: Neon Lime #DFFF00 (logo). Siyah / Beyaz / Gri ile birlikte
- * TEK aksan rengi — büyük yüzeylerde veya uzun metinlerde kullanılmaz.
+ * BiletFeed Design System v3 — TypeScript token referansı (GÖREV 05, 2026-12-08)
+ * Tek CSS kaynağı: app/theme.css. Bu dosya CSS değişkeni kullanılamayan yerler
+ * (e-posta HTML, SVG/PDF üretimi, manifest, OG görselleri) içindir ve değerleri
+ * theme.css ile AYNIDIR (lib/config/design-tokens.test.ts doğrular).
+ *
+ * Resmi marka renkleri (orijinal logo dosyalarından):
+ *   Primary Neon Lime #D9F61A · Brand Black #000000 · Brand White #FFFFFF
+ * Eski #DFFF00 (hatalı neon) ve #FF8A00 (eski turuncu marka) KULLANILMAZ.
+ * Neon yalnızca vurgu/dolgu içindir; açık zeminde metin rengi olamaz (1,2:1).
+ * Neon dolgu üzerindeki metin/ikon her zaman siyahtır (17,2:1).
  */
+export const brandColors = {
+  neonLime: '#D9F61A',
+  black: '#000000',
+  white: '#FFFFFF'
+} as const;
+
+/** Neon'un saydam kullanımları (rgba) — tek yerden */
+export function neonAlpha(alpha: number): string {
+  return `rgba(217, 246, 26, ${alpha})`;
+}
+
 export const designTokens = {
   color: {
     /** @deprecated `neon` kullanın — isim geriye dönük uyumluluk için korunuyor */
     orange: {
-      50: '#FCFFEA',
-      100: '#F8FFD9',
-      200: '#EAF6A8',
-      300: '#ECFF8C',
-      400: '#E5FF66',
-      500: '#DFFF00',
-      600: '#C9E800',
-      700: '#8FA800',
-      800: '#5C6E00',
-      900: '#3A4600',
-      950: '#212700'
+      50: '#FBFEE8',
+      100: '#FBFEE8',
+      200: '#F2FCAF',
+      300: '#EAFA81',
+      400: '#E1F848',
+      500: brandColors.neonLime,
+      600: '#BFD817',
+      700: '#98AC12',
+      800: '#6D7B0D',
+      900: '#454F08',
+      950: '#272C05'
     },
     neon: {
-      DEFAULT: '#DFFF00',
-      hover: '#F0FF33',
-      pressed: '#C9E800',
-      lightSurface: '#F8FFD9',
-      softBorder: '#EAF6A8',
-      transparent: 'rgba(223,255,0,.08)',
-      focusRing: 'rgba(223,255,0,.35)',
-      glow: 'rgba(223,255,0,.25)',
-      on: '#050505'
+      DEFAULT: brandColors.neonLime,
+      hover: '#E1F848',
+      pressed: '#BFD817',
+      lightSurface: '#FBFEE8',
+      softBorder: '#F2FCAF',
+      transparent: neonAlpha(0.08),
+      focusRing: neonAlpha(0.45),
+      glow: neonAlpha(0.25),
+      on: brandColors.black
     },
-    primary: '#DFFF00',
-    primaryLight: '#E5FF66',
-    primaryHover: '#F0FF33',
-    primaryPressed: '#C9E800',
-    primarySoft: '#F8FFD9',
-    primarySurface: '#FCFFEA',
-    primaryBorder: '#EAF6A8',
+    primary: brandColors.neonLime,
+    primaryLight: '#E1F848',
+    primaryHover: '#E1F848',
+    primaryPressed: '#BFD817',
+    primarySoft: '#FBFEE8',
+    primarySurface: '#FBFEE8',
+    primaryBorder: '#F2FCAF',
     neutral: {
-      white: '#FFFFFF',
+      white: brandColors.white,
       offWhite: '#FAFAFA',
       gray50: '#F7F7F7',
       gray100: '#EFEFEF',
@@ -51,42 +68,43 @@ export const designTokens = {
       gray700: '#3A3A3A',
       gray800: '#242424',
       gray900: '#111111',
-      black: '#050505'
+      black: brandColors.black
     },
     text: {
-      primary: '#050505',
+      primary: brandColors.black,
       secondary: '#555555',
-      muted: '#777777',
+      muted: '#737373',
       disabled: '#B4B4B4',
-      inverse: '#FFFFFF',
-      link: '#050505',
-      linkHover: '#C9E800'
+      inverse: brandColors.white,
+      link: brandColors.black,
+      linkHover: brandColors.black
     },
     light: {
-      background: '#FFFFFF',
+      background: brandColors.white,
       surface: '#FAFAFA',
-      card: '#FFFFFF',
-      sidebar: '#FFFFFF',
-      navbar: '#FFFFFF',
+      card: brandColors.white,
+      sidebar: brandColors.white,
+      navbar: brandColors.white,
       divider: '#ECECEC',
-      input: '#FFFFFF',
+      input: brandColors.white,
       secondary: '#FAFAFA',
       muted: '#F7F7F7'
     },
     dark: {
-      background: '#050505',
+      background: brandColors.black,
       surface: '#0B0B0B',
       card: '#111111',
       cardElevated: '#181818',
-      sidebar: '#050505',
-      navbar: '#050505',
+      sidebar: brandColors.black,
+      navbar: brandColors.black,
       border: '#232323',
       input: '#111111'
     },
     status: {
-      success: '#16A34A',
+      success: '#15803D',
       successSoft: '#DCFCE7',
       warning: '#D97706',
+      warningText: '#B45309',
       warningSoft: '#FEF3C7',
       danger: '#DC2626',
       dangerSoft: '#FEE2E2',
@@ -108,7 +126,7 @@ export const designTokens = {
   shadow: {
     card: '0 1px 2px rgba(5, 5, 5, 0.03), 0 12px 32px rgba(5, 5, 5, 0.05)',
     cardHover: '0 20px 48px rgba(5, 5, 5, 0.09)',
-    focus: '0 0 0 3px rgba(223,255,0,.35)'
+    focus: `0 0 0 2px ${brandColors.black}, 0 0 0 5px ${neonAlpha(0.45)}`
   },
   spacing: [4, 8, 12, 16, 20, 24, 32, 48, 64] as const,
   motion: {
