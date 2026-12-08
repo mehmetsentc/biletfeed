@@ -75,6 +75,17 @@ export interface PaymentRefundResult {
   ok: boolean;
   providerRefundId?: string;
   error?: string;
+  /**
+   * İstek sağlayıcıya gönderildi ama sonucu bilinmiyor (ağ hatası/zaman aşımı,
+   * çözümlenemeyen yanıt). Para geçmiş olabilir: bilet sahiplenmesi bırakılmaz,
+   * banka iadesine düşülmez, yeniden gönderilmez.
+   */
+  uncertain?: boolean;
+  /**
+   * Güvenlik kontrolü reddetti (ödeme kimliği/tutar/para birimi uyuşmazlığı vb.).
+   * İstek gönderilmedi; banka iadesine otomatik düşülmez, manuel inceleme gerekir.
+   */
+  blockFallback?: boolean;
 }
 
 export interface PaymentProvider {

@@ -240,6 +240,126 @@ export function mapIyzicoRetrieveToVerify(
   };
 }
 
+/** iyzico tutarını (string/number) kuruşa çevirir; geçersizse null. */
+export function toMinorUnits(value: unknown): number | null {
+  if (value === null || value === undefined || value === '') return null;
+  const n = typeof value === 'number' ? value : Number(String(value).trim());
+  if (!Number.isFinite(n) || n < 0) return null;
+  return Math.round(n * 100);
+}
+
+function minorToPrice(minor: number): string {
+  const sign = minor < 0 ? '-' : '';
+  const abs = Math.abs(minor);
+  return `${sign}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
+}
+
+export type IyzicoV1RefundPlan =
+  | { ok: true; paymentTransactionId: string; price: string; amountMinor: number }
+  | { ok: false; blockFallback: boolean; error: string };
+
+/**
+ * Refund V1 (`/payment/refund`) için güvenli kalem seçimi.
+ * Resmi doküman: V1 iade `paymentTransactionId` ister; kırılımlar CheckoutForm
+ * sonucu `itemTransactions[]` alanındadır (eski kod `paymentItems` okuyordu → hiç
+ * bulunamıyordu). Yalnızca TEK kalemli, başarılı, aynı paymentId'ye ait, TRY ve
+ * kalem tutarını aşmayan iadeye izin verilir; diğer her durumda istek gönderilmez.
+ */
+export function planIyzicoV1Refund(
+  retrieved: Record<string, unknown>,
+  input: { paymentId: string; amount: number }
+): IyzicoV1RefundPlan {
+  const reject = (error: string, blockFallback = true): IyzicoV1RefundPlan => ({
+    ok: false,
+    blockFallback,
+    error
+  });
+  if (String(retrieved.status ?? '').toLowerCase() !== 'success') {
+    return reject('İyzico ödeme sorgusu başarısız; iade gönderilmedi', false);
+  }
+  if (String(retrieved.paymentStatus ?? '').toUpperCase() !== 'SUCCESS') {
+    return reject('Ödeme sağlayıcıda başarılı görünmüyor; iade gönderilmedi');
+  }
+  if (String(retrieved.paymentId ?? '') !== input.paymentId) {
+    return reject('Ödeme kimliği uyuşmuyor (sipariş ↔ iyzico); manuel inceleme gerekli');
+  }
+  const currency = String(retrieved.currency ?? '').toUpperCase();
+  if (currency !== 'TRY') {
+    return reject('Para birimi TRY değil; manuel inceleme gerekli');
+  }
+  const items = retrieved.itemTransactions;
+  if (!Array.isArray(items) || items.length === 0) {
+    return reject('Ödeme kırılımı (itemTransactions) yok; iade gönderilmedi');
+  }
+  if (items.length !== 1) {
+    // Çok kalemli iade (kalem başına ayrı istek) bu sürümde desteklenmiyor.
+    return reject(
+      'Çok kalemli ödeme: otomatik kart iadesi desteklenmiyor, manuel/banka iadesi kullanın',
+      false
+    );
+  }
+  const item = (items[0] ?? {}) as Record<string, unknown>;
+  const txIdRaw = item.paymentTransactionId;
+  const txId = txIdRaw === null || txIdRaw === undefined ? '' : String(txIdRaw).trim();
+  if (!/^\d+$/.test(txId)) {
+    return reject('paymentTransactionId bulunamadı; iade gönderilmedi');
+  }
+  const itemPaid = toMinorUnits(item.paidPrice);
+  const totalPaid = toMinorUnits(retrieved.paidPrice);
+  if (itemPaid === null || totalPaid === null || itemPaid !== totalPaid) {
+    return reject('Kalem tutarı ödeme tutarıyla tutarlı değil; manuel inceleme gerekli');
+  }
+  const amountMinor = Math.round(input.amount * 100);
+  if (!Number.isFinite(amountMinor) || amountMinor <= 0) {
+    return reject('Geçersiz iade tutarı');
+  }
+  if (amountMinor > itemPaid) {
+    return reject('İade tutarı ödeme kalemi tutarını aşıyor; iade gönderilmedi');
+  }
+  return { ok: true, paymentTransactionId: txId, price: minorToPrice(amountMinor), amountMinor };
+}
+
+/**
+ * Refund V1 yanıtı → sonuç. `success` ama kalem/tutar eşleşmiyorsa para geçmiş
+ * olabilir → belirsiz (kilit korunur). Açık `failure` → kesin başarısız.
+ */
+export function mapIyzicoV1RefundResult(
+  result: Record<string, unknown>,
+  plan: { paymentTransactionId: string; amountMinor: number }
+): { ok: boolean; providerRefundId?: string; error?: string; uncertain?: boolean } {
+  const status = String(result.status ?? '').toLowerCase();
+  if (status === 'failure') {
+    const msg =
+      typeof result.errorMessage === 'string' && result.errorMessage
+        ? result.errorMessage
+        : 'İyzico iade başarısız';
+    return { ok: false, error: msg };
+  }
+  if (status !== 'success') {
+    return {
+      ok: false,
+      uncertain: true,
+      error: 'İyzico iade yanıtı çözümlenemedi; iyzico panelinden kontrol edin'
+    };
+  }
+  const txOk =
+    result.paymentTransactionId === undefined ||
+    String(result.paymentTransactionId) === plan.paymentTransactionId;
+  const priceMinor = toMinorUnits(result.price);
+  const priceOk = priceMinor === null || priceMinor === plan.amountMinor;
+  if (!txOk || !priceOk) {
+    return {
+      ok: false,
+      uncertain: true,
+      error: 'İyzico iade yanıtı istekle eşleşmiyor; iyzico panelinden kontrol edin'
+    };
+  }
+  return {
+    ok: true,
+    providerRefundId: `iyzico-refund-tx:${plan.paymentTransactionId}`
+  };
+}
+
 export const iyzicoPaymentProvider: PaymentProvider = {
   name: 'iyzico',
 
@@ -332,75 +452,60 @@ export const iyzicoPaymentProvider: PaymentProvider = {
     }
 
     const paymentId = input.paymentId.replace(/^iyzico:/, '').trim();
-    if (!paymentId) {
-      return { ok: false, error: 'İyzico paymentId eksik' };
+    if (!/^\d+$/.test(paymentId)) {
+      return { ok: false, blockFallback: true, error: 'İyzico paymentId eksik veya geçersiz' };
+    }
+
+    const order = await prisma.order.findUnique({
+      where: { id: input.orderId },
+      select: { paymentSessionId: true }
+    });
+    if (!order?.paymentSessionId) {
+      return {
+        ok: false,
+        error: 'Ödeme oturumu (checkout token) bulunamadı; iade kalemi doğrulanamıyor'
+      };
     }
 
     const client = createClient();
 
-    // Önce checkout token ile paymentItems → paymentTransactionId dene
-    let paymentTransactionId: string | null = null;
+    // Ödeme kırılımını sağlayıcıdan oku. Hata → istek hiç gönderilmedi (kesin ret).
+    let retrieved: Record<string, unknown>;
     try {
-      const order = await prisma.order.findUnique({
-        where: { id: input.orderId },
-        select: { paymentSessionId: true }
+      retrieved = await promisifyRetrieve(client, {
+        locale: Iyzipay.LOCALE.TR,
+        token: order.paymentSessionId,
+        conversationId: input.orderId
       });
-      if (order?.paymentSessionId) {
-        const retrieved = await promisifyRetrieve(client, {
-          locale: Iyzipay.LOCALE.TR,
-          token: order.paymentSessionId,
-          conversationId: input.orderId
-        });
-        const items = retrieved.paymentItems;
-        if (Array.isArray(items) && items[0]) {
-          const first = items[0] as Record<string, unknown>;
-          const txId = first.paymentTransactionId ?? first.paymentTransactionID;
-          if (typeof txId === 'string' && txId.trim()) {
-            paymentTransactionId = txId.trim();
-          }
-        }
-      }
     } catch {
-      // fall through — paymentId ile dene
+      return { ok: false, error: 'İyzico ödeme sorgulanamadı; iade gönderilmedi' };
+    }
+
+    const plan = planIyzicoV1Refund(retrieved, { paymentId, amount: input.amount });
+    if (!plan.ok) {
+      return { ok: false, blockFallback: plan.blockFallback, error: plan.error };
     }
 
     const request: Record<string, unknown> = {
       locale: Iyzipay.LOCALE.TR,
       conversationId: input.orderId,
-      price: formatPrice(input.amount),
+      paymentTransactionId: plan.paymentTransactionId,
+      price: plan.price,
       currency: Iyzipay.CURRENCY.TRY,
       ip: '127.0.0.1'
     };
 
-    if (paymentTransactionId) {
-      request.paymentTransactionId = paymentTransactionId;
-    } else {
-      // Bazı İyzico sürümlerinde paymentId ile cancel/refund
-      request.paymentId = paymentId;
-    }
-
+    let result: Record<string, unknown>;
     try {
-      const result = await promisifyRefund(client, request);
-      if (String(result.status ?? '').toLowerCase() !== 'success') {
-        // paymentId yolu başarısızsa ve transaction id yoksa net hata
-        const msg =
-          typeof result.errorMessage === 'string'
-            ? result.errorMessage
-            : 'İyzico iade başarısız';
-        return { ok: false, error: msg };
-      }
-      const refundId =
-        typeof result.paymentId === 'string'
-          ? result.paymentId
-          : typeof result.paymentTransactionId === 'string'
-            ? result.paymentTransactionId
-            : `iyzico-refund:${input.orderId}`;
-      return { ok: true, providerRefundId: refundId };
-    } catch (err) {
+      result = await promisifyRefund(client, request);
+    } catch {
+      // İstek gönderilmiş olabilir: sonuç bilinmiyor.
       return {
         ok: false,
-        error: err instanceof Error ? err.message : 'İyzico iade hatası'
+        uncertain: true,
+        error: 'İyzico iade sonucu belirsiz (bağlantı hatası). iyzico panelinden kontrol edin.'
       };
     }
+    return mapIyzicoV1RefundResult(result, plan);
   }
 };

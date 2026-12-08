@@ -2,6 +2,7 @@ import { after } from 'next/server';
 import { ensureDbConnection, prisma } from '@/lib/db/prisma';
 import { getPaymentProvider } from '@/lib/payments/provider';
 import type { PaymentProviderName } from '@/lib/payments/types';
+import { logAccountingAudit } from '@/lib/accounting/audit';
 
 export type RefundMode = 'full' | 'tickets_only' | 'partial';
 
@@ -170,6 +171,29 @@ export async function processOrderRefund(
     };
   }
 
+  // ── Para iadesi ön koşulu: önceki iade/iptal geçmişi yok ──────
+  // amountShare kalan aktif bilet sayısına göre hesaplanır; sipariş daha önce
+  // kısmen iade/iptal edildiyse bu oran toplam iadeyi sipariş tutarının üstüne
+  // çıkarabilir (ör. 2 biletlik siparişte ikinci kısmi iade tamamını iade eder).
+  // Defter (GÖREV 02) yokken güvenli tavan hesaplanamaz → otomatik para iadesi
+  // yalnızca geçmişi temiz siparişte; aksi halde manuel inceleme.
+  const [historicTickets, priorBankRefunds] = await Promise.all([
+    prisma.purchasedTicket.count({
+      where: {
+        orderId: order.id,
+        OR: [{ deletedAt: { not: null } }, { status: { notIn: ['VALID', 'USED'] } }]
+      }
+    }),
+    prisma.bankRefundRequest.count({ where: { orderId: order.id } })
+  ]);
+  if (historicTickets > 0 || priorBankRefunds > 0) {
+    return {
+      ok: false,
+      message:
+        'Bu siparişte önceki iade/iptal kaydı var; iade tavanı güvenle hesaplanamadığı için otomatik para iadesi yapılmadı. Manuel inceleme gerekli.'
+    };
+  }
+
   // ── PSP iade ─────────────────────────────────────────────────
   // Eşzamanlı iade isteği (çift tıklama, iki admin) aynı biletler için iki kez
   // PSP iadesi yapmasın: biletleri PSP çağrısından ÖNCE atomik olarak sahiplen.
@@ -223,6 +247,38 @@ export async function processOrderRefund(
       } catch (err) {
         await releaseClaim();
         throw err;
+      }
+      if (!refundResult.ok && refundResult.uncertain) {
+        // Para geçmiş olabilir: sahiplenme KORUNUR (yeniden deneme / banka
+        // iadesi çift ödemeye yol açmasın). Finans ekibi iyzico panelinden
+        // kontrol eder; kayıt audit log'da.
+        await logAccountingAudit({
+          action: 'refund.uncertain',
+          entityType: 'order',
+          entityId: order.id,
+          actorId: params.actorId ?? null,
+          actorRole: params.actorId ? 'admin' : 'system',
+          after: {
+            provider: providerName,
+            amount: amountShare,
+            ticketIds: claimIds,
+            reason: params.reason ?? null,
+            error: refundResult.error ?? null
+          }
+        }).catch((err) => console.error('[refund] audit uncertain', order.id, err));
+        return {
+          ok: false,
+          message:
+            refundResult.error ??
+            'İade sonucu belirsiz; biletler kilitli tutuldu. iyzico panelinden kontrol edin.'
+        };
+      }
+      if (!refundResult.ok && refundResult.blockFallback) {
+        await releaseClaim();
+        return {
+          ok: false,
+          message: refundResult.error ?? 'İade güvenlik kontrolünden geçmedi; manuel inceleme gerekli'
+        };
       }
       if (!refundResult.ok) {
         if (params.fallbackBankRefund || params.bankDetails) {
