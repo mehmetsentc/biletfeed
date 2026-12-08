@@ -647,9 +647,12 @@ async function main() {
     page.on('pageerror', (e) => errs.push(e.message));
     await gotoSettled(page, '/');
     const headerOk = (await bodyText(page)).length > 200;
+    // Kendiliğinden yeniden deneme (geri çekilmeli) chunk'ı tekrar istemeli.
+    const retried = await waitFor(async () => counter.n >= 2, 8000, 250);
     await ctx.close();
-    return ok(counter.n >= 1 && headerOk && errs.length === 0,
-      `SDK chunk'ı engellendi (${counter.n} istek); sayfa çalışmaya devam etti, yakalanmamış hata yok`, `istek=${counter.n} sayfa=${headerOk} hatalar=${errs.join('|').slice(0, 200)}`);
+    return ok(counter.n >= 1 && headerOk && errs.length === 0 && retried,
+      `SDK chunk'ı engellendi; sayfa çalışmaya devam etti, yakalanmamış hata yok; SDK kendiliğinden yeniden yüklendi (${counter.n} istek)`,
+      `istek=${counter.n} sayfa=${headerOk} yenidenDeneme=${retried} hatalar=${errs.join('|').slice(0, 200)}`);
   });
 
   await scenario(25, 'Lazy Auth SDK yeniden deneme', async () => {
@@ -668,15 +671,28 @@ async function main() {
 
   await scenario(26, 'Eşzamanlı SDK yükleme', async () => {
     if (!isLazy) return ['NOT_APPLICABLE', 'baseline: SDK ilk pakette statik'];
+    // Not: Playwright route etkinken tarayıcı HTTP önbelleği kapanır; bu yüzden ağ
+    // isteği yerine BELGE BAŞINA kaynak girdileri sayılır (her sayfa yüklemesi kendi
+    // belgesidir). Aynı belgede aynı chunk'ın birden çok kez indirilmesi = hata.
     const ctx = await newContext(browser);
     const counter = { n: 0, urls: new Set<string>() };
     await routeFirebaseChunk(ctx, 'count', counter);
     const page = await ctx.newPage();
     await gotoSettled(page, '/giris');
-    await loginAndWait(page, s.u1.email);
+    const perDoc = async () => page.evaluate((urls) => {
+      const names = performance.getEntriesByType('resource').map((e) => e.name);
+      return urls.map((u) => names.filter((n) => n === u).length);
+    }, [...counter.urls]);
+    const before = await perDoc();
+    // Aynı belgede birçok tembel çağrıyı aynı anda tetikle: giriş + profil yenileme
+    await login(page, s.u1.email);
+    await waitFor(async () => (await me(page)).email === s.u1.email, 20000);
+    const after = await perDoc();
     await ctx.close();
-    return ok(counter.n === counter.urls.size, `${counter.urls.size} Firebase chunk'ı, her biri tek kez indirildi (birden çok çağıran tek promise)`,
-      `istek=${counter.n} farklı=${counter.urls.size}`);
+    const maxPerDoc = Math.max(0, ...before, ...after);
+    return ok(counter.urls.size >= 1 && maxPerDoc <= 1,
+      `${counter.urls.size} Firebase chunk'ı; her belgede en fazla 1 kez indirildi (toplam ağ isteği ${counter.n}, önbellek kapalıyken sayfa geçişleri dahil)`,
+      `belge başına=${JSON.stringify({ before, after })} toplam=${counter.n}`);
   });
 
   await scenario(27, 'Yavaş bağlantı', async () => {
