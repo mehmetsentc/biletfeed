@@ -2,6 +2,8 @@
 
 **Son güncelleme:** 2026-12-08 (GÖREV 03.1) — P1 iyzico V1 iade hotfix'i ayrı dalda (`fix/iyzico-v1-refund-item-transactions`, `454a798`, migration yok), production onayı bekliyor. Önceki: GÖREV 01/01.1/01.2 **production'da** (`83f6044`, `dpl_DsJFRuDgxmx2PvQ8Hnap7Z4NiPsE`). GÖREV 02 + 02.1 (finansal bütünlük) dal `claude/gorev-02-finansal-butunluk` (`f20fa9a`): **production yayını BLOCKED** (Neon geri yükleme/PITR doğrulanamadı). GÖREV 03 (iyzico mutabakatı + finansal kontrol merkezi) dal `claude/dazzling-gates-ob9pb1` (GÖREV 02 dalından zincirli), production'a ALINMADI (ayrı onay).
 
+> **2026-12-08 production notu:** main = `7835bcb` (iyzico V1 iade hotfix `f2cd70f`, GÖREV 05 marka `95d5252`, purge-all koruması `7835bcb`; üçünde de "No pending migrations"). Bu daldaki GÖREV 01/02/03 ve finansal migration'lar main'de DEĞİL; birleştirmeden önce main'e rebase edilmeli. Ayrıntı: `feat/gorev-06-discovery-engine` dalı `docs/kb/06-gorev-06-kesif-motoru.md`.
+
 Durum etiketleri: **ÇALIŞIYOR (doğrulandı)** · **UYGULANDI, DOĞRULANMADI** · **KISMİ** · **PLANLI** · **EKSİK** · **BOZUK**
 
 > `npm test` birim testleridir (vitest 5); `npm run test:integration` yalnızca yerel PostgreSQL ile çalışan DB/ödeme entegrasyon testleridir (E2E yok). "Doğrulandı" yalnızca birim testi olan saf mantık veya canlıda gözlenen davranış için kullanılır.
