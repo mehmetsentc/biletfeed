@@ -20,7 +20,7 @@ import {
   toRssSource,
   type NewsLicense
 } from '@/lib/feed/news-sources';
-import { scoreEditorialScope, type ScopeResult } from '@/lib/feed/scope';
+import { scoreEditorialScope, SCOPE_TO_FEED_SECTION, type ScopeCategory, type ScopeResult } from '@/lib/feed/scope';
 import { canonicalizeUrl, classifyStoryRelation, type StoryRef, type StoryRelation } from '@/lib/feed/dedupe';
 import { checkDraftAgainstSource } from '@/lib/feed/fact-check';
 import { bumpLedger, estimateCostMicroUsd, AiBudgetExceededError } from '@/lib/ai/usage';
@@ -246,6 +246,7 @@ export async function processEditorialQueueItem(
       readingTimeMinutes: draft.readingTimeMinutes,
       artistName: draft.artistName,
       eventId,
+      feedCategoryId: await resolveSectionCategoryId(scope.categories),
       status: 'review',
       // İzni doğrulanmamış kaynağın görseli hiç çekilmez; yalnızca BiletFeed marka kapağı
       coverPolicy: allowSourceImage ? 'source_then_branded' : 'branded_only'
@@ -332,6 +333,24 @@ export async function listEditorialQueue(limit = 50): Promise<EditorialQueueItem
     createdAt: row.createdAt.toISOString(),
     post: row.post
   }));
+}
+
+/**
+ * Kapsam kategorisine karşılık gelen feed bölümü (kategori) VARSA taslağa bağlanır.
+ * Kategori kaydı burada OLUŞTURULMAZ: bölümler admin tarafından tanımlanır.
+ */
+async function resolveSectionCategoryId(categories: ScopeCategory[]): Promise<string | undefined> {
+  const slugs = [...new Set(categories.map((c) => SCOPE_TO_FEED_SECTION[c]).filter(Boolean))];
+  if (slugs.length === 0) return undefined;
+  const rows = await prisma.feedCategory.findMany({
+    where: { slug: { in: slugs }, isActive: true, deletedAt: null },
+    select: { id: true, slug: true }
+  });
+  for (const slug of slugs) {
+    const hit = rows.find((r) => r.slug === slug);
+    if (hit) return hit.id;
+  }
+  return undefined;
 }
 
 export type DiscoveryMode = 'fetch_only' | 'dry_run' | 'enqueue';

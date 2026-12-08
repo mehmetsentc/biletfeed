@@ -17,12 +17,18 @@ import {
   processEditorialQueueItem,
   runEditorialPipeline
 } from '@/lib/services/feed-editorial';
-import { fetchOgImage } from '@/lib/feed/discovery/og-image';
 import { isMissingFeedCoverImage } from '@/lib/feed/constants';
 import { normalizeCoverImageUrl } from '@/lib/images/normalize-remote-image';
 import { FeedPostType, FeedPostStatus } from '@prisma/client';
 import { zodErrorMessage } from '@/lib/api/zod-validation';
 import { validateFeedMediaUrl } from '@/lib/feed/embed';
+import {
+  draftFromQueueManually,
+  generateAlternativeTitles,
+  rejectFeedPost,
+  scheduleFeedPost
+} from '@/lib/services/feed-editorial-actions';
+import { setFeedEntityLinks } from '@/lib/services/feed-entities';
 
 const createSchema = z.object({
   action: z.literal('create'),
@@ -91,7 +97,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({ stats, posts, queue });
 }
 
-const publishSchema = z.object({ postId: z.string().uuid() });
+const publishSchema = z.object({ postId: z.string().uuid(), note: z.string().max(500).optional() });
 
 export async function POST(request: NextRequest) {
   const guard = await guardAdminMutation(request, 'feed.manage');
@@ -226,34 +232,26 @@ export async function POST(request: NextRequest) {
       orderBy: { updatedAt: 'desc' }
     });
 
+    // GÖREV 07: üçüncü taraf görseli (og:image / harici CDN) izin doğrulanmadan
+    // kendi depomuza kopyalanmaz. Kapaksız veya harici kapaklı haberlere
+    // BiletFeed marka kapağı üretilir; izinli kaynaklarda pullCoverFromSource
+    // zaten hak kontrolüyle çalışır.
     let updated = 0;
     const errors: string[] = [];
     let skippedNoOg = 0;
     for (const post of posts) {
       try {
-        const needsSourceOg =
-          isMissingFeedCoverImage(post.coverImage) || post.coverImage.includes('brand/logo');
-        const raw =
-          needsSourceOg && post.sourceUrl
-            ? await fetchOgImage(post.sourceUrl)
-            : isMissingFeedCoverImage(post.coverImage)
-              ? null
-              : post.coverImage;
-
-        if (!raw) {
-          if (needsSourceOg) skippedNoOg += 1;
+        const pulled = await pullCoverFromSource(post.id, { force: true });
+        if (pulled.ok) {
+          updated += 1;
           continue;
         }
-
-        const normalized = await normalizeCoverImageUrl(raw, post.sourceUrl ?? undefined);
-        if (normalized && normalized !== post.coverImage && !isMissingFeedCoverImage(normalized)) {
-          await prisma.feedPost.update({ where: { id: post.id }, data: { coverImage: normalized } });
-          updated += 1;
-        }
+        const branded = await generateBrandedCoverForPost(post.id, { force: true });
+        if (branded.ok) updated += 1;
+        else skippedNoOg += 1;
       } catch (err) {
         errors.push(err instanceof Error ? err.message : String(err));
       }
-      await new Promise((r) => setTimeout(r, 400));
     }
     return NextResponse.json({
       success: true,
@@ -304,6 +302,78 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true, ...result });
   }
 
+  if (action === 'reject') {
+    const parsedReject = z
+      .object({ postId: z.string().uuid(), reason: z.string().trim().min(5).max(1000) })
+      .safeParse(json);
+    if (!parsedReject.success) {
+      return NextResponse.json({ error: zodErrorMessage(parsedReject.error) }, { status: 400 });
+    }
+    try {
+      await rejectFeedPost(parsedReject.data.postId, parsedReject.data.reason, guard.ctx.session.uid);
+      return NextResponse.json({ success: true });
+    } catch (err) {
+      return NextResponse.json({ error: err instanceof Error ? err.message : 'Reddedilemedi' }, { status: 400 });
+    }
+  }
+
+  if (action === 'schedule') {
+    const parsedSchedule = z
+      .object({ postId: z.string().uuid(), publishAt: z.string().datetime({ offset: true }) })
+      .safeParse(json);
+    if (!parsedSchedule.success) {
+      return NextResponse.json({ error: zodErrorMessage(parsedSchedule.error) }, { status: 400 });
+    }
+    try {
+      await scheduleFeedPost(parsedSchedule.data.postId, new Date(parsedSchedule.data.publishAt), guard.ctx.session.uid);
+      return NextResponse.json({ success: true });
+    } catch (err) {
+      return NextResponse.json({ error: err instanceof Error ? err.message : 'Zamanlanamadı' }, { status: 400 });
+    }
+  }
+
+  if (action === 'alt-titles') {
+    const parsedAlt = z.object({ postId: z.string().uuid() }).safeParse(json);
+    if (!parsedAlt.success) return NextResponse.json({ error: 'postId gerekli' }, { status: 400 });
+    try {
+      const titles = await generateAlternativeTitles(parsedAlt.data.postId);
+      return NextResponse.json({ success: true, titles });
+    } catch (err) {
+      return NextResponse.json({ error: err instanceof Error ? err.message : 'Üretilemedi' }, { status: 400 });
+    }
+  }
+
+  if (action === 'link-entities') {
+    const parsedLink = z
+      .object({
+        postId: z.string().uuid(),
+        artistIds: z.array(z.string().uuid()).max(10).optional(),
+        eventId: z.string().uuid().nullable().optional()
+      })
+      .safeParse(json);
+    if (!parsedLink.success) {
+      return NextResponse.json({ error: zodErrorMessage(parsedLink.error) }, { status: 400 });
+    }
+    try {
+      const { postId, ...links } = parsedLink.data;
+      await setFeedEntityLinks(postId, links, guard.ctx.session.uid);
+      return NextResponse.json({ success: true });
+    } catch (err) {
+      return NextResponse.json({ error: err instanceof Error ? err.message : 'Bağlanamadı' }, { status: 400 });
+    }
+  }
+
+  if (action === 'draft-from-queue') {
+    const parsedQ = z.object({ queueId: z.string().uuid() }).safeParse(json);
+    if (!parsedQ.success) return NextResponse.json({ error: 'queueId gerekli' }, { status: 400 });
+    try {
+      const result = await draftFromQueueManually(parsedQ.data.queueId, guard.ctx.session.uid);
+      return NextResponse.json({ success: true, ...result });
+    } catch (err) {
+      return NextResponse.json({ error: err instanceof Error ? err.message : 'Taslak üretilemedi' }, { status: 400 });
+    }
+  }
+
   if (action === 'process-queue') {
     const queueId = (json as { queueId?: string }).queueId;
     if (!queueId) {
@@ -320,7 +390,11 @@ export async function POST(request: NextRequest) {
 
   try {
     // Admin yayını = editoryal onay (kimlik kaydedilir)
-    await publishFeedPost(parsed.data.postId, { kind: 'admin', uid: guard.ctx.session.uid });
+    await publishFeedPost(parsed.data.postId, {
+      kind: 'admin',
+      uid: guard.ctx.session.uid,
+      ...(parsed.data.note ? { note: parsed.data.note } : {})
+    });
     return NextResponse.json({ success: true });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Yayınlanamadı';
