@@ -7,7 +7,7 @@ export const FESTIVAL_EDITOR: FeedEditorDefinition = {
   specialtyPrompt: `FESTİVAL EDİTÖRÜ — uzmanlık:
 Odak: line-up, sahne düzeni, gün programı, kamp/ulaşım, öne çıkan günler.
 Ton: rehber + heyecan dengesi; çok günlük programı taranabilir yaz.
-Zorunlu H2 örnekleri (Türkçe, en az 3):
+H2 örnekleri (yalnızca kaynakta o bilgi varsa; Türkçe):
 - "Programın Nabzı"
 - "Öne Çıkan İsimler"
 - "Pratik Bilgiler"

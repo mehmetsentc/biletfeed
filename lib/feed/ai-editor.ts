@@ -33,6 +33,8 @@ export async function analyzeDiscoveryItem(item: DiscoveredItem): Promise<{
   isRelevant: boolean;
   contentType: FeedPostType;
   reason: string;
+  model?: string;
+  usage?: { inputTokens: number | null; outputTokens: number | null };
 }> {
   const result = await aiChat(
     [
@@ -48,7 +50,7 @@ Başlık: ${item.sourceTitle}
 URL: ${item.sourceUrl}`
       }
     ],
-    { temperature: 0.2, maxTokens: 400 }
+    { temperature: 0.2, maxTokens: 400, usageScope: 'feed' }
   );
 
   try {
@@ -62,14 +64,19 @@ URL: ${item.sourceUrl}`
       isRelevant: parsed.isRelevant ?? true,
       isDuplicate: parsed.isDuplicate ?? false,
       contentType: sanitizeContentType(parsed.contentType),
-      reason: parsed.reason ?? ''
+      reason: parsed.reason ?? '',
+      model: result.model,
+      usage: result.usage
     };
   } catch {
+    // Belirsiz öğede AI yanıtı okunamazsa kapsamda varsayılmaz (temkinli)
     return {
-      isRelevant: true,
+      isRelevant: false,
       isDuplicate: false,
       contentType: 'entertainment_news',
-      reason: 'AI analiz varsayılanı'
+      reason: 'AI analiz yanıtı okunamadı — kapsam doğrulanamadı',
+      model: result.model,
+      usage: result.usage
     };
   }
 }
@@ -84,12 +91,13 @@ export async function rewriteDiscoveryItem(
     categorySlug: options?.categorySlug,
     editorId: options?.editorId,
     preferDeepseek: true,
-    temperature: 0.75,
-    maxTokens: 2500,
+    // Olgu-temelli yeniden yazım: düşük sıcaklık, kısa çıktı (uydurma riskini azaltır)
+    temperature: 0.4,
+    maxTokens: 1500,
     fallbackTitle: item.sourceTitle,
     fallbackContentType: contentType,
     userPrompt: buildDraftUserPrompt({
-      task: 'Bu haberi BiletFeed Feed için orijinal bir makaleye dönüştür.',
+      task: 'Aşağıdaki kaynak bilgiden BiletFeed Feed için orijinal, kısa bir haber yaz. YALNIZCA verilen olguları kullan; kaynakta olmayan hiçbir bilgi, tarih, rakam veya alıntı ekleme.',
       contentType,
       body: `Kaynak: ${item.sourceName ?? ''}
 Orijinal başlık: ${item.sourceTitle}

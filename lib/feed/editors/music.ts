@@ -7,7 +7,7 @@ export const MUSIC_EDITOR: FeedEditorDefinition = {
   specialtyPrompt: `MÜZİK EDİTÖRÜ — uzmanlık:
 Odak: albüm/single, sanatçı gündemi, endüstri haberi, yayın tarihi, dinleme bağlamı.
 Ton: kültür-müzik haberciliği; abartılı clickbait yok.
-Zorunlu H2 örnekleri (Türkçe, en az 3):
+H2 örnekleri (yalnızca kaynakta o bilgi varsa; Türkçe):
 - "Ne Çıktı?"
 - "Sanatçı Bağlamı"
 - "Neden Önemli?"

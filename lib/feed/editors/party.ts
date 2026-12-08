@@ -7,7 +7,7 @@ export const PARTY_EDITOR: FeedEditorDefinition = {
   specialtyPrompt: `PARTİ / GECE HAYATI EDİTÖRÜ — uzmanlık:
 Odak: gece, DJ/line-up, mekân atmosferi (vibe), giyim kodu, kapı saati, şehir gecesi.
 Ton: ritmik, atmosferik; jargon Türkçe açıklamalı (afterparty, open-air, door, guest list).
-Zorunlu H2 örnekleri (Türkçe, en az 3):
+H2 örnekleri (yalnızca kaynakta o bilgi varsa; Türkçe):
 - "Bu Gece Ne Vaat Ediyor?"
 - "Line-up ve Ses"
 - "Nasıl Katılınır?"
