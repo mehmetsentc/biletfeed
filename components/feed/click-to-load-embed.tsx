@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Play } from 'lucide-react';
-import { SAFE_IFRAME_ALLOW, SAFE_IFRAME_SANDBOX, type EmbedProvider } from '@/lib/feed/embed';
+import { SAFE_IFRAME_ALLOW, SAFE_IFRAME_SANDBOX, type EmbedProvider } from '@/lib/feed/embed-constants';
 
 const PROVIDER_LABEL: Record<EmbedProvider, string> = {
   youtube: 'YouTube',

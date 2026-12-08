@@ -8,7 +8,8 @@
  */
 import { isAlreadyNormalized } from '@/lib/images/normalize-remote-image';
 
-export type EmbedProvider = 'youtube' | 'vimeo' | 'spotify';
+import type { EmbedProvider } from '@/lib/feed/embed-constants';
+export { SAFE_IFRAME_ALLOW, SAFE_IFRAME_SANDBOX, type EmbedProvider } from '@/lib/feed/embed-constants';
 
 export type SafeEmbed = {
   provider: EmbedProvider;
@@ -94,7 +95,3 @@ export function validateFeedMediaUrl(type: string, url: string): string | null {
   }
   return null;
 }
-
-/** iframe güvenlik öznitelikleri (sandbox: üst sayfaya erişim yok, açılır pencere yalnızca kullanıcı eylemiyle). */
-export const SAFE_IFRAME_SANDBOX = 'allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox';
-export const SAFE_IFRAME_ALLOW = 'encrypted-media; picture-in-picture; fullscreen';
