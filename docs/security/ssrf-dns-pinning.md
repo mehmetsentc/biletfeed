@@ -72,3 +72,17 @@ Bu döngü her adımda `assertSafeUrl` çalıştırır, ancak bağlantıyı sabi
   - Ayrıca gerçek `https.request`'in bizim lookup fonksiyonumuzu çağırdığı test edildi.
 - İlk gerçek doğrulama, onaylı release'ten sonra admin "kaynak testi (fetch_only)" ile yapılmalıdır.
 - Vercel'de kurumsal HTTP vekil sunucusu kullanılmaz. `https.request` doğrudan bağlanır, bu yüzden sabitleme orada etkilidir.
+
+## 2026-12-08 — Release öncesi doğrulama (GÖREV 07.3)
+
+- IP literal host'lar (ondalık `2130706433`, hex `0x7f000001`, kısaltılmış `127.1`, oktal `0177.0.0.1`,
+  IPv4-mapped `[::ffff:127.0.0.1]`, `169.254.169.254`, `[fd00:ec2::254]`) transport'a hiç ulaşmadan reddedilir.
+- Timeout testi: yanıt vermeyen transport'ta istek süre sınırında iptal edilir (fail-closed).
+- Kapsam: RSS/haber sayfası, OG/metadata, görsel aynalama, scraper HTML (`lib/scraper/fetch-html.ts`)
+  ve kapak aynalama artık `pinnedFetch` üzerinden. Kalan ham `fetch` çağrıları sabit/ENV ile belirlenen
+  sağlayıcı host'larına gider (AI, Firebase REST, Paraşüt/GİB, Resend, Tosla, Tavily, Google Places).
+- **Canlı internet testi yapılamadı**: bu ortamda dış HTTPS bir ajan proxy'si üzerinden geçtiği için
+  gerçek DNS yeniden bağlama (rebinding) / yönlendirme senaryoları yalnızca birim testlerde (sahte
+  lookup + transport) doğrulandı. Production'da ilk kullanımda log'lar (`ssrf.blocked`) izlenmelidir.
+- Scraper production'da pasif (`SCRAPER_ENABLED` tanımsız); RSS kaynakları değişmedi, yeni kaynak açılmadı.
+- GÖREV 06 planı (finansal/keşif migration'ları) bu release'e dahil değildir; BLOCKED kalır.
