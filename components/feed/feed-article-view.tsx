@@ -10,7 +10,8 @@ import { resolveFeedEventSlug } from '@/lib/feed/resolve-event-link';
 import { formatFeedSourceLabel } from '@/lib/feed/source-display';
 import { sanitizeFeedTags } from '@/lib/feed/tags';
 import type { FeedPostDetail } from '@/lib/feed/types';
-import { isOwnHostedVideo, SAFE_IFRAME_ALLOW, SAFE_IFRAME_SANDBOX, toSafeEmbed } from '@/lib/feed/embed';
+import { isOwnHostedVideo, toSafeEmbed } from '@/lib/feed/embed';
+import { ClickToLoadEmbed } from '@/components/feed/click-to-load-embed';
 
 function GalleryFigure({
   item
@@ -26,15 +27,11 @@ function GalleryFigure({
           const embed = item.type === 'image' ? null : toSafeEmbed(item.url);
           if (embed) {
             return (
-              <iframe
-                src={embed.embedUrl}
+              <ClickToLoadEmbed
+                provider={embed.provider}
+                embedUrl={embed.embedUrl}
+                watchUrl={embed.watchUrl}
                 title={item.alt ?? 'Video'}
-                className="size-full border-0"
-                loading="lazy"
-                referrerPolicy="strict-origin-when-cross-origin"
-                sandbox={SAFE_IFRAME_SANDBOX}
-                allow={SAFE_IFRAME_ALLOW}
-                allowFullScreen
               />
             );
           }
