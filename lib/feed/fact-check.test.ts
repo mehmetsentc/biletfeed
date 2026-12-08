@@ -33,4 +33,23 @@ describe('olgu/telif kontrolü', () => {
     const r = checkDraftAgainstSource({ title: 'x', content: 'Kulis bilgisine göre grup dağılıyor.' }, 'grup');
     expect(r.issues.map((i) => i.code)).toContain('rumor_language');
   });
+
+  it('GÖREV 07.1: kaynakta olmayan ay, fiyat, şehir ve satış durumu işaretlenir', () => {
+    const src = 'Grup yeni albüm turnesini İzmir konseriyle başlatacağını duyurdu.';
+    const res = checkDraftAgainstSource(
+      { title: 'Grup turneye çıkıyor', content: 'Konser Mart ayında Ankara\'da, biletler 750 TL ve şimdiden tükendi.' },
+      src
+    );
+    const codes = res.issues.map((i) => i.code);
+    expect(codes).toContain('unsupported_date');
+    expect(codes).toContain('unsupported_price');
+    expect(codes).toContain('unsupported_city');
+    expect(codes).toContain('unsupported_status');
+  });
+
+  it('GÖREV 07.1: kaynakta bulunan şehir/ay uyarı üretmez', () => {
+    const src = 'Grup 12 Mart akşamı İzmir Arena sahnesinde olacak.';
+    const res = checkDraftAgainstSource({ title: 'Grup İzmir\'de', content: 'Grup 12 Mart akşamı İzmir\'de sahneye çıkıyor.' }, src);
+    expect(res.issues.map((i) => i.code)).toEqual([]);
+  });
 });
