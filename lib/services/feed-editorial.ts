@@ -18,7 +18,8 @@ import {
   findSourceByName,
   resolveSearchQuery,
   toRssSource,
-  type NewsLicense
+  type NewsLicense,
+  type NewsRights
 } from '@/lib/feed/news-sources';
 import { scoreEditorialScope, SCOPE_TO_DEFAULT_CATEGORY, SCOPE_TO_FEED_SECTION, type ScopeCategory, type ScopeResult } from '@/lib/feed/scope';
 import { canonicalizeUrl, classifyStoryRelation, type StoryRef, type StoryRelation } from '@/lib/feed/dedupe';
@@ -32,6 +33,8 @@ import { Prisma, type FeedPostType } from '@prisma/client';
 export type QueueDiscoveryMeta = {
   sourceId: string;
   license: NewsLicense;
+  /** Kuyruğa alındığı andaki hak matrisi (anlık görüntü) */
+  rights?: NewsRights;
   canonicalUrl: string | null;
   scope: Pick<ScopeResult, 'verdict' | 'score' | 'categories' | 'reason'>;
   relation: StoryRelation;
@@ -109,19 +112,24 @@ export async function processEditorialQueueItem(
   const meta = readQueueMeta(item.aiAnalysis);
   let license: NewsLicense = meta.license ?? 'unverified';
   let sourceId = meta.sourceId ?? null;
-  if (!meta.license) {
+  let rights: Partial<NewsRights> | null = meta.rights && typeof meta.rights === 'object' ? meta.rights : null;
+  if (!meta.license || !rights) {
+    // Eski kuyruk kayıtlarında hak anlık görüntüsü yok → kaynağın GÜNCEL hakları; kaynak bulunamazsa haklar kapalı.
     const sources = options.sources ?? (await loadNewsSources());
-    const src = findSourceByName(sources, item.sourceName);
+    const src = (sourceId ? sources.find((s) => s.id === sourceId) : undefined) ?? findSourceByName(sources, item.sourceName);
     if (src) {
-      license = src.license;
+      if (!meta.license) license = src.license;
       sourceId = src.id;
+      rights = src.rights;
     }
   }
+  // Kuyruğa alındıktan sonra kaynak izni daraltıldıysa daha kısıtlayıcı olan geçerlidir.
+  const caps = { license, rights };
 
-  if (!canManualDraft(license)) {
-    return { skipped: 'Kaynak izni yok (not_permitted) — taslak üretilmez' };
+  if (!canManualDraft(caps)) {
+    return { skipped: 'Kaynak hakları AI işleme / özgün haber üretimine izin vermiyor — taslak üretilmez' };
   }
-  if (!canAutoDraft(license) && !options.manual) {
+  if (!canAutoDraft(caps) && !options.manual) {
     return { skipped: 'Sinyal kaynağı — taslak yalnızca editör isteğiyle üretilir' };
   }
 
@@ -210,7 +218,7 @@ export async function processEditorialQueueItem(
       data: { stage: 'seo' }
     });
 
-    const allowSourceImage = canUseSourceImage(license);
+    const allowSourceImage = canUseSourceImage(caps);
     const eventId = typeof meta.eventId === 'string' ? meta.eventId : undefined;
     const post = await createFeedPostFromDraft({
       title: draft.title,
@@ -236,6 +244,7 @@ export async function processEditorialQueueItem(
         isFeaturedSuggested: draft.isFeatured,
         sourceId,
         sourceLicense: license,
+        sourceRights: rights ?? null,
         factCheck,
         scope: { verdict: scope.verdict, categories: scope.categories },
         relation: meta.relation ?? { kind: 'new' },
@@ -478,7 +487,7 @@ export async function discoverFromNewsSources(options: {
       duplicates: 0,
       updates: 0,
       enqueued: 0,
-      signalOnly: !canAutoDraft(source.license),
+      signalOnly: !canAutoDraft(source),
       error: null,
       sample: []
     };
@@ -523,10 +532,11 @@ export async function discoverFromNewsSources(options: {
         const res = await enqueueDiscoveryItem(item, {
           sourceId: source.id,
           license: source.license,
+          rights: source.rights,
           canonicalUrl,
           scope: { verdict: scope.verdict, score: scope.score, categories: scope.categories, reason: scope.reason },
           relation: relation.kind === 'update' ? { ...relation, of: relation.of } : relation,
-          signalOnly: !canAutoDraft(source.license),
+          signalOnly: !canAutoDraft(source),
           eventId: item.eventId ?? null
         });
         if (!res.duplicate) {

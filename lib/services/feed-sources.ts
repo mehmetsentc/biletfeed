@@ -10,7 +10,9 @@ import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import {
   applyOverride,
   NEWS_LICENSES,
+  NEWS_RIGHTS,
   NEWS_SOURCE_REGISTRY,
+  type NewsRight,
   type EffectiveNewsSource,
   type NewsLicense,
   type NewsSourceDefinition,
@@ -76,7 +78,7 @@ export async function loadNewsSources(): Promise<NewsSourceRuntime[]> {
   return defs.map((def) => {
     const row = byRegistry.get(def.id) ?? null;
     const meta = row ? readMeta(row.metadata) : null;
-    const hasOverride = Boolean(meta && (meta.license || meta.active !== undefined || meta.note));
+    const hasOverride = Boolean(meta && (meta.license || meta.active !== undefined || meta.note || meta.rights));
     const eff = applyOverride(
       def,
       hasOverride && meta ? { ...meta, active: meta.active !== undefined ? row?.isActive : undefined } : null
@@ -113,7 +115,13 @@ async function upsertRow(
   else await prisma.feedDiscoverySource.create({ data });
 }
 
-export type NewsSourcePatch = { active?: boolean; license?: NewsLicense; note?: string };
+export type NewsSourcePatch = {
+  active?: boolean;
+  license?: NewsLicense;
+  note?: string;
+  /** Tek tek kullanım hakları (GÖREV 07.1). Bir hakkı AÇMAK gerekçe notu ister. */
+  rights?: Partial<Record<NewsRight, boolean>> & { retentionDays?: number | null };
+};
 
 /**
  * Admin değişikliği. İzin sınıfını yükseltmek (lisanslı/bülten/olgu) bir
@@ -137,6 +145,25 @@ export async function updateNewsSource(id: string, patch: NewsSourcePatch, actor
   if (patch.active === true && nextLicense === 'not_permitted') {
     throw new Error('İzin yok olarak işaretli kaynak etkinleştirilemez');
   }
+  let nextRights: SourceRowMeta['rights'] | undefined;
+  if (patch.rights) {
+    if (nextLicense === 'not_permitted' || nextLicense === 'owned') {
+      throw new Error('Bu izin sınıfında haklar tek tek değiştirilemez');
+    }
+    const granting = NEWS_RIGHTS.filter((k) => patch.rights?.[k] === true && source.rights[k] !== true);
+    if (granting.length && (!patch.note || patch.note.trim().length < 15)) {
+      throw new Error('Bir kullanım hakkını açmak için gerekçe notu gerekli (en az 15 karakter: sözleşme/ToS referansı)');
+    }
+    if (nextLicense === 'unverified' && granting.some((k) => k === 'publish' || k === 'imageUse' || k === 'autoFetch')) {
+      throw new Error('Doğrulanmamış kaynağa otomatik erişim, görsel veya yayın hakkı verilemez — önce izin sınıfını belirleyin');
+    }
+    const prev = source.rights;
+    nextRights = { ...Object.fromEntries(NEWS_RIGHTS.map((k) => [k, prev[k]])), retentionDays: prev.retentionDays };
+    for (const k of NEWS_RIGHTS) if (typeof patch.rights[k] === 'boolean') nextRights[k] = patch.rights[k];
+    if (patch.rights.retentionDays !== undefined) nextRights.retentionDays = patch.rights.retentionDays;
+  }
+  // İzin sınıfı DÜŞÜRÜLÜRSE (ör. not_permitted/unverified) önceki açık haklar geçerliliğini yitirir.
+  const downgraded = Boolean(patch.license && patch.license !== source.license && !ELEVATED.includes(patch.license));
 
   const at = new Date().toISOString();
   await upsertRow(source, (meta) => ({
@@ -144,6 +171,7 @@ export async function updateNewsSource(id: string, patch: NewsSourcePatch, actor
     meta: {
       ...meta,
       ...(patch.license ? { license: patch.license } : {}),
+      ...(nextRights ? { rights: nextRights } : downgraded ? { rights: undefined } : {}),
       ...(patch.note !== undefined ? { note: patch.note.trim() } : {}),
       ...(patch.active !== undefined ? { active: patch.active } : { active: meta.active ?? source.active }),
       changedBy: actorUid,

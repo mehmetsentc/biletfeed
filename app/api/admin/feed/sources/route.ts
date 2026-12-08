@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { guardAdminMutation, guardAdminRead } from '@/lib/auth/guard-admin-api';
 import { zodErrorMessage } from '@/lib/api/zod-validation';
-import { NEWS_LICENSES, NEWS_LICENSE_LABELS } from '@/lib/feed/news-sources';
+import { NEWS_LICENSES, NEWS_LICENSE_LABELS, NEWS_RIGHTS, NEWS_RIGHT_LABELS } from '@/lib/feed/news-sources';
 import {
   addCustomNewsSource,
   getNewsSourceStats,
@@ -33,6 +33,7 @@ export async function GET() {
     sources: sources.map((s) => ({ ...s, history: (s.history ?? []).slice(0, 10) })),
     stats,
     licenses: NEWS_LICENSES.map((l) => ({ id: l, label: NEWS_LICENSE_LABELS[l] })),
+    rights: NEWS_RIGHTS.map((r) => ({ id: r, label: NEWS_RIGHT_LABELS[r] })),
     budget,
     budgets: resolveBudgets(),
     ledger,
@@ -46,7 +47,14 @@ const updateSchema = z.object({
   id: z.string().min(1).max(160),
   active: z.boolean().optional(),
   license: z.enum(NEWS_LICENSES).optional(),
-  note: z.string().max(1000).optional()
+  note: z.string().max(1000).optional(),
+  rights: z
+    .object({
+      ...Object.fromEntries(NEWS_RIGHTS.map((k) => [k, z.boolean().optional()])),
+      retentionDays: z.number().int().min(1).max(3650).nullable().optional()
+    })
+    .strict()
+    .optional()
 });
 
 const addSchema = z.object({

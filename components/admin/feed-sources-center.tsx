@@ -20,6 +20,7 @@ type Source = {
   note: string;
   categories: string[];
   overridden: boolean;
+  rights?: Record<string, boolean | number | null>;
   changedBy?: string;
   changedAt?: string;
   lastSuccessAt: string | null;
@@ -62,6 +63,7 @@ type Payload = {
   sources: Source[];
   stats: Record<string, Stats>;
   licenses: Array<{ id: License; label: string }>;
+  rights?: Array<{ id: string; label: string }>;
   budget: { ok: boolean; reason: string | null; daySpentUsd: number; monthSpentUsd: number } | null;
   budgets: { daily: number; monthly: number };
   ledger: LedgerDay[];
@@ -152,6 +154,18 @@ export function FeedSourcesCenter() {
       if (!window.confirm('Bu kaynağın izni değerlendirilmedi. Yalnızca SİNYAL olarak açılır (başlık + bağlantı kuyruğa düşer, otomatik AI taslağı üretilmez). Devam?')) return;
     }
     const ok = await post({ action: 'update', id: source.id, ...patch, ...(note ? { note } : {}) }, `u:${source.id}`);
+    if (ok) await load();
+  }
+
+  async function toggleRight(source: Source, right: string, value: boolean) {
+    let note: string | undefined;
+    if (value) {
+      note =
+        window.prompt('Bu hakkı açma gerekçesi (sözleşme / kullanım koşulu referansı, en az 15 karakter). Değişiklik denetim kaydına yazılır:') ??
+        undefined;
+      if (!note) return;
+    }
+    const ok = await post({ action: 'update', id: source.id, rights: { [right]: value }, ...(note ? { note } : {}) }, `r:${source.id}`);
     if (ok) await load();
   }
 
@@ -306,6 +320,34 @@ export function FeedSourcesCenter() {
                   Son başarı: {fmtDate(s.lastSuccessAt)} · Son hata: {fmtDate(s.lastFailureAt)}
                   {s.lastError ? ` — ${s.lastError}` : ''}
                 </p>
+
+                {data.rights && s.rights && (
+                  <div className="mt-3 flex flex-wrap gap-1.5" data-testid={`feed-source-rights-${s.id}`} aria-label="Kullanım hakları">
+                    {data.rights.map((r) => {
+                      const on = s.rights?.[r.id] === true;
+                      const locked = s.license === 'owned' || s.license === 'not_permitted';
+                      return (
+                        <button
+                          key={r.id}
+                          type="button"
+                          disabled={busy !== null || locked}
+                          onClick={() => void toggleRight(s, r.id, !on)}
+                          aria-pressed={on}
+                          title={locked ? 'Bu izin sınıfında haklar sabittir' : on ? 'Hakkı kapat' : 'Hakkı aç (gerekçe gerekir)'}
+                          className={cn(
+                            'rounded-full border px-2 py-0.5 text-[11px] transition-colors disabled:cursor-not-allowed disabled:opacity-70',
+                            on
+                              ? 'border-emerald-600 bg-emerald-50 text-emerald-900 dark:border-emerald-500 dark:bg-emerald-950 dark:text-emerald-200'
+                              : 'border-border bg-background text-muted-foreground'
+                          )}
+                        >
+                          {on ? '✓ ' : '✕ '}
+                          {r.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <select

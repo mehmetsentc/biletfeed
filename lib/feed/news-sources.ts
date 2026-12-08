@@ -135,26 +135,79 @@ export const NEWS_SOURCE_REGISTRY: NewsSourceDefinition[] = [
   search('tavily-elektronik', 'Arama: elektronik müzik', 'elektronik müzik DJ festival parti haberleri {YIL}', 'week', ['elektronik'])
 ];
 
+/**
+ * GÖREV 07.1 — Hak matrisi. Bir izin sınıfı tüm kullanım haklarının garantisi
+ * DEĞİLDİR: her hak ayrı doğrulanır ve admin tarafından (gerekçe + audit ile)
+ * açılır. `owned` dışında hiçbir sınıf varsayılan olarak hak taşımaz;
+ * `not_permitted` hiçbir hakkı açamaz.
+ */
+export const NEWS_RIGHTS = [
+  'autoFetch',
+  'metadata',
+  'fullText',
+  'aiProcessing',
+  'originalArticle',
+  'imageUse',
+  'videoEmbed',
+  'commercial',
+  'publish'
+] as const;
+export type NewsRight = (typeof NEWS_RIGHTS)[number];
+export type NewsRights = Record<NewsRight, boolean> & { retentionDays: number | null };
+
+export const NEWS_RIGHT_LABELS: Record<NewsRight, string> = {
+  autoFetch: 'Otomatik kaynak erişimi',
+  metadata: 'Başlık/bağlantı (metadata) kullanımı',
+  fullText: 'Tam metin işleme',
+  aiProcessing: 'AI ile işleme',
+  originalArticle: 'Özgün haber oluşturma',
+  imageUse: 'Görsel kullanımı',
+  videoEmbed: 'Video embed',
+  commercial: 'Ticari kullanım',
+  publish: 'Yayınlama'
+};
+
+export function defaultRights(license: NewsLicense): NewsRights {
+  const all = license === 'owned';
+  const r = Object.fromEntries(NEWS_RIGHTS.map((k) => [k, all])) as Record<NewsRight, boolean>;
+  return { ...r, retentionDays: null };
+}
+
+export function effectiveRights(license: NewsLicense, override?: Partial<NewsRights> | null): NewsRights {
+  const base = defaultRights(license);
+  if (license === 'owned' || license === 'not_permitted' || !override) return base;
+  const out = { ...base };
+  for (const k of NEWS_RIGHTS) if (typeof override[k] === 'boolean') out[k] = override[k] as boolean;
+  if (typeof override.retentionDays === 'number' && override.retentionDays > 0) out.retentionDays = override.retentionDays;
+  return out;
+}
+
+/** Kapıların girdisi: sınıf + (varsa) açıkça verilmiş haklar. */
+export type SourceCaps = { license: NewsLicense; rights?: Partial<NewsRights> | null };
+
 export type NewsSourceOverride = {
   active?: boolean;
   license?: NewsLicense;
+  rights?: Partial<NewsRights>;
   note?: string;
   changedBy?: string;
   changedAt?: string;
 };
 
 export type EffectiveNewsSource = NewsSourceDefinition & {
+  rights: NewsRights;
   overridden: boolean;
   changedBy?: string;
   changedAt?: string;
 };
 
 export function applyOverride(def: NewsSourceDefinition, ov?: NewsSourceOverride | null): EffectiveNewsSource {
-  if (!ov) return { ...def, overridden: false };
+  if (!ov) return { ...def, rights: defaultRights(def.license), overridden: false };
   const license = ov.license && NEWS_LICENSES.includes(ov.license) ? ov.license : def.license;
   return {
     ...def,
     license,
+    rights: effectiveRights(license, ov.rights),
     // not_permitted bir kaynak admin tarafından "aktif" işaretlense bile çalışmaz
     active: license === 'not_permitted' ? false : (ov.active ?? def.active),
     note: ov.note?.trim() ? ov.note.trim() : def.note,
@@ -164,29 +217,43 @@ export function applyOverride(def: NewsSourceDefinition, ov?: NewsSourceOverride
   };
 }
 
-/** Kaynak çekilebilir mi (sinyal dahil)? */
-export function canFetch(source: Pick<EffectiveNewsSource, 'active' | 'license'>): boolean {
-  return source.active && source.license !== 'not_permitted';
+function rightsOf(caps: SourceCaps): NewsRights {
+  return effectiveRights(caps.license, caps.rights);
+}
+
+/** Kaynak otomatik çekilebilir mi? Etkin + otomatik erişim ve metadata hakkı açıkça verilmiş olmalı. */
+export function canFetch(source: SourceCaps & { active: boolean }): boolean {
+  if (!source.active || source.license === 'not_permitted') return false;
+  const r = rightsOf(source);
+  return r.autoFetch && r.metadata;
 }
 
 /** Kuyruğa düşen öğe için AI taslağı otomatik üretilebilir mi? */
-export function canAutoDraft(license: NewsLicense): boolean {
-  return license === 'owned' || license === 'licensed' || license === 'press_release' || license === 'facts_only';
+export function canAutoDraft(caps: SourceCaps): boolean {
+  const classOk =
+    caps.license === 'owned' || caps.license === 'licensed' || caps.license === 'press_release' || caps.license === 'facts_only';
+  const r = rightsOf(caps);
+  return classOk && r.autoFetch && r.aiProcessing && r.originalArticle;
 }
 
-/** Editör elle olgu-temelli taslak isteyebilir mi? */
-export function canManualDraft(license: NewsLicense): boolean {
-  return license !== 'not_permitted';
+/** Editör elle olgu-temelli taslak isteyebilir mi? (AI işleme + özgün haber hakkı gerekir) */
+export function canManualDraft(caps: SourceCaps): boolean {
+  if (caps.license === 'not_permitted') return false;
+  const r = rightsOf(caps);
+  return r.aiProcessing && r.originalArticle;
 }
 
-/** Otomatik yayın (opt-in açıkken bile) yalnızca bu sınıflar için. */
-export function canAutoPublish(license: NewsLicense): boolean {
-  return license === 'owned' || license === 'licensed';
+/** Otomatik yayın (opt-in açıkken bile) yalnızca bu sınıflar ve açık yayın hakkıyla. AI içeriği ayrıca hiç otomatik yayınlanmaz. */
+export function canAutoPublish(caps: SourceCaps): boolean {
+  return (caps.license === 'owned' || caps.license === 'licensed') && rightsOf(caps).publish;
 }
 
-/** Kaynağın görseli kapak olarak kullanılabilir mi? */
-export function canUseSourceImage(license: NewsLicense): boolean {
-  return license === 'owned' || license === 'licensed' || license === 'press_release';
+/**
+ * Kaynağın görseli kapak olarak kullanılabilir mi? Yalnızca görsel hakkı AÇIKÇA
+ * doğrulanmışsa (basın bülteninin kamuya açık olması görsellerin serbest olduğu anlamına gelmez).
+ */
+export function canUseSourceImage(caps: SourceCaps): boolean {
+  return rightsOf(caps).imageUse;
 }
 
 export function resolveSearchQuery(def: NewsSourceDefinition, now = new Date()): TavilyQuery | null {

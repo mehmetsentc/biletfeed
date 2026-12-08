@@ -7,7 +7,10 @@ import {
   canUseSourceImage,
   currentSearchYear,
   NEWS_SOURCE_REGISTRY,
-  resolveSearchQuery
+  resolveSearchQuery,
+  canManualDraft,
+  effectiveRights,
+  NEWS_RIGHTS
 } from '@/lib/feed/news-sources';
 
 describe('haber kaynağı kaydı ve izin kapısı', () => {
@@ -16,7 +19,7 @@ describe('haber kaynağı kaydı ve izin kapısı', () => {
       const s = NEWS_SOURCE_REGISTRY.find((x) => x.id === id);
       expect(s, id).toBeTruthy();
       expect(s!.active, id).toBe(false);
-      expect(canAutoDraft(s!.license), id).toBe(false);
+      expect(canAutoDraft(s!), id).toBe(false);
     }
   });
 
@@ -31,12 +34,38 @@ describe('haber kaynağı kaydı ve izin kapısı', () => {
     expect(canFetch(eff)).toBe(false);
   });
 
-  it('izin sınıfı kapıları', () => {
-    expect(canAutoDraft('facts_only')).toBe(true);
-    expect(canAutoPublish('facts_only')).toBe(false);
-    expect(canUseSourceImage('facts_only')).toBe(false);
-    expect(canUseSourceImage('unverified')).toBe(false);
-    expect(canAutoPublish('owned')).toBe(true);
+  it('izin sınıfı tek başına hak vermez — her hak ayrı açılmalı', () => {
+    // Haklar açıkça verilmeden facts_only / licensed hiçbir şey yapamaz
+    expect(canAutoDraft({ license: 'facts_only' })).toBe(false);
+    expect(canManualDraft({ license: 'facts_only' })).toBe(false);
+    expect(canAutoPublish({ license: 'licensed' })).toBe(false);
+    expect(canUseSourceImage({ license: 'press_release' })).toBe(false);
+    expect(canFetch({ license: 'licensed', active: true })).toBe(false);
+    // owned tam haklı
+    expect(canAutoPublish({ license: 'owned' })).toBe(true);
+    expect(canUseSourceImage({ license: 'owned' })).toBe(true);
+    expect(canFetch({ license: 'owned', active: true })).toBe(true);
+  });
+
+  it('açık haklarla kapılar ayrı ayrı açılır', () => {
+    const facts = { license: 'facts_only' as const, rights: { autoFetch: true, metadata: true, aiProcessing: true, originalArticle: true } };
+    expect(canFetch({ ...facts, active: true })).toBe(true);
+    expect(canAutoDraft(facts)).toBe(true);
+    expect(canUseSourceImage(facts)).toBe(false); // görsel hakkı ayrı
+    expect(canAutoPublish({ ...facts, rights: { ...facts.rights, publish: true } })).toBe(false); // sınıf izin vermez
+    // facts_only: otomatik erişim hakkı yoksa otomatik taslak yok, ama editör elle isteyebilir
+    const manualOnly = { license: 'facts_only' as const, rights: { aiProcessing: true, originalArticle: true } };
+    expect(canAutoDraft(manualOnly)).toBe(false);
+    expect(canManualDraft(manualOnly)).toBe(true);
+    expect(canUseSourceImage({ license: 'press_release', rights: { imageUse: true } })).toBe(true);
+  });
+
+  it('not_permitted hiçbir hakkı açamaz; unverified otomatik taslak üretemez', () => {
+    const all = Object.fromEntries(NEWS_RIGHTS.map((k) => [k, true]));
+    expect(effectiveRights('not_permitted', all).imageUse).toBe(false);
+    expect(canManualDraft({ license: 'not_permitted', rights: all })).toBe(false);
+    expect(canAutoDraft({ license: 'unverified', rights: all })).toBe(false);
+    expect(canAutoPublish({ license: 'unverified', rights: all })).toBe(false);
   });
 
   it('arama sorgusu yılı sabit değil, takvimden gelir', () => {
