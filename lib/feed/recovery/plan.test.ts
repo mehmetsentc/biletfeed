@@ -84,3 +84,47 @@ describe('plan özeti ve kontrol listesi', () => {
     expect(missingChecks({ source: true, facts: true, imageRights: true, originality: true, freshness: true })).toEqual([]);
   });
 });
+
+describe('GÖREV 08.2 — Grup C manifesti (548)', async () => {
+  const c = (await import('@/lib/feed/recovery/manifest-2026-12-06-c.json')).default as RecoveryManifest;
+  const cItem = c.items[0];
+  const cRow = (over: Partial<RecoveryRow> = {}): RecoveryRow => ({
+    ...row(),
+    id: cItem.id,
+    title: 'Herhangi bir başlık',
+    publishedAt: new Date(cItem.publishedAt),
+    ...over
+  });
+
+  it('548 benzersiz ID, tek grup, A/B ile çakışma yok, ayrı rapor kimliği', () => {
+    expect(c.count).toBe(548);
+    expect(new Set(c.items.map((i) => i.id)).size).toBe(548);
+    expect(new Set(c.items.map((i) => i.group))).toEqual(new Set(['C_2026_12_06_admin_bulk_previous']));
+    const ab = new Set(m.items.map((i) => i.id));
+    expect(c.items.filter((i) => ab.has(i.id))).toEqual([]);
+    expect(c.reportId).not.toBe(m.reportId);
+  });
+
+  it('içerik "yanlış" ilan edilmez: tek nötr sınıf (değerlendirilmemiş)', () => {
+    expect(new Set(c.items.map((i) => i.class))).toEqual(new Set(['UNREVIEWED_BULK']));
+    expect(new Set(c.items.flatMap((i) => i.reasons))).toEqual(new Set(['SAME_BULK_OPERATION_UNREVIEWED']));
+  });
+
+  it('başlık manifestte yok → başlık karşılaştırması atlanır; diğer korumalar çalışır', () => {
+    expect(classifyRecoveryRow(cItem, cRow(), c).decision).toBe('unpublish');
+    expect(classifyRecoveryRow(cItem, cRow({ publishedAt: new Date('2026-12-09T00:00:00Z') }), c).decision).toBe('separate_review');
+    expect(classifyRecoveryRow(cItem, cRow({ status: 'review' }), c).decision).toBe('skip_status');
+  });
+
+  it('toplu işlemden SONRAKİ her editör izi ayrı incelemeye düşer', () => {
+    expect(classifyRecoveryRow(cItem, cRow({ aiMetadata: { lastEditedAt: '2026-12-06T18:00:00Z' } }), c).decision).toBe('separate_review');
+    expect(classifyRecoveryRow(cItem, cRow({ aiMetadata: { lastUpdateAt: '2026-12-06T17:54:00Z' } }), c).decision).toBe('unpublish');
+  });
+
+  it('C için alınan planHash A/B kümesini uygulayamaz (rapor kimliği hash girdisinde)', () => {
+    const entries = [{ id: cItem.id, hash: 'h' }];
+    expect(computePlanHash(`${c.reportId}#C_2026_12_06_admin_bulk_previous`, entries)).not.toBe(
+      computePlanHash(`${m.reportId}#C_2026_12_06_admin_bulk_previous`, entries)
+    );
+  });
+});

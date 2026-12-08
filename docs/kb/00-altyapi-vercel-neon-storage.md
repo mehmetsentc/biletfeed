@@ -1,5 +1,7 @@
 # 00 — Altyapı: Vercel, Neon, Storage (2026-12-06 itibarıyla)
 
+> Güncel özet envanter ve ortam karşılaştırması: `docs/INFRASTRUCTURE.md` (2026-12-08).
+
 ## Vercel
 - **Ekip ve proje:** Ekip `shenteam1` (team_l9fJWKsf8Je8FR5MMx87ES1Q). Proje `biletfeed` (prj_7R72JIntg42iAUArQiDiHQVI6d61).
 - **Plan ve çalışma ortamı:** Pro plan, Node 24.x, bölge `fra1` (vercel.json). Runtime loglarındaki `iad1` isteğin giriş noktasıdır (fonksiyonlar fra1'de çalışır); Neon bölgesi doğrulanmadı.

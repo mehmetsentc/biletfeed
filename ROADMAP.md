@@ -8,6 +8,16 @@
 - [x] ~~Admin → Feed → "Son 30 günü oluştur ve yayınla" çalıştır~~ — GÖREV 07.1: bu işlem 06.12'de 706 haberi onaysız yayınladı; artık yalnızca taslak üretir. ÇALIŞTIRMAYIN (editör onayı olmadan).
 - [ ] Production'da `EINVOICE_PROVIDER` değerini doğrula (gib + kimlik bilgisi yoksa faturalar artık "skipped")
 
+## GÖREV 08.2 sonrası (onay bekliyor)
+- [ ] GÖREV 08.1+08.2 dalının (`feat/gorev-08-1-runtime-performance`) production'a alınması — ayrı nihai onay; koşullar rapor §20
+- [ ] P1 Gerçek sağlayıcı staging'i (S1–S8: Google/Apple OAuth, gerçek e-posta, alt alan çerezleri, iOS) — mevcut ücretsiz kaynaklarla; erişim adımları `docs/INFRASTRUCTURE.md`
+- [ ] P1 Grup A/B/C editoryal kurtarma — her grup ayrı hash + yazılı onay (C: 548, dry-run hazır)
+- [ ] P1 Storage paylaşım doğrulaması (özel ilişki SQL'i) → ancak sonra token iptali/karantina; `/_next/image` önbellek temizliği gerekli
+- [ ] P2 Preview production Redis'ini paylaşıyor — ayrı Upstash veritabanı (ücretsiz katman) değerlendir
+- [ ] P2 `bf-user-profile:<uid>` yerel PII'sini sunucu profiline taşı, sonra çıkışta sil
+- [ ] P2 Devre dışı hesabın mevcut oturumu süresi dolana kadar geçerli (Firebase iptali kontrol edilmiyor) — kısa ömürlü oturum veya iptal kontrolü değerlendir
+- [ ] P3 SSRF log olaylarını izleme panosuna/drain'e bağla
+
 ## GÖREV 08 sonrası (onay bekliyor)
 - [x] GÖREV 08 dalının production'a alınması (2026-12-08, `dpl_5oTJeabn1X9wMxXvMVs4bCoRVVbd`)
 - [x] GÖREV 08.1 dalında (onay bekliyor): Firebase Auth SDK tembel yükleme, Upstash eski istemci kaldırıldı, Inter preload kapatıldı, dil sözlüğü ayrımı — `feat/gorev-08-1-runtime-performance`

@@ -2,6 +2,13 @@
 
 Kalıcı teknik ve ürün kararları. Yeni karar en üste eklenir. Çelişkide en güncel, kullanıcı onaylı karar geçerlidir.
 
+## 2026-12-08 — GÖREV 08.2: Auth test ortamı, anonim SDK kapısı, toplu işlem onayı
+- **Firebase Auth Emulator yalnızca yerel/CI.** Demo proje (`demo-biletfeed-auth`), gerçek kullanıcı/servis hesabı yok. `next.config.ts` `assertNoEmulatorOnVercel` ile `VERCEL_ENV` tanımlı bir build'de emulator env'i görürse build'i durdurur (fail-closed); emulator token'ı production/Preview'da kabul edilemez. Production/Preview env'ine emulator host eklenmez.
+- **Emulator sonucu gerçek sağlayıcı doğrulaması değildir.** OAuth (Google/Apple), gerçek e-posta, RS256 imzalı gerçek token, `.biletfeed.com` alt alan çerezi ve iOS kabuğu ayrı staging'de (S1–S8) doğrulanır.
+- **Anonim ziyaretçide Firebase Auth SDK yüklenmez** — ancak yalnızca kalıcı Firebase kullanıcısı (IndexedDB), bekleyen OAuth yönlendirmesi ve sunucu oturumu (`/api/auth/me`, `/api/auth/panel-me` 200) yoksa. Belirsizlikte SDK yüklenir; native kabuk, kapı terminali ve panel bağlamları hemen yükler. Giriş/kayıt eylemi SDK'yı ilk kez çağırırsa yükleme o anda yapılır (bir iç yeniden deneme ile). Bu, maliyeti ertelemektir; giriş yapan kullanıcı için SDK maliyeti aynen sürer.
+- **Oturum uçları `Cache-Control: private, no-store`** (`/api/auth/me`, `/api/auth/panel-me`); hesap değişiminde paylaşımlı/tarayıcı önbelleğinden başka kullanıcının profili dönmez.
+- **Çıkışta kullanıcıya özel yerel anahtarlar silinir** (`bf-notification-prefs:<uid>`); misafir anahtarı korunur. `bf-user-profile:<uid>` yalnızca yerelde tutulan veri olduğundan silinmez (veri kaybı) — sunucuya taşınması ROADMAP'te.
+- **Toplu editoryal işlem onayı:** görev açıklaması toplu production değişikliği onayı sayılmaz. Her grup (A, B, C) kendi dry-run hash'i ve kullanıcının yazılı onay ifadesiyle ayrı uygulanır; gruplar arası ID çakışması manifest yüklenirken reddedilir. C grubu (548) "kesin hatalı" değil "aynı toplu işlemle incelenmeden yayınlanmış" sınıfındadır.
 ## 2026-12-08 — GÖREV 07.3 / 08.1: Release ve çalışma zamanı performansı
 - **Kodun production'a alınması toplu haber değişikliği onayı değildir.** A (706) ve B (14) grupları ancak admin panelindeki güncel dry-run hash'i ve ayrı açık onayla uygulanır; C (548) ayrı manifest ve onay ister.
 - **Herkese açık feed yüzeyi her admin durum değişikliğinde tazelenir** (`revalidatePublicFeedSurfaces`): sitemap, /feed, ana sayfa, haber detayı. Gizli habere yeni beğeni/kaydetme eklenmez (404).

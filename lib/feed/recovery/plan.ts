@@ -22,6 +22,7 @@ export type RecoveryManifestItem = {
   class: string;
   reasons: string[];
   flags: string[];
+  /** Boş olabilir (Grup C manifestinde başlık yok): o zaman başlık karşılaştırması atlanır. */
   title: string;
 };
 
@@ -68,7 +69,9 @@ export const RECOVERY_CLASSES = [
   'RIGHTS_UNVERIFIED',
   'NEEDS_REVIEW',
   'ARCHIVE_RECOMMENDED',
-  'OUTDATED'
+  'OUTDATED',
+  /** Grup C: içerik değerlendirilmedi; yalnızca aynı denetimsiz toplu işlemden geliyor (yanlış ilan edilmez). */
+  'UNREVIEWED_BULK'
 ] as const;
 
 function meta(value: unknown): Record<string, unknown> {
@@ -119,7 +122,7 @@ export function classifyRecoveryRow(
   if (!row.publishedAt || row.publishedAt.getTime() !== expected) {
     return { decision: 'separate_review', reason: 'Yayın tarihi rapordan farklı (yeniden yayınlanmış olabilir)' };
   }
-  if (row.title !== item.title) {
+  if (item.title && row.title !== item.title) {
     return { decision: 'separate_review', reason: 'Başlık rapordan sonra değiştirilmiş' };
   }
   const trace = editorTraceAfter(m, Date.parse(manifest.generatedAt));
