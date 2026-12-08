@@ -1,5 +1,14 @@
 # Değişiklik Günlüğü
 
+## 2026-12-08 — GÖREV 06.4 keşif motorunun tamamlanması (dal `feat/gorev-06-discovery-engine`, production'a ALINMADI, release BLOCKED)
+- İzmir pilotu izole yerel DB'de gerçek API ile (`scripts/discovery/isolated-pilot.ts`); kesme işareti onarımı, lisanssız görsel yerine kategori yer tutucusu.
+- Onaylı etkinlikte önemli değişiklik yeniden editoryal onaya (`seo.pendingRevision`), atlama koruması, satılmış bilette satış şekli kilidi, onaylı değişiklikte bilet sahibi duyurusu.
+- Acil iptal/erteleme bildirimi (organizatör paneli + API), sistem duyuruları organizatörce silinemez.
+- Admin onay ekranında bekleyen değişiklikler.
+- Açık temada resmî `logo-mono-black` (bilet PDF/e-posta/JSON-LD dahil), `brandAssetsVersion` 24.
+- Testler: 528 birim (42 atlanan = DB'siz entegrasyon dosyaları), 42 entegrasyon.
+
+
 ## 2026-12-08 — GÖREV 06.3 izinli kaynaklar (dal `feat/gorev-06-discovery-engine`, production'a ALINMADI)
 - Kaynak envanteri v2: tür/lisans/atıf/görsel hakkı/kullanıcı onayı; izin teknik etkinleştirmeden ayrı (`sourceGate`, `publishGate`).
 - İzmir BB açık veri adapter'ı (`lib/discovery/adapters/izmir.ts`), CC BY 4.0 atfı, görsel kopyalanmaz; gerçek API fetch_only doğrulaması.

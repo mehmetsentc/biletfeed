@@ -91,7 +91,7 @@ Yalnız eksiksiz + başarılı taramada; hacim medyanın %50'sinin altına düş
 
 ### Testler
 - Birim: konum (35), HTTP/kaynaklar, güncellik, eşleştirme, bilet linki (15), ön ayarlar (8).
-- Entegrasyon (yerel PostgreSQL, `npm run test:integration`): `lib/scraper/sync.integration.test.ts` — kilit/eşzamanlılık, fetch_only/dry_run yazmaz, import + seans ayrımı + içerik kopyalamama, konumsuz kayıt incelemeye, iç etkinlik değişmez, eksik taramada taslağa alma yok, finansal tablolar değişmez.
+- Entegrasyon (yerel PostgreSQL, `npm run test:integration`): `lib/scraper/sync.integration.test.ts` — kilit/eşzamanlılık, fetch_only/dry_run etkinlik ve finansal verilere yazmaz (yalnız operasyonel `scrape_runs` kaydı — salt okunur DEĞİL), import + seans ayrımı + içerik kopyalamama, konumsuz kayıt incelemeye, iç etkinlik değişmez, eksik taramada taslağa alma yok, finansal tablolar değişmez.
 - Entegrasyon testi iki gerçek hata buldu: tarama işi iç etkinliklerin kategorisini değiştiriyordu (düzeltildi); migration index adı Prisma'nın beklediğinden farklıydı (düzeltildi). Build ayrıca `node:async_hooks`'un istemci paketine sızdığını gösterdi (`fetchHtml` → `lib/scraper/fetch-html.ts`).
 
 ### Production'a alma koşulları
@@ -220,3 +220,53 @@ Gönderim kullanıcı kararıdır; kaynak başına alıcı ve koşullar doğrula
 3. İzmir için: kodda `userApproval.approved=true` (kullanıcı kararı) + `DISCOVERY_SOURCES_ENABLED` + önce Preview/izole DB'de `fetch_only` → `dry_run` raporu → `DISCOVERY_IMPORT_MODE=import` ayrı onay.
 4. Ticketmaster: affiliate kabulü + `TICKETMASTER_API_KEY` + `fetch_only` gerçek yanıt doğrulaması + onay.
 5. `DISCOVERY_FRESHNESS_MODE=apply` ayrı onay.
+
+## GÖREV 06.4 — Keşif motorunun tamamlanması (bu dal, production'a ALINMADI — release BLOCKED)
+
+Release durumu: **BLOCKED** — Neon production şeması/migration geçmişi/geri yükleme doğrulaması ve izole (Neon branch) test DB erişimi sağlanana kadar. Production migration onayı yok.
+
+### İzmir pilotu — izole veritabanında gerçek kaynakla
+Kullanıcı kararı (2026-12-08): İzmir BB açık veri ilk pilot kaynak olarak **kaynak stratejisi** düzeyinde onaylandı (production import/migration/cron onayı DEĞİL). Kodda `userApproval.approved=false` kalır.
+
+`scripts/discovery/isolated-pilot.ts` (yalnız `localhost` DB kabul eder; onay yalnız süreç belleğinde açılır). Yerel kopya DB `biletfeed_izmir_pilot`, gerçek API, 2026-12-08:
+
+| Adım | Sonuç | Etkinlik | Mekan | Bilet türü | Sipariş | İnceleme | Kaynak kaydı | scrape_runs |
+|---|---|---|---|---|---|---|---|---|
+| fetch_only | 2 kayıt alındı | 0 | 0 | 0 | 0 | 0 | 0 | +1 |
+| dry_run | plan: 2 oluştur | 0 | 0 | 0 | 0 | 0 | 0 | +1 |
+| import (1.) | 2 oluşturuldu | +2 | +1 | 0 | 0 | 0 | +2 | +1 |
+| import (2.) | 2 güncellendi | 0 | 0 | 0 | 0 | 0 | 0 | +1 |
+
+- Normalizasyon: başlıktaki "SERGİ:" öneki ayrıldı; kaynakta Word kaynaklı bozuk kesme işareti (`İzmir"in`) onarıldı (`İzmir'in`).
+- Devam eden etkinlik: 6583 (11.12.2025–13.12.2026) ve 6835 (02.04–31.12.2026) sergileri başlamış ama bitmemiş → listelenebilir.
+- Ücretsiz: her ikisi `ucretsiz` etiketi, fiyat 0; kaynakta bilet/bilgi linki yok → `externalUrl` boş, **link uydurulmadı**, CTA "Ücretsiz Etkinlik".
+- Konum: 6835 "İlçe Çok Amaçlı Salonlar" + "Çırpı, Ören, Kemalpaşa vb." → mekan/ilçe atanmadı (uyarı raporlandı), şehir İzmir (kaynağın kendisi).
+- Görsel: kaynak görseli kopyalanmadı; kategori yer tutucusu (kategoriye atanmış BiletFeed görseli, yoksa marka görseli).
+- Atıf: kaynak kaydı `IZMIR_ACIK_VERI` → etkinlik sayfasında CC BY 4.0 atfı, veri seti/lisans linki ve "biçimlendirilmiştir" notu (06.3 bileşeni).
+- Mükerrer: 2. import yeni kayıt oluşturmadı; `external_event_id` başına tek satır.
+- **"Salt okunur" değil:** fetch_only/dry_run etkinlik, mekan, bilet türü ve finansal tablolara yazmaz; operasyonel `scrape_runs` satırı (+ kilit) yazar.
+
+### Organizatör düzenleme moderasyonu
+- Kural: `lib/events/edit-moderation.ts`. Yayındaki onaylı etkinlikte önemli alanlar (ad, sanatçı, mekan, şehir, tarih/seans, satış/rezervasyon linki, satış şekli, ücretli/ücretsiz, kategori, çevrim içi, görseller, niteliği değiştiren açıklama) **revizyona** gider; canlı satır onaya kadar eski sürümü gösterir. Yazım düzeltmesi (başlıkta ≤%10 karakter, açıklamada ≤%10 kelime, rakamlar aynı) doğrudan uygulanır.
+- Veri modeli: yeni tablo yok — `events.seo.pendingRevision` (patch + alanlar + gönderen) ve `events.seo.moderationLog` (son 50, kullanıcı kimliği).
+- Atlama koruması: onaylı ama yayında olmayan (taslak/iptal) etkinlikte önemli değişiklik `approvedAt`'i düşürür → yeniden yayın yalnız onay kuyruğuyla. Organizatör `approvedAt` değiştiremez.
+- Satılmış bilet varken: satış şekli/ücret modeli/link değişikliği reddedilir (destek). Tarih/mekan/şehir/ad/sanatçı değişikliği onaylanınca etkinlik sayfasına sistem duyurusu eklenir.
+- Acil iptal/erteleme: `POST /api/organizer/events/[id]/urgent-notice` (onay kutusu zorunlu) — beklemeden duyuru; iptal `cancelled` yapar, erteleme `ertelendi` etiketi ekler; yeni tarih ayrıca revizyona gider; **iade başlatmaz**. Denetim izine yazılır.
+- Sistem duyuruları negatif sıralıdır; organizatörün kural/duyuru kaydı bunları silemez.
+- Admin: `/admin/etkinlik-onay` → "Yayındaki etkinliklerde bekleyen değişiklikler" (onayla/reddet + not), `POST /api/admin/events/[id]/revision` (`events.approve`).
+- Açık: bilet sahiplerine e-posta/push bildirimi otomatik gönderilmez (yalnız sayfa duyurusu); ROADMAP'te.
+
+### Marka kararı (resmî)
+Light Mode → `logo-mono-black`; Dark Mode → orijinal beyaz + Neon Lime; favicon: hareketli B (siyah + Neon Lime). Uygulama/mağaza ikonları kabul edildi; mağazaya otomatik yükleme yok.
+
+### Migration güvenliği ve birleştirme sırası
+- Eski ad `20261208000000_discovery_sources_review` yalnızca `feat/gorev-06-discovery-engine` dalının git geçmişinde (commit `81b960f`) bulunur; uzak dalların hiçbiri (main dahil) bu dosyayı içermez.
+- Production'a yalnız `main` deploy edilir ve migration yalnız production build'inde çalışır (`scripts/migrate-deploy.ts`: Vercel Preview'da atlanır). Dal hiç merge edilmediği için production `_prisma_migrations` eski adı içeremez (son uygulanan: `20260916150000`, 2026-12-08 production build logları "No pending migrations").
+- Yerel silinebilir DB'ler tarandı (`biletfeed_test`, `mig_sim`, `biletfeed_m31`, `biletfeed_m31a`, `biletfeed_brand`, `biletfeed_disc_it`, `biletfeed_izmir_pilot`): hiçbirinde eski ad yok.
+- Doğrulanamayan: Neon production `_prisma_migrations` tablosu doğrudan okunamadı (Neon erişimi yok). Release öncesi: `SELECT migration_name FROM _prisma_migrations WHERE migration_name LIKE '202612%';` boş dönmeli.
+- Birleştirme sırası: finansal `20261208000000_payment_captures_and_refunds`, `20261209000000_provider_reconciliation` (BLOCKED) ve keşif `20261210000000`, `20261210010000` farklı tablolara dokunur. Önerilen sıra ada göre: önce finansal, sonra keşif. Keşif önce giderse `prisma migrate deploy` sonradan gelen daha eski adlı finansal migration'ları yine uygular (bekleyenleri sırayla uygular). Uygulanmış hiçbir migration dosyası değiştirilmez/yeniden adlandırılmaz.
+
+### Testler
+- Birim: 528 geçti, 42 atlandı. Atlananların tamamı veritabanı gerektiren 5 entegrasyon dosyası (DB yoksa `describe.skip`): `prisma.integration` 9, `orders.integration` 9, `sync.integration` 12, `editorial-events.integration` 7, `event-revisions.integration` 5.
+- Eski "18 atlanan" = yalnız `prisma` 9 + `orders` 9. Artış, 06.2–06.4'te eklenen entegrasyon dosyalarıdır; hiçbir test özellik başarılı görünsün diye atlanmadı.
+- Entegrasyon (yerel PostgreSQL, `npm run test:integration`): 42/42 geçti.

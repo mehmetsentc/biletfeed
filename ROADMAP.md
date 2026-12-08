@@ -26,6 +26,9 @@
   - [ ] Ticketmaster affiliate (Impact) başvurusu + `TICKETMASTER_API_KEY` + gerçek yanıt doğrulaması (TR kapsamı / Biletix)
   - [ ] Ticari kaynaklarla yazılı iş ortaklığı (şablon e-posta KB 06'da, gönderilmedi)
   - [ ] İzmir etkinlik sayfası URL biçimi doğrulaması (kultursanat.izmir.bel.tr SPA)
+  - [x] 06.4: İzmir izole DB pilotu, onaylı etkinlikte yeniden moderasyon + acil iptal/erteleme, açık tema siyah logo
+  - [ ] 06.4 release: BLOCKED — Neon production `_prisma_migrations` / restore noktası / izole Neon branch erişimi
+  - [ ] Etkinlik değişikliği/iptal/ertelemede bilet sahiplerine e-posta/push bildirimi (şu an yalnız sayfa duyurusu)
   - [ ] `DISCOVERY_IMPORT_MODE=import` ve `DISCOVERY_FRESHNESS_MODE=apply` — temiz `dry_run` raporlarından sonra, ayrı onayla
 - [x] **Küçük marka işi (GÖREV 05 artığı):** uygulama/mağaza ikonları Neon Lime/siyah (orijinaller `*-orange-original.png`), açık zemin için `logo-mono-black` eklendi (06.3 dalı). Açık: açık temada hangi logonun kullanılacağı marka kararı; mağazaya yükleme yapılmadı.
 - [ ] **GÖREV 07** — Feed ve AI haber ajanının yeniden aktifleştirilmesi

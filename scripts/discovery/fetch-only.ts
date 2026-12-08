@@ -1,5 +1,6 @@
 /**
- * Keşif kaynağını FETCH-ONLY çalıştırır: veritabanına bağlanmaz, yazmaz.
+ * Keşif kaynağını FETCH-ONLY çalıştırır. Bu betik veritabanına hiç bağlanmaz.
+ * (Cron'daki `DISCOVERY_IMPORT_MODE=fetch_only` ise operasyonel `scrape_runs` satırı yazar.)
  * Kaynak kapıları (izin + anahtar + DISCOVERY_SOURCES_ENABLED) aynen uygulanır.
  *
  *   DISCOVERY_SOURCES_ENABLED=izmir-acik-veri npx tsx scripts/discovery/fetch-only.ts izmir-acik-veri

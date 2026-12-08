@@ -2,6 +2,14 @@
 
 Kalıcı teknik ve ürün kararları. Yeni karar en üste eklenir. Çelişkide en güncel, kullanıcı onaylı karar geçerlidir.
 
+## 2026-12-08 — GÖREV 06.4: moderasyon ve marka
+- **Onaylı etkinlikte önemli değişiklik yeniden onay ister**; onaya kadar canlı sürüm korunur. Yazım düzeltmesi gibi küçük değişiklikler doğrudan uygulanır. Onaylı ama yayında olmayan etkinlikte önemli değişiklik onayı düşürür (moderasyon atlanamaz).
+- **Acil bilgi beklemez:** iptal/erteleme bildirimi onaysız ve denetim izli yayınlanır; iade başlatmaz.
+- **Satılmış bilet varken** satış şekli/ücret modeli organizatörce değiştirilemez.
+- **Marka:** Light Mode `logo-mono-black`, Dark Mode orijinal beyaz + Neon Lime logo, favicon hareketli B; mağazaya otomatik yükleme yok.
+- **Migration:** uygulanmış migration dosyası değiştirilmez/yeniden adlandırılmaz; finansal ve keşif migration'ları ada göre (önce finansal) birleştirilir.
+- **"fetch_only/dry_run" salt okunur değildir:** etkinlik ve finansal veriye yazmaz, operasyonel `scrape_runs` yazar.
+
 ## 2026-12-08 — GÖREV 06.3: izinli kaynaklar
 - **İzin ≠ env.** Bir kaynağın env listesinde olması izin değildir. İzin ve kullanıcı yayın onayı kod içi kaynak kaydında (`lib/discovery/sources.ts`) tutulur, değişikliği commit/inceleme gerektirir. 06.2'deki "`required/unknown` kaynak `DISCOVERY_SOURCES_ENABLED` ile açılabilir" kuralını geçersiz kılar: artık yalnız `granted` kaynak çalışır.
 - **Harici görünürlük kapısı:** harici etkinlik kamuya yalnızca kaynağı izinli + `publishAllowed` + kullanıcı onaylıysa ve etkinlik bitmemişse gösterilir.
