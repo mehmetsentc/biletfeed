@@ -17,17 +17,19 @@
 - [ ] P2 `bf-user-profile:<uid>` yerel PII'sini sunucu profiline taşı, sonra çıkışta sil
 - [ ] P2 Devre dışı hesabın mevcut oturumu süresi dolana kadar geçerli (Firebase iptali kontrol edilmiyor) — kısa ömürlü oturum veya iptal kontrolü değerlendir
 - [ ] P3 SSRF log olaylarını izleme panosuna/drain'e bağla
+- [ ] P1 Web'de `isCapacitor()` true dönüyor (`window.Capacitor` web'de de var) → Google/Apple web girişi Capacitor eklentisinden geçiyor; staging S1/S2'de doğrula, gerekirse `isNativePlatform()`'a geçir
+- [ ] P3 Anonim ana sayfada TBT varyansı (178→232 ms ölçüldü) — Lighthouse/saha verisiyle tekrar ölç
 
 ## GÖREV 08 sonrası (onay bekliyor)
 - [x] GÖREV 08 dalının production'a alınması (2026-12-08, `dpl_5oTJeabn1X9wMxXvMVs4bCoRVVbd`)
 - [x] GÖREV 08.1 dalında (onay bekliyor): Firebase Auth SDK tembel yükleme, Upstash eski istemci kaldırıldı, Inter preload kapatıldı, dil sözlüğü ayrımı — `feat/gorev-08-1-runtime-performance`
-- [ ] P1 GÖREV 08.1 production onayı + izole Firebase test projesinde auth regresyon matrisi (A→B hesap değiştirme dahil)
+- [x] GÖREV 08.1 auth regresyon matrisi (emulator, A→B hesap değiştirme dahil) — GÖREV 08.2'de 37/37; production onayı yukarıda
 - [ ] P2 Neon bölgesini doğrula (fra1 fonksiyonlarla aynı bölge mi)
 - [ ] P2 Search Console Alan mülkü + sitemap gönderimi (sahibi)
 
 ## GÖREV 07.3 sonrası (onay bekliyor)
 - [ ] P0 A (706) / B (14) toplu incelemeye alma — admin panelinde güncel dry-run + grup hash'i + açık onay
-- [ ] P1 C (548) için ayrı manifest + dry-run (salt okunur inceleme: `docs/reports/feed-c-grubu-inceleme-2026-12-08.md`)
+- [x] C (548) için ayrı manifest + dry-run (GÖREV 08.2) — uygulama onayı yukarıda
 - [ ] P1 Firebase Storage token iptali / karantina planının onayı (`docs/reports/feed-storage-plani-2026-12-08.md`)
 - [ ] P2 Grup D (1076 haber, Tem–Eyl 2026) için aynı inceleme
 

@@ -147,3 +147,9 @@ SELECT ai_metadata->>'coverSource' AS src, count(*) FROM feed_posts WHERE status
 - A/B (720) hâlâ yayında. Uygulama: admin → Feed → İnceleme merkezi → grup → Dry-run → hash + `YAYINDAN KALDIR VE INCELEMEYE AL`. Kod release'i toplu değişiklik onayı değildir.
 - C (548): `docs/reports/feed-c-grubu-inceleme-2026-12-08.md` (otomatik sinyal; fact-check değil). D (1076, Tem–Eyl) incelenmedi.
 - Storage: kurallar/ACL kapalı; tek erişim token'lı URL ve `/_next/image`. Plan: `docs/reports/feed-storage-plani-2026-12-08.md`.
+
+## GÖREV 08.2 — Grup C işlem grubu ve SSRF logu (2026-12-08, release adayında)
+- Gruplar: A `A_2026_12_06_admin_bulk` (706), B `B_2026_12_07_08_cron` (14), C `C_2026_12_06_admin_bulk_previous` (548, `lib/feed/recovery/manifest-2026-12-06-c.json`, sınıf `UNREVIEWED_BULK`). Manifestler `lib/services/feed-recovery.ts`'de kayıtlı; gruplar arası ID çakışması yüklemede reddedilir. C manifestinde başlık anlık görüntüsü yok (`title: ''`), başlık karşılaştırması atlanır; yayın tarihi ve editör izi kontrolleri geçerli.
+- Her grup ayrı dry-run + plan hash'i + yazılı onay ifadesiyle, ayrı uygulanır; audit kaydında grup ve işlemi yapan bulunur. Hard-delete yok.
+- SSRF: `lib/security/ssrf-log.ts` — `event: 'ssrf_guard'` tek satır JSON (URL/query/token yok), `neden|host|politika` başına dakikada 1. Çağıranlar `log: { sourceId, context }` verir (RSS `sourceId` = kaynak adı).
+- Rapor: `docs/reports/gorev-07-4-08-2-auth-release-2026-12-08.md` §10–§12.

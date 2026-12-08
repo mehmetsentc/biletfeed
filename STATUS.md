@@ -1,6 +1,8 @@
 # BiletFeed — Güncel Durum
 
-**Son güncelleme:** 2026-12-08 (GÖREV 07.3 release'leri + GÖREV 08.1 dalı)
+**Son güncelleme:** 2026-12-08 (GÖREV 07.4 & 08.2 — EventJoy hotfix production'da; 08.2 release adayı onay bekliyor)
+
+> **GÖREV 07.4 & 08.2 (2026-12-08):** EventJoy Upstash hotfix'i **production'da** (`14f0585`, `dpl_C2xrJWfaXceFsNru342fewTp36VH`; rollback `dpl_5oTJeabn1X9wMxXvMVs4bCoRVVbd`). Release adayı dal `feat/gorev-08-1-runtime-performance` (08.1 + 08.2 + SSRF log + C grubu), **production'a ALINMADI**. Firebase Auth Emulator + yerel PostgreSQL + Playwright: baseline 30 PASS/3 NA, **08.2 37/37 PASS** (hesap değiştirme dahil). Anonim ziyaretçide Auth SDK artık indirilmiyor (toplam JS −%20); oturumlu kullanıcıda SDK maliyeti ertelendi, kalkmadı (−%6). Production'da mevcut iki hata adayda düzeltildi: çıkışta kalan kullanıcı anahtarı, açık temada ilk boyamada koyu flaş. **Açık:** gerçek sağlayıcı testleri (S1–S8: Google/Apple, e-posta, alt alan çerezi, iOS) yapılmadı; A/B/C toplu işlemleri ve Storage ayrı onay bekliyor. Ayrıntı: `docs/reports/gorev-07-4-08-2-auth-release-2026-12-08.md`, altyapı: `docs/INFRASTRUCTURE.md`.
 
 > **GÖREV 07.3 (2026-12-08, PRODUCTION):** Sırayla ve ayrı ayrı yayınlandı: arama görünürlük hotfix'i (`d3b3f29`), GÖREV 07.2 editoryal merkez (`f0c5538`), SSRF/DNS sabitleme (`dc465d4`), GÖREV 08 (`9866989`, `dpl_5oTJeabn1X9wMxXvMVs4bCoRVVbd`). Arama sızıntısı 62 → **0** (doğrulandı). Rollback hedefi `dpl_87X6vDVWSorrpnXVMc2wZXsLH64S`. A (706) / B (14) hâlâ yayında — **toplu işlem uygulanmadı**; bağlayıcı grup hash'leri admin panelindeki dry-run ile alınır. C (548) salt okunur incelendi, Storage için plan hazır (uygulanmadı). Ayrıntı: `docs/reports/gorev-07-3-08-1-release-ve-performans-2026-12-08.md`.
 

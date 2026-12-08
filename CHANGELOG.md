@@ -1,5 +1,15 @@
 # Değişiklik Günlüğü
 
+## 2026-12-08 — GÖREV 07.4 & 08.2 (EventJoy production; auth release adayı `feat/gorev-08-1-runtime-performance`, production'a alınmadı, migration yok)
+
+- **Production — EventJoy hotfix (`14f0585`):** davetiye kaydı merkezi `getRedisClient()`'a taşındı (eski istemci yalnızca `KV_REST_API_*` okuyordu); sahiplik kontrolü (`ownerUid`, `SET NX`), 4 sn Redis zaman aşımı. Anahtar biçimi, TTL ve eski kayıtlar korundu. 16 test (mock Redis).
+- **Auth test altyapısı:** Firebase Auth Emulator (`demo-biletfeed-auth`) + yerel PostgreSQL + Playwright; fail-closed preflight; Vercel build'inde emulator değişkeni varsa build durur. 37 senaryoluk matris, JS ölçümü ve font/i18n betikleri (`scripts/auth-e2e/`).
+- **Auth düzeltmeleri:** SDK chunk hatası yakalanır ve geri çekilmeli yeniden denenir; anonim ziyaretçide SDK indirilmez (kalıcı kullanıcı/OAuth dönüşü/sunucu oturumu/native-panel bağlamında yüklenir; native tespiti `isNativePlatform`); çıkışta `bf-notification-prefs:<uid>` silinir; `/api/auth/me` ve `/api/auth/panel-me` `private, no-store`.
+- **Tema:** çerez tercihi next-themes'ten önce localStorage'a yazılır (açık temada ilk boyamada koyu flaş — production'da mevcut — giderildi).
+- **SSRF:** reddedilen/başarısız sunucu istekleri için yapılandırılmış, hız sınırlı log (`lib/security/ssrf-log.ts`); koruma kuralları değişmedi.
+- **Editoryal kurtarma:** Grup C (`C_2026_12_06_admin_bulk_previous`, 548) ayrı işlem grubu; örtüşme kontrolü, ayrı hash, audit. Uygulanmadı.
+- **Dokümantasyon:** `docs/INFRASTRUCTURE.md` (salt okunur altyapı envanteri, eksik erişimler), `docs/testing/auth-emulator.md`.
+
 ## 2026-12-08 — GÖREV 07.3 release'leri + GÖREV 08.1 (dal `feat/gorev-08-1-runtime-performance`, production'a alınmadı)
 
 - Production: hotfix `d3b3f29` → 07.2 `f0c5538` → SSRF `dc465d4` → 08 `9866989` (fast-forward, migration yok). Arama sızıntısı 0.
