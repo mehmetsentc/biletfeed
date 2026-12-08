@@ -20,3 +20,4 @@ export function getRedisClient(): Redis | null {
   cached = new Redis({ url, token });
   return cached;
 }
+

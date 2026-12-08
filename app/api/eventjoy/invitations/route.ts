@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    const invitation = await publishEventJoyInvitation(parsed.data);
+    const invitation = await publishEventJoyInvitation(parsed.data, session.uid);
     return NextResponse.json({
       invitation: {
         token: invitation.token,
