@@ -5,7 +5,7 @@ import {
 } from '@/lib/auth/session';
 import { getUserProfileByFirebaseUid } from '@/lib/services/user-queries';
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   try {
     const gateContext = request.nextUrl.searchParams.get('scope') === 'gate';
     const session = await verifyPanelSessionCookie({ allowScanner: gateContext });
@@ -51,4 +51,15 @@ export async function GET(request: NextRequest) {
   } catch {
     return NextResponse.json({ user: null }, { status: 401 });
   }
+}
+
+/**
+ * Kimlik yanıtı kullanıcıya özeldir: paylaşılan önbellek (CDN/proxy) ve
+ * tarayıcı geçmiş önbelleği tutmamalı — hesap değişiminde eski kullanıcının
+ * profili geri gelmesin.
+ */
+export async function GET(request: NextRequest) {
+  const response = await handleGet(request);
+  response.headers.set('Cache-Control', 'private, no-store');
+  return response;
 }
