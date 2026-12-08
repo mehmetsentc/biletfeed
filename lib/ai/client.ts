@@ -6,7 +6,7 @@ import {
 } from '@/lib/ai/config';
 import { chatWithProvider } from '@/lib/ai/providers';
 import type { AiChatMessage, AiChatOptions, AiChatResult, AiProviderId } from '@/lib/ai/types';
-import { assertAiBudget, recordAiCall, type AiUsageScope } from '@/lib/ai/usage';
+import { recordAiCall, reserveAiBudget, type AiUsageScope } from '@/lib/ai/usage';
 
 export async function aiChat(
   messages: AiChatMessage[],
@@ -37,7 +37,10 @@ export async function aiChat(
     if (!isProviderReady(providerId)) continue;
 
     const provider = getProviderConfig(providerId);
-    if (scope) await assertAiBudget(scope);
+    // Atomik rezervasyon: tahmini maliyet çağrıdan önce deftere yazılır (eşzamanlı aşım yok).
+    const reservedMicro = scope
+      ? await reserveAiBudget(scope, { model: provider.model, promptChars, maxTokens: options?.maxTokens })
+      : 0;
     try {
       const response = await chatWithProvider(providerId, messages, options);
       if (scope) {
@@ -46,7 +49,8 @@ export async function aiChat(
           model: provider.model,
           usage: response.usage,
           promptChars,
-          maxTokens: options?.maxTokens
+          maxTokens: options?.maxTokens,
+          reservedMicro
         });
       }
       return {
@@ -57,7 +61,7 @@ export async function aiChat(
       };
     } catch (error) {
       if (scope) {
-        await recordAiCall({ scope, model: provider.model, usage: null, promptChars, failed: true });
+        await recordAiCall({ scope, model: provider.model, usage: null, promptChars, failed: true, reservedMicro });
       }
       lastError = error instanceof Error ? error : new Error(String(error));
     }

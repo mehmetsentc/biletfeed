@@ -41,6 +41,8 @@ export const LEDGER_FIELDS = [
   'costMicroUsd',
   'usageUnknown',
   'budgetBlocked',
+  'reservations',
+  'reservedMicroUsd',
   'discovered',
   'prefilterRejected',
   'aiRejected',
@@ -146,6 +148,13 @@ export async function bumpLedger(
   }
 }
 
+/**
+ * Çağrı sonrası kayıt. `reservedMicro` verilmişse tahmini tutar zaten
+ * `costMicroUsd`'ye yazılmıştır (bkz. reserveAiBudget):
+ *  - başarılı çağrı: gerçek token maliyeti ile tahmin arasındaki fark düzeltilir;
+ *  - başarısız / yanıtı kaybolan çağrı: tahmin YERİNDE KALIR (faturalanmış olabilir;
+ *    kaybolan yanıt sıfır maliyet sayılmaz) ve `usageUnknown` artar.
+ */
 export async function recordAiCall(params: {
   scope: AiUsageScope;
   model: string;
@@ -153,9 +162,11 @@ export async function recordAiCall(params: {
   promptChars: number;
   maxTokens?: number;
   failed?: boolean;
+  reservedMicro?: number;
 }): Promise<void> {
+  const reserved = params.reservedMicro ?? 0;
   if (params.failed) {
-    await bumpLedger(params.scope, { calls: 1, failures: 1 }, params.model);
+    await bumpLedger(params.scope, { calls: 1, failures: 1, usageUnknown: 1 }, params.model);
     return;
   }
   const usage = params.usage ?? { inputTokens: null, outputTokens: null };
@@ -169,7 +180,7 @@ export async function recordAiCall(params: {
       calls: 1,
       inputTokens: usage.inputTokens ?? 0,
       outputTokens: usage.outputTokens ?? 0,
-      costMicroUsd: cost.micro,
+      costMicroUsd: cost.micro - reserved,
       usageUnknown: cost.estimatedTokens ? 1 : 0
     },
     params.model
@@ -245,6 +256,76 @@ export async function assertAiBudget(scope: AiUsageScope): Promise<void> {
     await bumpLedger(scope, { budgetBlocked: 1 });
     throw new AiBudgetExceededError(status.reason ?? 'AI bütçesi doldu');
   }
+}
+
+/** Bir anahtara, limit aşılmayacaksa tahmini tutarı atomik olarak ekler. */
+async function reserveOnKey(key: string, micro: number, limitMicro: number): Promise<boolean> {
+  if (micro > limitMicro) return false;
+  const initial = JSON.stringify({ ...emptyCounters(), costMicroUsd: micro, reservations: 1, reservedMicroUsd: micro });
+  const rows = await prisma.$queryRaw<Array<{ key: string }>>`
+    INSERT INTO platform_settings (key, value, updated_at)
+    VALUES (${key}, ${initial}, now())
+    ON CONFLICT (key) DO UPDATE SET
+      value = (
+        platform_settings.value::jsonb
+        || jsonb_build_object(
+          'costMicroUsd', COALESCE((platform_settings.value::jsonb->>'costMicroUsd')::bigint, 0) + ${micro}::bigint,
+          'reservations', COALESCE((platform_settings.value::jsonb->>'reservations')::bigint, 0) + 1,
+          'reservedMicroUsd', COALESCE((platform_settings.value::jsonb->>'reservedMicroUsd')::bigint, 0) + ${micro}::bigint
+        )
+      )::text,
+      updated_at = now()
+    WHERE COALESCE((platform_settings.value::jsonb->>'costMicroUsd')::bigint, 0) + ${micro}::bigint <= ${limitMicro}::bigint
+    RETURNING key`;
+  return rows.length > 0;
+}
+
+async function releaseOnKey(key: string, micro: number): Promise<void> {
+  await incrementKey(key, { costMicroUsd: -micro, reservations: -1, reservedMicroUsd: -micro }).catch(() => undefined);
+}
+
+/**
+ * GÖREV 07.1 — Eşzamanlı çağrılarda bütçe aşımını önleyen atomik rezervasyon.
+ * Çağrıdan ÖNCE tahmini üst maliyet (girdi ≈ karakter/3, çıktı = maxTokens) günlük
+ * ve aylık sayaçlara koşullu UPDATE ile yazılır; limit aşılacaksa yazılmaz ve
+ * çağrı yapılmaz. Defter okunamaz/yazılamazsa çağrı yapılmaz (fail-closed).
+ * Uzun transaction veya tutulan bağlantı yoktur: her anahtar tek SQL ifadesidir.
+ */
+export async function reserveAiBudget(
+  scope: AiUsageScope,
+  params: { model: string; promptChars: number; maxTokens?: number },
+  env: Env = process.env
+): Promise<number> {
+  const budgets = resolveBudgets(env);
+  if (budgets.daily <= 0 || budgets.monthly <= 0) throw new AiBudgetExceededError('AI bütçesi 0 olarak ayarlı');
+  const est = estimateCostMicroUsd(
+    params.model,
+    { inputTokens: null, outputTokens: null },
+    { promptChars: params.promptChars, maxTokens: params.maxTokens ?? 1000 },
+    env
+  ).micro;
+  const keys = ledgerKeys(scope);
+  const dayLimit = Math.floor(budgets.daily * 1_000_000);
+  const monthLimit = Math.floor(budgets.monthly * 1_000_000);
+  let dayOk = false;
+  let monthOk = false;
+  try {
+    dayOk = await reserveOnKey(keys.day, est, dayLimit);
+    if (dayOk) monthOk = await reserveOnKey(keys.month, est, monthLimit);
+  } catch {
+    if (dayOk) await releaseOnKey(keys.day, est);
+    throw new AiBudgetExceededError('AI bütçe defteri okunamadı/yazılamadı; çağrı durduruldu');
+  }
+  if (!dayOk || !monthOk) {
+    if (dayOk) await releaseOnKey(keys.day, est);
+    await bumpLedger(scope, { budgetBlocked: 1 });
+    throw new AiBudgetExceededError(
+      !dayOk
+        ? `Günlük AI bütçesi bu çağrı için yetersiz (limit ${budgets.daily} USD)`
+        : `Aylık AI bütçesi bu çağrı için yetersiz (limit ${budgets.monthly} USD)`
+    );
+  }
+  return est;
 }
 
 /** Son N günün günlük sayaçları (admin maliyet paneli). */
