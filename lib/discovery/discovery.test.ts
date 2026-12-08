@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ScrapedEventRaw } from '@/lib/scraper/types';
 import { TURKEY_PROVINCES, isKnownLocationSlug, resolveLocation, toLocationKey } from './provinces';
 import { summarizeValidation, validateScrapedEvent } from './validate';
-import { getFreshnessMode, planStaleExternalEvents } from './freshness';
+import { effectiveFreshnessMode, getFreshnessMode, getImportMode, planStaleExternalEvents } from './freshness';
 
 const NOW = new Date('2026-12-08T12:00:00Z');
 const day = 86400_000;
@@ -107,40 +107,84 @@ describe('etkinlik doğrulama', () => {
   });
 });
 
-describe('güncellik planı', () => {
-  const ev = (id: string, platform: 'PASSO' | 'BUBILET', lastSeenDaysAgo: number | null) => ({
+describe('güncellik planı v2', () => {
+  const ev = (id: string, platform: 'PASSO' | 'BUBILET', lastSeenDaysAgo: number | null, extra: Record<string, unknown> = {}) => ({
     id,
     externalPlatform: platform,
+    externalEventId: id,
     lastScrapedAt: lastSeenDaysAgo === null ? null : new Date(NOW.getTime() - lastSeenDaysAgo * day),
-    startDate: new Date(NOW.getTime() + 10 * day)
+    startDate: new Date(NOW.getTime() + 10 * day),
+    ...extra
   });
+  const ok = (fetched = 50, seen: string[] = []) => ({ outcome: 'success' as const, complete: true, fetched, seenExternalIds: seen });
+  // Son görülmeden sonra 1 tam tarama daha olmuş (bu çalıştırma ile 2)
+  const hist = { healthyRunTimes: [new Date(NOW.getTime() - 1 * day)], healthyRunFetched: [50, 52] };
+  const fresh = Array.from({ length: 9 }, (_, i) => `f${i}`);
 
-  it('sağlıklı platformda grace süresini aşan kayıtlar taslağa adaydır', () => {
-    const events = [...Array.from({ length: 9 }, (_, i) => ev(`f${i}`, 'PASSO', 0)), ev('stale', 'PASSO', 5)];
-    const plan = planStaleExternalEvents(events, { PASSO: { fetched: 50, errors: 0 } }, { now: NOW });
-    expect(plan.unpublishIds).toEqual(['stale']);
+  it('tam taramada görülmeyen + grace aşan + 2 tam tarama kaçıran kayıt adaydır', () => {
+    const events = [...fresh.map((id) => ev(id, 'PASSO', 0)), ev('stale', 'PASSO', 5)];
+    const plan = planStaleExternalEvents(events, { PASSO: ok(50, fresh) }, { PASSO: hist }, { now: NOW });
+    expect(plan.staleIds).toEqual(['stale']);
     expect(plan.platforms.PASSO.action).toBe('apply');
   });
 
-  it('taraması hatalı veya az kayıt getiren platforma dokunulmaz', () => {
-    const events = [ev('a', 'BUBILET', 10)];
-    expect(planStaleExternalEvents(events, { BUBILET: { fetched: 50, errors: 1 } }, { now: NOW }).unpublishIds).toEqual([]);
-    expect(planStaleExternalEvents(events, { BUBILET: { fetched: 2, errors: 0 } }, { now: NOW }).unpublishIds).toEqual([]);
-    expect(planStaleExternalEvents(events, {}, { now: NOW }).platforms.BUBILET.action).toBe('skipped_unhealthy');
+  it('bu taramada görülen kayıt lastScrapedAt eski olsa da aday değildir', () => {
+    const events = [...fresh.map((id) => ev(id, 'PASSO', 0)), ev('seen', 'PASSO', 5)];
+    expect(planStaleExternalEvents(events, { PASSO: ok(50, [...fresh, 'seen']) }, { PASSO: hist }, { now: NOW }).staleIds).toEqual([]);
   });
 
-  it('eski kayıt oranı yüksekse (tarayıcı kırık olabilir) işlem yapılmaz', () => {
+  it('tek tam tarama yetmez (en az 2 gerekir)', () => {
+    const events = [...fresh.map((id) => ev(id, 'PASSO', 0)), ev('stale', 'PASSO', 5)];
+    const plan = planStaleExternalEvents(events, { PASSO: ok(50, fresh) }, { PASSO: { healthyRunTimes: [], healthyRunFetched: [50] } }, { now: NOW });
+    expect(plan.staleIds).toEqual([]);
+    expect(plan.platforms.PASSO.waitingMoreScans).toBe(1);
+  });
+
+  it('eksik / başarısız / hız sınırlı taramada hiçbir şey yapılmaz', () => {
+    const events = [ev('a', 'BUBILET', 10)];
+    expect(planStaleExternalEvents(events, { BUBILET: { ...ok(), complete: false } }, { BUBILET: hist }, { now: NOW }).platforms.BUBILET.action).toBe('skipped_incomplete');
+    expect(planStaleExternalEvents(events, { BUBILET: { ...ok(), rateLimited: true } }, { BUBILET: hist }, { now: NOW }).staleIds).toEqual([]);
+    expect(planStaleExternalEvents(events, { BUBILET: { ...ok(), outcome: 'partial' } }, {}, { now: NOW }).platforms.BUBILET.action).toBe('skipped_unhealthy');
+    expect(planStaleExternalEvents(events, {}, {}, { now: NOW }).platforms.BUBILET.action).toBe('skipped_unhealthy');
+  });
+
+  it('anormal hacim düşüşünde işlem yapılmaz', () => {
+    const events = [ev('a', 'PASSO', 10)];
+    expect(planStaleExternalEvents(events, { PASSO: ok(20) }, { PASSO: hist }, { now: NOW }).platforms.PASSO.action).toBe('skipped_volume_drop');
+  });
+
+  it('%30 koruması korunur', () => {
     const events = [ev('a', 'PASSO', 10), ev('b', 'PASSO', 10), ev('c', 'PASSO', 0)];
-    const plan = planStaleExternalEvents(events, { PASSO: { fetched: 50, errors: 0 } }, { now: NOW });
-    expect(plan.unpublishIds).toEqual([]);
+    const plan = planStaleExternalEvents(events, { PASSO: ok(50, ['c']) }, { PASSO: hist }, { now: NOW });
+    expect(plan.staleIds).toEqual([]);
     expect(plan.platforms.PASSO.action).toBe('skipped_ratio');
   });
 
-  it('geçmiş etkinliklere dokunulmaz; mod varsayılanı dry_run', () => {
+  it('düşük hacimli kaynakta mutlak sınır uygulanır', () => {
+    const lowHist = { healthyRunTimes: [new Date(NOW.getTime() - day)], healthyRunFetched: [4, 4] };
+    const two = [ev('a', 'PASSO', 10), ev('b', 'PASSO', 10), ev('c', 'PASSO', 0), ev('d', 'PASSO', 0)];
+    const p1 = planStaleExternalEvents(two, { PASSO: ok(4, ['c', 'd']) }, { PASSO: lowHist }, { now: NOW });
+    expect(p1.platforms.PASSO.lowVolume).toBe(true);
+    expect(p1.staleIds.sort()).toEqual(['a', 'b']);
+    const three = [ev('a', 'PASSO', 10), ev('b', 'PASSO', 10), ev('x', 'PASSO', 10), ev('c', 'PASSO', 0)];
+    expect(planStaleExternalEvents(three, { PASSO: ok(4, ['c']) }, { PASSO: lowHist }, { now: NOW }).platforms.PASSO.action).toBe('skipped_low_volume_cap');
+  });
+
+  it('başka kaynakta yakın zamanda görülen etkinlik korunur', () => {
+    const events = [...fresh.map((id) => ev(id, 'PASSO', 0)), ev('multi', 'PASSO', 5, { otherSourceLastSeenAt: NOW })];
+    const plan = planStaleExternalEvents(events, { PASSO: ok(50, fresh) }, { PASSO: hist }, { now: NOW });
+    expect(plan.staleIds).toEqual([]);
+    expect(plan.platforms.PASSO.keptMultiSource).toBe(1);
+  });
+
+  it('geçmiş etkinliklere dokunulmaz; modlar güvenli varsayılan', () => {
     const past = { ...ev('p', 'PASSO', 10), startDate: new Date(NOW.getTime() - day) };
-    expect(planStaleExternalEvents([past], { PASSO: { fetched: 50, errors: 0 } }, { now: NOW }).unpublishIds).toEqual([]);
+    expect(planStaleExternalEvents([past], { PASSO: ok() }, { PASSO: hist }, { now: NOW }).staleIds).toEqual([]);
     expect(getFreshnessMode({})).toBe('dry_run');
     expect(getFreshnessMode({ DISCOVERY_FRESHNESS_MODE: 'apply' })).toBe('apply');
     expect(getFreshnessMode({ DISCOVERY_FRESHNESS_MODE: 'yes' })).toBe('dry_run');
+    expect(getImportMode({})).toBe('dry_run');
+    expect(effectiveFreshnessMode({ DISCOVERY_FRESHNESS_MODE: 'apply' })).toBe('dry_run');
+    expect(effectiveFreshnessMode({ DISCOVERY_FRESHNESS_MODE: 'apply', DISCOVERY_IMPORT_MODE: 'import' })).toBe('apply');
   });
 });
