@@ -1,3 +1,5 @@
+import { resolveServerAuthEmulatorHost } from '@/lib/firebase/emulator';
+
 export type VerifiedFirebaseIdentity = {
   uid: string;
   email: string;
@@ -12,8 +14,15 @@ export async function verifyIdTokenViaRestApi(
   const apiKey = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
   if (!apiKey) throw new Error('NEXT_PUBLIC_FIREBASE_API_KEY ayarlanmamış');
 
+  // Emulator yalnızca izole yerel testte (demo- proje, loopback, Vercel dışı);
+  // güvensiz yapılandırmada resolveServerAuthEmulatorHost hata fırlatır.
+  const emulatorHost = resolveServerAuthEmulatorHost();
+  const base = emulatorHost
+    ? `http://${emulatorHost}/identitytoolkit.googleapis.com`
+    : 'https://identitytoolkit.googleapis.com';
+
   const res = await fetch(
-    `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${apiKey}`,
+    `${base}/v1/accounts:lookup?key=${apiKey}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

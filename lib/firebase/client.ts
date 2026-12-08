@@ -3,8 +3,10 @@ import {
   getAuth,
   setPersistence,
   browserLocalPersistence,
+  connectAuthEmulator,
   type Auth
 } from 'firebase/auth';
+import { resolveClientAuthEmulatorUrl } from '@/lib/firebase/emulator';
 import { getStorage, type FirebaseStorage } from 'firebase/storage';
 
 const firebaseConfig = {
@@ -36,6 +38,9 @@ export function getFirebaseApp(): FirebaseApp {
 export function getFirebaseAuth(): Auth {
   if (!auth) {
     auth = getAuth(getFirebaseApp());
+    // Yalnızca izole yerel test (demo- proje + loopback); production'da null.
+    const emulatorUrl = resolveClientAuthEmulatorUrl();
+    if (emulatorUrl) connectAuthEmulator(auth, emulatorUrl, { disableWarnings: true });
     if (typeof window !== 'undefined') {
       // Redirect sonucu yalnızca gerçek web ortamında işlenmeli. Capacitor
       // (native iOS/Android) tarafında redirect akışı hiç kullanılmıyor —

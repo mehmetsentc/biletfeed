@@ -2,6 +2,7 @@ import { readFileSync, existsSync } from 'fs';
 import { resolve } from 'path';
 import { initializeApp, getApps, cert, type App } from 'firebase-admin/app';
 import { getAuth, type Auth } from 'firebase-admin/auth';
+import { resolveServerAuthEmulatorHost } from '@/lib/firebase/emulator';
 
 let adminApp: App;
 let adminAuth: Auth;
@@ -91,6 +92,13 @@ function createAdminApp(): App {
     return getApps()[0]!;
   }
 
+  // İzole yerel test: Auth Emulator + demo- proje, kimlik bilgisi yok.
+  // firebase-admin FIREBASE_AUTH_EMULATOR_HOST'u kendisi okur; güvensiz
+  // yapılandırmada resolveServerAuthEmulatorHost hata fırlatır (fail-closed).
+  if (resolveServerAuthEmulatorHost()) {
+    return initializeApp({ projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID });
+  }
+
   const { projectId, clientEmail, privateKey } = getServiceAccount();
   const storageBucket =
     process.env.FIREBASE_STORAGE_BUCKET ||
@@ -113,6 +121,11 @@ export function getAdminAuth(): Auth {
 }
 
 export function isFirebaseAdminConfigured(): boolean {
+  try {
+    if (resolveServerAuthEmulatorHost()) return true;
+  } catch {
+    return false;
+  }
   return (
     loadServiceAccountFromFile() !== null ||
     loadServiceAccountFromJsonEnv() !== null ||
