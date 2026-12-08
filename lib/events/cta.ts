@@ -1,4 +1,5 @@
 import { checkExternalTicketUrl } from '@/lib/discovery/safe-url';
+import { checkOrganizerLink, listingModeFromTags, type ListingMode } from '@/lib/events/listing-mode';
 import { PLATFORM_LABELS } from '@/lib/scraper/types';
 import type { ExternalPlatform } from '@prisma/client';
 
@@ -60,6 +61,8 @@ export function resolveEventCta(e: EventCtaInput): EventCta {
   const reservation = tags.includes(RESERVATION_TAG);
 
   if (e.listingType !== 'external') {
+    const mode = listingModeFromTags(tags);
+    if (mode !== 'sell') return organizerModeCta(mode, e);
     if (e.hasSellableTickets !== false) {
       return {
         kind: e.isFree ? 'free' : 'buy',
@@ -97,4 +100,27 @@ export function resolveEventCta(e: EventCtaInput): EventCta {
     return { kind: 'official', label: EVENT_CTA_LABELS.official, href: official, external: true, notice: `Ayrıntılar ve katılım bilgisi ${platform} sayfasında.` };
   }
   return { kind: 'info', label: EVENT_CTA_LABELS.info, href: null, external: false, notice: 'Fiyat ve katılım bilgisi kaynakta belirtilmemiş.' };
+}
+
+/** Organizatör/editoryal satışsız listeleme (BiletFeed ödeme almaz) */
+function organizerModeCta(mode: Exclude<ListingMode, 'sell'>, e: EventCtaInput): EventCta {
+  const checked = e.externalUrl ? checkOrganizerLink(e.externalUrl) : null;
+  const link = checked && checked.ok ? checked.url : null;
+  switch (mode) {
+    case 'external_ticket':
+      if (link) {
+        return { kind: 'buy', label: EVENT_CTA_LABELS.buy, href: link, external: true, notice: 'Bilet satışı organizatörün belirttiği yetkili platformda yapılır; BiletFeed ödeme almaz.' };
+      }
+      break;
+    case 'reservation':
+      if (link) {
+        return { kind: 'reservation', label: EVENT_CTA_LABELS.reservation, href: link, external: true, notice: 'Rezervasyon organizatörün sayfasında yapılır.' };
+      }
+      break;
+    case 'free_entry':
+      return { kind: 'free', label: EVENT_CTA_LABELS.free, href: link, external: Boolean(link), notice: 'Ücretsiz etkinlik; bilet gerekmiyor.' };
+    case 'info':
+      return { kind: 'info', label: EVENT_CTA_LABELS.info, href: link, external: Boolean(link), notice: 'Bilgi amaçlı listeleme; BiletFeed üzerinden satış yok.' };
+  }
+  return { kind: 'info', label: EVENT_CTA_LABELS.info, href: null, external: false, notice: 'Katılım bilgisi organizatör tarafından paylaşılmadı.' };
 }

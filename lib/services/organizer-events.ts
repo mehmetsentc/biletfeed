@@ -1,3 +1,11 @@
+import {
+  checkOrganizerLink,
+  listingModeRequiresLink,
+  listingModeTag,
+  LISTING_MODE_TAG_PREFIX,
+  ORGANIZER_LINK_MESSAGES,
+  type ListingMode
+} from '@/lib/events/listing-mode';
 import type { EventStatus, EventType } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
@@ -87,6 +95,10 @@ export interface CreateOrganizerEventInput extends OrganizerEventExtras {
   status?: EventStatus;
   eventType?: EventType;
   ticketCategories?: TicketCategoryInput[];
+  /** GÖREV 06.3: satışsız listeleme modu (varsayılan sell = BiletFeed checkout) */
+  listingMode?: ListingMode;
+  /** Mod linki (yetkili bilet platformu / rezervasyon / organizatör sayfası) — checkOrganizerLink'ten geçmiş */
+  externalLink?: string | null;
 }
 
 export interface EventSessionInput {
@@ -255,6 +267,8 @@ type CreateEventTxParams = {
   status?: EventStatus;
   eventType?: EventType;
   ticketCategories?: TicketCategoryInput[];
+  listingMode?: ListingMode;
+  externalLink?: string | null;
   extras: ReturnType<typeof buildEventExtrasData>;
   cityId: string;
   categoryId: string;
@@ -268,6 +282,19 @@ async function createEventRecord(
 ) {
   const price = params.isFree ? 0 : params.price;
   const now = new Date();
+  const mode: ListingMode = params.listingMode ?? 'sell';
+  const modeTag = listingModeTag(mode);
+  let externalLink: string | null = null;
+  if (mode !== 'sell' && params.externalLink) {
+    const checked = checkOrganizerLink(params.externalLink);
+    if (!checked.ok) throw new Error(ORGANIZER_LINK_MESSAGES[checked.problem]);
+    externalLink = checked.url;
+  }
+  if (listingModeRequiresLink(mode) && !externalLink) {
+    throw new Error('Bu listeleme türü için bağlantı gerekli');
+  }
+  const userTags = (params.extras.tags ?? []).filter((t) => !t.startsWith(LISTING_MODE_TAG_PREFIX));
+  const tags = modeTag ? [...new Set([...userTags, modeTag])] : userTags;
 
   const slug = await uniqueSlug(params.slugBase, async (s) => {
     const row = await tx.event.findUnique({ where: { slug: s } });
@@ -297,13 +324,16 @@ async function createEventRecord(
       basePrice: price,
       capacity: params.capacity,
       listingType: 'internal',
-      tags: params.extras.tags,
+      // Satışsız modda link Event.externalUrl'de; ödeme BiletFeed'de alınmaz
+      externalUrl: externalLink,
+      tags,
       rules: params.extras.rules,
       faqs: params.extras.faqs,
       seo: params.extras.seo,
       isOnline: params.extras.isOnline,
       onlineUrl: params.extras.onlineUrl,
-      ticketTypes: {
+      // Satışsız listelemede bilet tipi açılmaz (checkout'a giden yol yok)
+      ticketTypes: mode !== 'sell' ? undefined : {
         create: (params.ticketCategories && params.ticketCategories.length > 0
           ? params.ticketCategories.map((cat) => {
               const { name, description } = normalizeTicketCategoryFields(cat);
@@ -392,6 +422,8 @@ export async function createOrganizerEvent(input: CreateOrganizerEventInput) {
       status: input.status,
       eventType: input.eventType,
       ticketCategories: input.ticketCategories,
+      listingMode: input.listingMode,
+      externalLink: input.externalLink,
       extras,
       cityId,
       categoryId,
@@ -461,6 +493,8 @@ export async function createOrganizerEventSeries(input: CreateOrganizerEventSeri
         status: input.status,
         eventType: input.eventType,
         ticketCategories: input.ticketCategories,
+        listingMode: input.listingMode,
+        externalLink: input.externalLink,
         extras,
         cityId,
         categoryId,
@@ -518,7 +552,11 @@ export async function updateOrganizerEvent(input: UpdateOrganizerEventInput) {
   const now = new Date();
 
   const extrasData: Record<string, unknown> = {};
-  if (input.tags !== undefined) extrasData.tags = input.tags;
+  if (input.tags !== undefined) {
+    // Listeleme modu etiketi (erisim-*) organizatörce değiştirilemez; mevcut korunur
+    const systemTags = event.tags.filter((t) => t.startsWith(LISTING_MODE_TAG_PREFIX));
+    extrasData.tags = [...new Set([...input.tags.filter((t) => !t.startsWith(LISTING_MODE_TAG_PREFIX)), ...systemTags])];
+  }
   if (input.rules !== undefined) extrasData.rules = input.rules.trim();
   if (input.isOnline !== undefined) extrasData.isOnline = input.isOnline;
   if (input.onlineUrl !== undefined) extrasData.onlineUrl = input.onlineUrl?.trim() || null;

@@ -1,3 +1,9 @@
+import {
+  checkOrganizerLink,
+  LISTING_MODES,
+  listingModeRequiresLink,
+  ORGANIZER_LINK_MESSAGES
+} from '@/lib/events/listing-mode';
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { isSameOriginRequest } from '@/lib/auth/csrf';
@@ -79,7 +85,8 @@ const createSchema = z.object({
   endDate: z.string().datetime(),
   isFree: z.boolean().default(false),
   price: z.number().min(0).default(0),
-  capacity: z.number().int().min(1).max(1000000),
+  // Satışsız listelemede kapasite bilinmeyebilir (0 = belirtilmedi)
+  capacity: z.number().int().min(0).max(1000000).optional(),
   coverImage: optionalCoverImageSchema,
   gallery: z.array(z.string().url().max(2048)).max(4).optional(),
   mediaAssets: z
@@ -96,7 +103,29 @@ const createSchema = z.object({
   status: z.enum(['draft', 'published', 'pending']).optional(),
   ticketCategories: z.array(ticketCategorySchema).min(1).optional(),
   sessions: z.array(sessionDateSchema).min(2).max(50).optional(),
+  // GÖREV 06.3: satışsız listeleme (ücretsiz / yetkili platform / rezervasyon / bilgi)
+  listingMode: z.enum(LISTING_MODES).default('sell'),
+  externalLink: z.string().max(2048).optional(),
   ...eventExtrasSchema
+}).superRefine((d, ctx) => {
+  if (d.listingMode === 'sell') {
+    if (!d.capacity || d.capacity < 1) ctx.addIssue({ code: 'custom', path: ['capacity'], message: 'Kapasite en az 1 olmalı' });
+    if (d.externalLink) ctx.addIssue({ code: 'custom', path: ['externalLink'], message: 'BiletFeed satışında dış bilet bağlantısı kullanılamaz' });
+    return;
+  }
+  if (d.ticketCategories?.length) {
+    ctx.addIssue({ code: 'custom', path: ['ticketCategories'], message: 'Satışsız listelemede bilet kategorisi tanımlanamaz' });
+  }
+  if (d.listingMode === 'free_entry' && !d.isFree) {
+    ctx.addIssue({ code: 'custom', path: ['isFree'], message: 'Ücretsiz etkinlik seçeneğinde etkinlik ücretsiz olmalı' });
+  }
+  if (listingModeRequiresLink(d.listingMode) && !d.externalLink) {
+    ctx.addIssue({ code: 'custom', path: ['externalLink'], message: 'Bu listeleme türü için bağlantı gerekli' });
+  }
+  if (d.externalLink) {
+    const c = checkOrganizerLink(d.externalLink);
+    if (!c.ok) ctx.addIssue({ code: 'custom', path: ['externalLink'], message: ORGANIZER_LINK_MESSAGES[c.problem] });
+  }
 });
 
 function organizerSessionError(reason: OrganizerSessionDenyReason): NextResponse {
@@ -196,7 +225,9 @@ export async function POST(request: NextRequest) {
       venueAddress: parsed.data.venueAddress,
       isFree: parsed.data.isFree,
       price: parsed.data.price,
-      capacity: parsed.data.capacity,
+      capacity: parsed.data.capacity ?? 0,
+      listingMode: parsed.data.listingMode,
+      externalLink: parsed.data.listingMode === 'sell' ? null : parsed.data.externalLink ?? null,
       coverImage: parsed.data.coverImage,
       gallery: parsed.data.gallery,
       mediaAssets: parsed.data.mediaAssets,

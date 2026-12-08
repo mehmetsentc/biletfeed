@@ -1,6 +1,19 @@
 'use client';
 
 import { useState, useRef, useEffect, useCallback } from 'react';
+import {
+  checkOrganizerLink,
+  listingModeRequiresLink,
+  ORGANIZER_LINK_MESSAGES,
+  type ListingMode
+} from '@/lib/events/listing-mode';
+
+function listingModeLinkError(mode: ListingMode, link: string): string | null {
+  const v = link.trim();
+  if (!v) return listingModeRequiresLink(mode) ? 'Bu listeleme türü için bağlantı gerekli' : null;
+  const c = checkOrganizerLink(v);
+  return c.ok ? null : ORGANIZER_LINK_MESSAGES[c.problem];
+}
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { EventStatus } from '@prisma/client';
@@ -464,6 +477,9 @@ export function CreateOrganizerEventWizard({
   );
   const imageFileRef = useRef<File | null>(null);
   const [ticketType, setTicketType] = useState<'free' | 'paid'>(initialData?.ticketType ?? 'paid');
+  // GÖREV 06.3: satışsız listeleme (yalnız yeni etkinlikte; BiletFeed ödeme almaz)
+  const [listingMode, setListingMode] = useState<ListingMode>('sell');
+  const [externalLink, setExternalLink] = useState('');
   const [ticketCategories, setTicketCategories] = useState<TicketCategory[]>(
     initialData?.ticketCategories.length
       ? initialData.ticketCategories.map(initialTicketCategory)
@@ -695,7 +711,14 @@ export function CreateOrganizerEventWizard({
         return;
       }
     }
-    if (step === 4) {
+    if (step === 4 && listingMode !== 'sell') {
+      const linkError = listingModeLinkError(listingMode, externalLink);
+      if (linkError) {
+        setError(linkError);
+        return;
+      }
+    }
+    if (step === 4 && listingMode === 'sell') {
       const categories = ticketCategoriesRef.current;
       const categoryError = ticketCategoryValidationError(categories);
       if (categoryError) {
@@ -771,18 +794,27 @@ export function CreateOrganizerEventWizard({
       setError('Etkinlikleri doğrudan yayınlayamazsınız. Onaya gönderin.');
       return;
     }
-    const categories = ticketCategoriesRef.current;
-    const categoryError = ticketCategoryValidationError(categories);
+    const selling = isEdit || listingMode === 'sell';
+    const categories = selling ? ticketCategoriesRef.current : [];
+    if (!selling) {
+      const linkError = listingModeLinkError(listingMode, externalLink);
+      if (linkError) {
+        setError(linkError);
+        return;
+      }
+    }
+    const categoryError = selling ? ticketCategoryValidationError(categories) : null;
     if (categoryError) {
       setError(categoryError);
       return;
     }
     const validCategories = categories.filter(isValidTicketCategory);
-    if (validCategories.length === 0) {
+    if (selling && validCategories.length === 0) {
       setError('En az bir bilet kategorisi ekleyin.');
       return;
     }
     if (
+      selling &&
       ticketType === 'paid' &&
       validCategories.some((c) => !c.invitationOnly && !String(c.price ?? '').trim())
     ) {
@@ -817,7 +849,10 @@ export function CreateOrganizerEventWizard({
       }
 
       const totalCapacity = validCategories.reduce((sum, c) => sum + Number(c.capacity), 0);
-      const minPrice = ticketType === 'free' ? 0 : Math.min(...validCategories.map((c) => Number(c.price) || 0));
+      const minPrice =
+        ticketType === 'free' || validCategories.length === 0
+          ? 0
+          : Math.min(...validCategories.map((c) => Number(c.price) || 0));
       const isOnline = location === 'online' || location === 'hybrid';
 
       const payload = {
@@ -831,9 +866,12 @@ export function CreateOrganizerEventWizard({
         venueDetail: venueDetail.trim() || undefined,
         startDate,
         endDate,
-        isFree: ticketType === 'free',
+        isFree: listingMode === 'free_entry' || ticketType === 'free',
         price: minPrice,
         capacity: totalCapacity,
+        ...(!selling
+          ? { listingMode, ...(externalLink.trim() ? { externalLink: externalLink.trim() } : {}) }
+          : {}),
         coverImage: coverImageUrl,
         gallery: galleryUrls,
         mediaAssets,
@@ -855,7 +893,7 @@ export function CreateOrganizerEventWizard({
         preventQuestionCopy,
         accessPassword: accessPassword.trim() || undefined,
         hiddenFromSearch,
-        ticketCategories: validCategories.map((c) => ({
+        ticketCategories: !selling ? undefined : validCategories.map((c) => ({
           ...(c.ticketTypeId ? { id: c.ticketTypeId } : {}),
           name: c.name.trim(),
           description: c.description.trim(),
@@ -1261,6 +1299,43 @@ export function CreateOrganizerEventWizard({
               <MarketingAssetsForm value={mediaAssets} onChange={setMediaAssets} />
             </WizardFormSection>
 
+            {!isEdit && (
+              <WizardFormSection
+                title="Satış şekli"
+                description="BiletFeed üzerinden satış yapmıyorsanız etkinliğinizi ücretsiz veya bilgi amaçlı listeleyebilirsiniz. Tüm listelemeler editoryal onaydan geçer; BiletFeed bu seçeneklerde ödeme almaz."
+                icon={Ticket}
+              >
+                <WizardFormRow label="Katılım" required>
+                  <WizardOptionCards
+                    value={listingMode}
+                    onChange={(v) => setListingMode(v as ListingMode)}
+                    options={[
+                      { id: 'sell', title: 'BiletFeed ile sat', description: 'Bilet satışı BiletFeed üzerinden' },
+                      { id: 'free_entry', title: 'Ücretsiz, bilet yok', description: 'Serbest giriş' },
+                      { id: 'external_ticket', title: 'Başka platformda satılıyor', description: 'Yetkili bilet platformu linki' },
+                      { id: 'reservation', title: 'Rezervasyon', description: 'Rezervasyon sayfası linki' },
+                      { id: 'info', title: 'Yalnız bilgi', description: 'Satış/rezervasyon yok' }
+                    ]}
+                  />
+                </WizardFormRow>
+                {listingMode !== 'sell' ? (
+                  <WizardFormRow
+                    label={listingMode === 'reservation' ? 'Rezervasyon bağlantısı' : listingMode === 'external_ticket' ? 'Yetkili bilet platformu bağlantısı' : 'Etkinlik sayfası (isteğe bağlı)'}
+                    required={listingModeRequiresLink(listingMode)}
+                  >
+                    <Input
+                      type="url"
+                      inputMode="url"
+                      placeholder="https://"
+                      value={externalLink}
+                      onChange={(e) => setExternalLink(e.target.value)}
+                    />
+                  </WizardFormRow>
+                ) : null}
+              </WizardFormSection>
+            )}
+
+            {(isEdit || listingMode === 'sell') && (
             <WizardFormSection
               title="Bilet Kategorileri"
               description="Her kategori için ad, fiyat, kontenjan ve açıklama belirleyin. Davetiye kontenjanı satışa kapalı kalır."
@@ -1454,6 +1529,7 @@ export function CreateOrganizerEventWizard({
                 )}
               </div>
             </WizardFormSection>
+            )}
             </div>
           )}
 
