@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { revalidatePath } from 'next/cache';
+import { revalidatePublicFeedSurfaces } from '@/lib/feed/revalidate-public';
 import { z } from 'zod';
 import { guardAdminMutation, guardAdminRead } from '@/lib/auth/guard-admin-api';
 import {
@@ -36,12 +36,7 @@ const decideSchema = z.object({
   note: z.string().max(1000)
 });
 
-function revalidateFeedSurfaces(slugs: string[]) {
-  revalidatePath('/feed');
-  revalidatePath('/');
-  revalidatePath('/sitemap.xml');
-  for (const slug of slugs) revalidatePath(`/feed/${slug}`);
-}
+const revalidateFeedSurfaces = (slugs: string[]) => revalidatePublicFeedSurfaces(slugs);
 
 export async function GET(request: NextRequest) {
   const guard = await guardAdminRead('feed.view');

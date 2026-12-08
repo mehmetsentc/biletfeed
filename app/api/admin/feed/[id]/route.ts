@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidatePublicFeedSurfaces } from '@/lib/feed/revalidate-public';
 import { z } from 'zod';
 import { FeedPostType, FeedPostStatus } from '@prisma/client';
 import { guardAdminMutation, guardAdminRead } from '@/lib/auth/guard-admin-api';
@@ -95,6 +96,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       }
     }
     const result = await updateAdminFeedPost(id, data, guard.ctx.session.uid);
+    revalidatePublicFeedSurfaces([result.slug]);
     return NextResponse.json({ success: true, slug: result.slug });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Güncellenemedi';
@@ -112,5 +114,6 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     where: { id },
     data: { deletedAt: new Date(), status: 'archived' }
   });
+  revalidatePublicFeedSurfaces();
   return NextResponse.json({ success: true });
 }

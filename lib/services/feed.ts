@@ -815,6 +815,22 @@ export async function maybeAutoCoverOnIngest(postId: string): Promise<void> {
   }
 }
 
+/** Herkese açık olmayan habere yeni etkileşim eklenmez (GÖREV 07.3). */
+export class FeedPostNotPublicError extends Error {
+  constructor() {
+    super('Haber bulunamadı');
+    this.name = 'FeedPostNotPublicError';
+  }
+}
+
+async function assertPubliclyVisiblePost(postId: string): Promise<void> {
+  const visible = await prisma.feedPost.findFirst({
+    where: { id: postId, ...publishedWithImageWhere() },
+    select: { id: true }
+  });
+  if (!visible) throw new FeedPostNotPublicError();
+}
+
 export async function toggleFeedLike(postId: string, userId: string): Promise<{ liked: boolean }> {
   await ensureDbConnection();
   const existing = await prisma.feedLike.findUnique({
@@ -832,6 +848,7 @@ export async function toggleFeedLike(postId: string, userId: string): Promise<{ 
     return { liked: false };
   }
 
+  await assertPubliclyVisiblePost(postId);
   await prisma.$transaction([
     prisma.feedLike.create({ data: { postId, userId } }),
     prisma.feedPost.update({
@@ -856,6 +873,7 @@ export async function toggleFeedBookmark(postId: string, userId: string): Promis
     return { bookmarked: false };
   }
 
+  await assertPubliclyVisiblePost(postId);
   await prisma.$transaction([
     prisma.feedBookmark.create({ data: { postId, userId } }),
     prisma.feedPost.update({ where: { id: postId }, data: { bookmarkCount: { increment: 1 } } })

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidatePublicFeedSurfaces } from '@/lib/feed/revalidate-public';
 import { z } from 'zod';
 import { guardAdminMutation, guardAdminRead } from '@/lib/auth/guard-admin-api';
 import {
@@ -116,7 +117,7 @@ export async function GET(request: NextRequest) {
 
 const publishSchema = z.object({ postId: z.string().uuid(), note: z.string().max(500).optional() });
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   const guard = await guardAdminMutation(request, 'feed.manage');
   if ('error' in guard) return guard.error;
 
@@ -417,4 +418,11 @@ export async function POST(request: NextRequest) {
     const message = err instanceof Error ? err.message : 'Yayınlanamadı';
     return NextResponse.json({ error: message }, { status: 400 });
   }
+}
+
+/** Başarılı her admin feed değişikliğinden sonra herkese açık önbellekler tazelenir (GÖREV 07.3). */
+export async function POST(request: NextRequest) {
+  const response = await handlePost(request);
+  if (response?.ok) revalidatePublicFeedSurfaces();
+  return response;
 }

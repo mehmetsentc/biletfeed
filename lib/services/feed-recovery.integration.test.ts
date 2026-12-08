@@ -166,6 +166,22 @@ suite('07.2 editoryal kurtarma (gerçek PostgreSQL)', () => {
     expect(JSON.stringify(await feed.searchFeedPosts(manifest.items[0].title.slice(0, 12), { limit: 50 }))).not.toContain(id);
   });
 
+  it('incelemedeki habere yeni beğeni/kaydetme eklenmez; mevcut etkileşim geri alınabilir ve korunur (07.3)', async () => {
+    const id = manifest.items[0].id;
+    expect((await prisma.feedPost.findUniqueOrThrow({ where: { id } })).status).toBe('review');
+    const user = await prisma.user.create({ data: { firebaseUid: `it073-like-${Date.now()}`, email: `it073-${Date.now()}@example.test`, displayName: 'IT 07.3' } });
+    // İncelemeye alınmadan önce verilmiş beğeni (doğrudan kayıt — geçmiş etkileşimi temsil eder)
+    await prisma.feedBookmark.create({ data: { postId: id, userId: user.id } });
+    await expect(feed.toggleFeedLike(id, user.id)).rejects.toBeInstanceOf(feed.FeedPostNotPublicError);
+    expect(await prisma.feedLike.count({ where: { postId: id } })).toBe(0);
+    // Geri alma serbest: kullanıcı kendi etkileşimini kaldırabilir
+    await expect(feed.toggleFeedBookmark(id, user.id)).resolves.toEqual({ bookmarked: false });
+    await expect(feed.toggleFeedBookmark(id, user.id)).rejects.toBeInstanceOf(feed.FeedPostNotPublicError);
+    // Herkese açık habere beğeni normal çalışır
+    await expect(feed.toggleFeedLike(control.id, user.id)).resolves.toEqual({ liked: true });
+    await expect(feed.toggleFeedLike(control.id, user.id)).resolves.toEqual({ liked: false });
+  });
+
   it('incelemedeki haber hiçbir eski yoldan yayına alınamaz (admin PATCH, publish, zamanla, otomasyon)', async () => {
     const id = manifest.items[1].id;
     await expect(feed.updateAdminFeedPost(id, { status: 'published' }, UID)).rejects.toThrow(/kontrol listesi/);
