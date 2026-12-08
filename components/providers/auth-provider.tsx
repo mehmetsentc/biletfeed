@@ -65,6 +65,10 @@ interface AuthContextValue {
   syncSession: () => Promise<boolean>;
 }
 
+/** Tembel Auth SDK yüklemesi başarısız olursa: 2 sn, 4 sn, 8 sn sonra yeniden dene. */
+const AUTH_INIT_MAX_RETRIES = 3;
+const AUTH_INIT_RETRY_BASE_MS = 2_000;
+
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 async function fetchUserProfile(
@@ -206,6 +210,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [sessionReady, setSessionReady] = useState(false);
   const [sessionError, setSessionError] = useState<string | null>(null);
+  /** Auth SDK chunk'ı yüklenemezse (ağ) sınırlı yeniden deneme sayacı. */
+  const [authInitAttempt, setAuthInitAttempt] = useState(0);
   const isConfigured = isFirebaseConfigured();
   const authGenerationRef = useRef(0);
   const signingOutRef = useRef(false);
@@ -224,6 +230,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     let unsubscribe: (() => void) | undefined;
     let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
 
     void Promise.all([
       getFirebaseAuthAsync(),
@@ -265,6 +272,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           );
         }
       }
+    }).catch(() => {
+      // SDK chunk'ı yüklenemedi (ağ). Aşağıdaki abonelik yolu yeniden dener.
     });
 
     void Promise.all([ensureAuthReady(), loadAuthRuntime()]).then(([readyAuth, rt]) => {
@@ -429,13 +438,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         })();
       });
+    }).catch(() => {
+      // GÖREV 08.2: tembel Auth SDK chunk'ı yüklenemedi (ağ kesintisi / dağıtım
+      // değişimi). Yakalanmamış hata bırakma; yükleniyor durumunda takılı kalma.
+      // Sunucu oturumu (HMAC çerez) etkilenmez; kimlik durumu bilinene kadar
+      // kullanıcı anonim görünür. Sınırlı geri çekilmeli yeniden deneme yapılır;
+      // giriş/çıkış gibi kullanıcı eylemleri SDK'yı zaten yeniden yükler.
+      if (cancelled) return;
+      setLoading(false);
+      if (authInitAttempt < AUTH_INIT_MAX_RETRIES) {
+        retryTimer = setTimeout(
+          () => setAuthInitAttempt((n) => n + 1),
+          AUTH_INIT_RETRY_BASE_MS * 2 ** authInitAttempt
+        );
+      }
     });
 
     return () => {
       cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
       unsubscribe?.();
     };
-  }, [isConfigured, isStaleAuth]);
+  }, [isConfigured, isStaleAuth, authInitAttempt]);
 
   // Diğer sekme/alt alandan çıkış — görünür olunca çerez durumunu kontrol et
   useEffect(() => {
