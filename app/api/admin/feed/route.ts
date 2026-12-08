@@ -88,9 +88,26 @@ export async function GET(request: NextRequest) {
   const status = request.nextUrl.searchParams.get('status') ?? undefined;
   const missingImage = request.nextUrl.searchParams.get('missingImage') === '1';
   const periodDays = parseFeedAdminStatsPeriod(request.nextUrl.searchParams.get('period'));
+  const sp = request.nextUrl.searchParams;
+  const parseDate = (v: string | null) => {
+    if (!v) return undefined;
+    const d = new Date(v);
+    return Number.isNaN(d.getTime()) ? undefined : d;
+  };
+  const origin = sp.get('origin');
+  const categoryId = sp.get('categoryId');
+  const filters = {
+    review: sp.get('review') ?? undefined,
+    origin: origin === 'ai' || origin === 'manual' ? origin : undefined,
+    source: sp.get('source') ?? undefined,
+    categoryId: categoryId && /^[0-9a-f-]{36}$/i.test(categoryId) ? categoryId : undefined,
+    from: parseDate(sp.get('from')),
+    to: parseDate(sp.get('to')),
+    skip: Number(sp.get('skip') ?? 0) || 0
+  } as const;
   const [stats, posts, queue] = await Promise.all([
     getFeedAdminStats(periodDays),
-    listAdminFeedPosts(status as never, missingImage),
+    listAdminFeedPosts(status as never, missingImage, filters),
     listEditorialQueue(30)
   ]);
 
