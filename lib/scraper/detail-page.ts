@@ -2,8 +2,8 @@ import * as cheerio from 'cheerio';
 import type { ExternalPlatform, EventType } from '@prisma/client';
 import { inferEventEndDate, parseScraperDateTime } from '@/lib/scraper/dates';
 import { isPlaceholderImage, pickBestImage } from '@/lib/scraper/image-utils';
+import { fetchHtml } from '@/lib/scraper/fetch-html';
 import {
-  fetchHtml,
   mapCategory,
   categorySlugToEventType,
   parsePrice,

@@ -7,10 +7,8 @@ import {
   type EventStub
 } from '@/lib/scraper/detail-page';
 import { parseScraperDateTime } from '@/lib/scraper/dates';
-import {
-  fetchHtml,
-  parseTurkishDate
-} from '@/lib/scraper/normalize';
+import { fetchHtml } from '@/lib/scraper/fetch-html';
+import { parseTurkishDate } from '@/lib/scraper/normalize';
 import {
   bubiletListingUrls,
   biletinoListingUrls
