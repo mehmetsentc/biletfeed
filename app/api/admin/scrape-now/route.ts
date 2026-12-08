@@ -7,6 +7,8 @@ import {
 } from '@/lib/auth/guard-admin-api';
 import { ensureDbConnection, prisma } from '@/lib/db/prisma';
 import { isScraperEnabled } from '@/lib/config/features';
+import { acquireScrapeRun } from '@/lib/discovery/run-lock';
+import { isDatabaseWriteBlocked } from '@/lib/runtime/deployment-env';
 
 export const maxDuration = 300;
 export const dynamic = 'force-dynamic';
@@ -84,13 +86,31 @@ export async function POST(request: NextRequest) {
     request.nextUrl.searchParams.get('wait') === '1';
 
   try {
+    if (isDatabaseWriteBlocked()) {
+      return NextResponse.json(
+        { ok: false, error: 'Preview salt okunur: production veritabanına bağlı ortamda tarama çalıştırılmaz.' },
+        { status: 403 }
+      );
+    }
+
     if (wait) {
-      const { runId, status, stats } = await runEventScrapeJob();
+      const { runId, status, stats, skipped } = await runEventScrapeJob();
+      if (skipped) {
+        return NextResponse.json({ ok: false, runId, status, stats, finished: false, conflict: true }, { status: 409 });
+      }
       return NextResponse.json({ ok: status !== 'failed', runId, status, stats, finished: true });
     }
 
     await ensureDbConnection();
-    const run = await prisma.scrapeRun.create({ data: { status: 'running' } });
+    // Eşzamanlı tarama kilidi: zaten çalışan varsa yenisi başlatılmaz
+    const lock = await acquireScrapeRun();
+    if (!lock.acquired) {
+      return NextResponse.json(
+        { ok: false, runId: lock.runningRunId, status: 'running', finished: false, conflict: true, error: 'Başka bir tarama çalışıyor' },
+        { status: 409 }
+      );
+    }
+    const run = { id: lock.runId };
 
     after(async () => {
       try {

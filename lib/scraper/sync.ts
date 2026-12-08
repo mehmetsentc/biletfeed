@@ -15,9 +15,33 @@ import {
 import { scraperAdapters } from '@/lib/scraper/platforms';
 import type { ScrapedEventRaw, ScraperResult } from '@/lib/scraper/types';
 import { normalizeScraperText } from '@/lib/scraper/detail-page';
-import { summarizeValidation, validateScrapedEvent, type ValidationSummary } from '@/lib/discovery/validate';
-import { getFreshnessMode, planStaleExternalEvents, type FreshnessMode, type FreshnessPlan } from '@/lib/discovery/freshness';
+import {
+  summarizeValidation,
+  validateScrapedEvent,
+  type ValidationResult,
+  type ValidationSummary
+} from '@/lib/discovery/validate';
+import {
+  effectiveFreshnessMode,
+  getImportMode,
+  isScanTrustworthy,
+  planStaleExternalEvents,
+  type FreshnessMode,
+  type FreshnessPlan,
+  type ImportMode,
+  type PlatformHistory,
+  type PlatformScanHealth
+} from '@/lib/discovery/freshness';
 import { getProvinceBySlug, NON_PROVINCE_LOCATIONS } from '@/lib/discovery/provinces';
+import {
+  buildSessionDedupeHash,
+  dedupeBatch,
+  matchEvents,
+  type MatchResult
+} from '@/lib/discovery/dedupe-match';
+import { getSourceByPlatform, runSources, type SourceRunReport } from '@/lib/discovery/sources';
+import { acquireScrapeRun } from '@/lib/discovery/run-lock';
+import { isDatabaseWriteBlocked } from '@/lib/runtime/deployment-env';
 
 const AGGREGATOR_ORG_SLUG = 'biletfeed-aggregator';
 const AGGREGATOR_USER_EMAIL = 'aggregator@biletfeed.local';
@@ -31,10 +55,44 @@ interface SyncStats {
   errors: string[];
   platformStats: Record<string, { fetched: number; errors: number }>;
   /** GÖREV 06 — doğrulama ve güncellik raporu (platformStats._discovery olarak saklanır) */
-  discovery?: {
-    validation: ValidationSummary;
-    freshness?: { mode: FreshnessMode; unpublished: number; plan: FreshnessPlan['platforms'] };
-  };
+  discovery?: DiscoveryRunReport;
+}
+
+export interface DiscoveryRunReport {
+  mode: ImportMode;
+  sources: SourceRunReport[];
+  validation?: ValidationSummary;
+  /** Plan: ne yapılırdı / yapıldı */
+  plan: Record<ImportAction, number>;
+  review: Partial<Record<ReviewReason, number>>;
+  reviewWritten: number;
+  freshness?: { mode: FreshnessMode; staleCandidates: number; drafted: number; plan: FreshnessPlan['platforms'] };
+}
+
+type ImportAction =
+  | 'create'
+  | 'update'
+  | 'touch_only'
+  | 'skip_internal_duplicate'
+  | 'review_duplicate_ambiguous'
+  | 'merged_in_batch';
+
+type ReviewReason =
+  | 'location_unknown'
+  | 'location_conflict'
+  | 'duplicate_ambiguous'
+  | 'stale_candidate'
+  | 'validation_rejected';
+
+interface ReviewEntry {
+  sourceId: string;
+  externalEventId: string;
+  externalUrl?: string | null;
+  title: string;
+  reason: ReviewReason;
+  detail: string;
+  payload: Record<string, unknown>;
+  candidateEventId?: string | null;
 }
 
 async function ensureAggregatorOrganizer() {
@@ -268,95 +326,183 @@ async function resolveUniqueSlug(
   return `${baseSlug.slice(0, 108)}-${hash}`.slice(0, 120);
 }
 
-async function upsertScrapedEvent(
+/** Kaynağın içerik lisansı yoksa açıklama/görsel kopyalanmaz (yalnız bağlantı + temel bilgiler) */
+function isContentLicensed(raw: ScrapedEventRaw): boolean {
+  return getSourceByPlatform(raw.platform)?.permission === 'granted';
+}
+
+function sourceIdOf(raw: ScrapedEventRaw): string {
+  return getSourceByPlatform(raw.platform)?.id ?? raw.platform.toLowerCase();
+}
+
+interface ImportPlan {
+  action: ImportAction;
+  existingId?: string;
+  replaceSource?: boolean;
+  dedupeHash: string;
+  match?: MatchResult;
+}
+
+const DAY_MS = 86400_000;
+
+/**
+ * Salt okunur karar: bu kayıt oluşturulur mu, güncellenir mi, incelemeye mi
+ * gider? Dry-run ve import aynı kararı kullanır.
+ */
+async function planEventImport(raw: ScrapedEventRaw): Promise<ImportPlan> {
+  const legacyHash = buildDedupeHash(raw.title, raw.startDate, raw.citySlug, raw.venue);
+  const sessionHash = buildSessionDedupeHash(raw.title, raw.startDate, raw.citySlug, raw.venue);
+
+  // 1) Aynı kaynak + dış kimlik → kesin eşleşme
+  const sameSource = await prisma.event.findFirst({
+    where: { externalPlatform: raw.platform, externalEventId: raw.externalId, deletedAt: null },
+    select: { id: true, listingType: true, externalPlatform: true, startDate: true, dedupeHash: true }
+  });
+  if (sameSource && sameSource.listingType === 'external') {
+    return { action: 'update', existingId: sameSource.id, replaceSource: true, dedupeHash: sameSource.dedupeHash ?? legacyHash };
+  }
+
+  // 2) Aynı il, ±1 gün aday etkinlikler (iç + dış)
+  const candidates = await prisma.event.findMany({
+    where: {
+      deletedAt: null,
+      city: { slug: raw.citySlug },
+      startDate: { gte: new Date(raw.startDate.getTime() - DAY_MS), lte: new Date(raw.startDate.getTime() + DAY_MS) }
+    },
+    select: {
+      id: true,
+      title: true,
+      startDate: true,
+      listingType: true,
+      externalPlatform: true,
+      externalEventId: true,
+      dedupeHash: true,
+      venue: { select: { name: true } }
+    },
+    take: 200
+  });
+
+  let ambiguous: { id: string; match: MatchResult } | null = null;
+  let hashTaken = false;
+  for (const c of candidates) {
+    if (c.dedupeHash === legacyHash) hashTaken = true;
+    const m = matchEvents(
+      { title: raw.title, startDate: raw.startDate, citySlug: raw.citySlug, venue: raw.venue },
+      { title: c.title, startDate: c.startDate, citySlug: raw.citySlug, venue: c.venue?.name ?? null }
+    );
+    if (m.verdict === 'same') {
+      if (c.listingType === 'internal') {
+        // BiletFeed'in kendi etkinliği: asla değiştirilmez, dış kopya oluşturulmaz
+        return { action: 'skip_internal_duplicate', existingId: c.id, dedupeHash: legacyHash, match: m };
+      }
+      const replace = shouldReplaceExternalSource(c.externalPlatform, raw.platform);
+      return {
+        action: replace ? 'update' : 'touch_only',
+        existingId: c.id,
+        replaceSource: replace,
+        dedupeHash: c.dedupeHash ?? legacyHash,
+        match: m
+      };
+    }
+    if (m.verdict === 'ambiguous' && (!ambiguous || m.score > ambiguous.match.score)) {
+      ambiguous = { id: c.id, match: m };
+    }
+  }
+
+  if (ambiguous) {
+    return { action: 'review_duplicate_ambiguous', existingId: ambiguous.id, dedupeHash: legacyHash, match: ambiguous.match };
+  }
+
+  // Aynı gün başka seans eski (gün bazlı) hash'i kullanıyorsa seans hash'i ile ayrı kayıt
+  return { action: 'create', dedupeHash: hashTaken ? sessionHash : legacyHash };
+}
+
+function isMissingTableError(e: unknown): boolean {
+  return !!e && typeof e === 'object' && 'code' in e && (e as { code?: string }).code === 'P2021';
+}
+
+/** event_external_sources: tek etkinlik, çok kaynak (migration yoksa sessizce atlanır) */
+async function recordExternalSource(eventId: string, raw: ScrapedEventRaw, now: Date) {
+  try {
+    await prisma.eventExternalSource.upsert({
+      where: {
+        sourceId_externalEventId_sessionKey: {
+          sourceId: sourceIdOf(raw),
+          externalEventId: raw.externalId,
+          sessionKey: raw.sessionId ?? ''
+        }
+      },
+      update: { eventId, externalUrl: raw.externalUrl, lastSeenAt: now, status: 'active' },
+      create: {
+        eventId,
+        sourceId: sourceIdOf(raw),
+        externalEventId: raw.externalId,
+        externalUrl: raw.externalUrl,
+        sessionKey: raw.sessionId ?? '',
+        firstSeenAt: now,
+        lastSeenAt: now
+      }
+    });
+  } catch (e) {
+    if (!isMissingTableError(e)) throw e;
+  }
+}
+
+async function executeEventImport(
   raw: ScrapedEventRaw,
+  plan: ImportPlan,
   organizerId: string,
   stats: SyncStats
 ) {
-  const dedupeHash = buildDedupeHash(
-    raw.title,
-    raw.startDate,
-    raw.citySlug,
-    raw.venue
-  );
+  const now = new Date();
 
-  const existingInternal = await prisma.event.findFirst({
-    where: {
-      dedupeHash,
-      listingType: 'internal',
-      deletedAt: null
-    }
-  });
-
-  if (existingInternal) {
+  if (plan.action === 'skip_internal_duplicate' || plan.action === 'review_duplicate_ambiguous') {
     stats.totalSkipped += 1;
     stats.totalDeduped += 1;
     return;
   }
+  if (plan.action === 'touch_only' && plan.existingId) {
+    stats.totalSkipped += 1;
+    stats.totalDeduped += 1;
+    await prisma.event.update({ where: { id: plan.existingId }, data: { lastScrapedAt: now } });
+    await recordExternalSource(plan.existingId, raw, now);
+    return;
+  }
 
-  const existingExternal = await prisma.event.findFirst({
-    where: {
-      OR: [
-        { dedupeHash },
-        {
-          externalPlatform: raw.platform,
-          externalEventId: raw.externalId
-        }
-      ],
-      listingType: 'external',
-      deletedAt: null
-    }
-  });
-
+  const licensed = isContentLicensed(raw);
   const cityId = await resolveCityId(raw.citySlug, raw.cityName);
   const categoryId = await resolveCategoryId(raw.categorySlug);
-  const venueId = await resolveVenueId(
-    raw.citySlug,
-    cityId,
-    raw.venue,
-    raw.address
-  );
-  const now = new Date();
+  const venueId = await resolveVenueId(raw.citySlug, cityId, raw.venue, raw.address);
   const normalizedDescription = normalizeScraperText(raw.description);
   const normalizedTitle = normalizeScraperText(raw.title);
-  const shortDescription =
-    raw.shortDescription ||
-    (normalizedDescription.length >= 40 &&
-    normalizedDescription.toLowerCase() !== normalizedTitle.toLowerCase()
-      ? normalizedDescription.slice(0, 160)
-      : '');
-  const description =
+  // İçerik lisansı yoksa kaynağın açıklaması/görseli kopyalanmaz (telif):
+  // yalnızca olgusal bilgiler + kaynağa bağlantı.
+  const factual = [normalizedTitle, raw.venue, raw.cityName].filter(Boolean).join(' — ');
+  const usableDescription =
+    licensed &&
     normalizedDescription.length >= 40 &&
-    normalizedDescription.toLowerCase() !== normalizedTitle.toLowerCase()
-      ? normalizedDescription
-      : shortDescription || normalizedTitle;
-  const { coverImage, tags } = await resolveCoverImage(raw);
+    normalizedDescription.toLowerCase() !== normalizedTitle.toLowerCase();
+  const shortDescription = usableDescription
+    ? raw.shortDescription || normalizedDescription.slice(0, 160)
+    : factual.slice(0, 160);
+  const description = usableDescription ? normalizedDescription : factual;
+  const cover = licensed
+    ? await resolveCoverImage(raw)
+    : { coverImage: '/brand/favicon.png', tags: [...(raw.tags || []), 'kaynak-gorseli-kullanilmadi'] };
+  const tags = [...new Set(cover.tags)];
+  if (raw.priceKnown === false && !raw.isFree && !tags.includes('fiyat-bilinmiyor')) tags.push('fiyat-bilinmiyor');
+  if (raw.locationStatus === 'inferred' && !tags.includes('konum-cikarim')) tags.push('konum-cikarim');
 
-  if (existingExternal) {
-    const sameSource = existingExternal.externalPlatform === raw.platform;
-    const replaceSource = shouldReplaceExternalSource(
-      existingExternal.externalPlatform,
-      raw.platform
-    );
-
-    if (!replaceSource && !sameSource) {
-      stats.totalSkipped += 1;
-      stats.totalDeduped += 1;
-      await prisma.event.update({
-        where: { id: existingExternal.id },
-        data: { lastScrapedAt: now }
-      });
-      return;
-    }
-
+  if (plan.action === 'update' && plan.existingId) {
+    // Durum (status) ASLA burada değişmez; iptal/arsiv/yayın kararları ayrı akışlarda
     await prisma.event.update({
-      where: { id: existingExternal.id },
+      where: { id: plan.existingId },
       data: {
         title: raw.title,
         description,
         shortDescription,
-        coverImage,
-        gallery: raw.gallery || [],
+        coverImage: cover.coverImage,
+        gallery: licensed ? raw.gallery || [] : [],
         startDate: raw.startDate,
         endDate: raw.endDate,
         basePrice: raw.price,
@@ -371,7 +517,7 @@ async function upsertScrapedEvent(
         venueId
       }
     });
-
+    await recordExternalSource(plan.existingId, raw, now);
     stats.totalUpdated += 1;
     return;
   }
@@ -392,11 +538,12 @@ async function upsertScrapedEvent(
       cityId,
       categoryId,
       venueId,
-      coverImage,
-      gallery: raw.gallery || [],
+      coverImage: cover.coverImage,
+      gallery: licensed ? raw.gallery || [] : [],
       startDate: raw.startDate,
       endDate: raw.endDate,
-      // AI aktifse pending → AI review → published; değilse direkt published
+      // AI aktifse pending → AI review → published; değilse direkt published.
+      // Konumu doğrulanmamış kayıtlar buraya hiç gelmez (doğrulamada reddedilir).
       status: isScraperAiReady() ? 'pending' : 'published',
       eventType: raw.eventType,
       isOnline: raw.isOnline ?? false,
@@ -410,7 +557,7 @@ async function upsertScrapedEvent(
       externalPlatform: raw.platform,
       externalUrl: raw.externalUrl,
       externalEventId: raw.externalId,
-      dedupeHash,
+      dedupeHash: plan.dedupeHash,
       lastScrapedAt: now
     }
   });
@@ -429,6 +576,7 @@ async function upsertScrapedEvent(
       status: 'active'
     }
   });
+  await recordExternalSource(event.id, raw, now);
 
   stats.totalCreated += 1;
 }
@@ -445,56 +593,209 @@ function mergeScraperResult(stats: SyncStats, scraperResult: ScraperResult) {
   stats.errors.push(...scraperResult.errors);
 }
 
-async function applyFreshness(stats: SyncStats) {
-  const mode = getFreshnessMode();
-  if (mode === 'off') return { mode, unpublished: 0, plan: {} };
-
-  const now = new Date();
-  const published = await prisma.event.findMany({
-    where: { listingType: 'external', status: 'published', deletedAt: null, startDate: { gte: now } },
-    select: { id: true, externalPlatform: true, lastScrapedAt: true, startDate: true }
-  });
-  const plan = planStaleExternalEvents(published, stats.platformStats, { now });
-  stats.errors.push(...plan.warnings);
-
-  let unpublished = 0;
-  if (mode === 'apply' && plan.unpublishIds.length) {
-    const res = await prisma.event.updateMany({
-      where: { id: { in: plan.unpublishIds }, listingType: 'external', status: 'published' },
-      data: { status: 'draft' }
-    });
-    unpublished = res.count;
+function reviewFromValidation(v: ValidationResult, raw: ScrapedEventRaw): ReviewEntry | null {
+  const codes = v.errors.map((e) => e.code);
+  let reason: ReviewReason | null = null;
+  if (codes.includes('location_unverified')) {
+    reason = raw.locationStatus === 'conflict' ? 'location_conflict' : 'location_unknown';
+  } else if (codes.includes('city_unknown')) {
+    reason = 'location_unknown';
+  } else if (!codes.includes('event_past')) {
+    // Geçmiş etkinlikler incelemeye değmez; diğer red nedenleri kayda alınır
+    reason = 'validation_rejected';
   }
-  if (plan.unpublishIds.length) {
-    stats.errors.push(
-      `Güncellik (${mode}): ${plan.unpublishIds.length} harici etkinlik kaynakta görünmüyor${mode === 'apply' ? `, ${unpublished} taslağa alındı` : ' — işlem yapılmadı'}`
-    );
-  }
-  return { mode, unpublished, plan: plan.platforms };
+  if (!reason) return null;
+  return {
+    sourceId: sourceIdOf(raw),
+    externalEventId: raw.externalId,
+    externalUrl: raw.externalUrl,
+    title: raw.title.slice(0, 300),
+    reason,
+    detail: v.errors.map((e) => e.message).join(' | ').slice(0, 1000),
+    payload: {
+      startDate: raw.startDate,
+      cityName: raw.cityName,
+      venue: raw.venue ?? null,
+      address: raw.address ?? null,
+      locationStatus: raw.locationStatus ?? null,
+      locationReason: raw.locationReason ?? null,
+      locationCandidates: raw.locationCandidates ?? [],
+      locationEvidence: raw.locationEvidence ?? [],
+      codes
+    }
+  };
 }
 
-/** DB'deki kategori adlarını doğru Türkçe adlarla güncelle (her scrape'te çalışır) */
+/** İnceleme kuyruğuna yaz (yalnızca import modunda). Aynı kayıt tekrar görülürse sayaç artar. */
+async function writeReviewItems(runId: string, items: ReviewEntry[]): Promise<number> {
+  let written = 0;
+  for (const it of items) {
+    try {
+      await prisma.discoveryReviewItem.upsert({
+        where: {
+          sourceId_externalEventId_reason: {
+            sourceId: it.sourceId,
+            externalEventId: it.externalEventId,
+            reason: it.reason
+          }
+        },
+        update: {
+          runId,
+          title: it.title,
+          detail: it.detail,
+          payload: JSON.parse(JSON.stringify(it.payload)) as Prisma.InputJsonValue,
+          candidateEventId: it.candidateEventId ?? null,
+          seenCount: { increment: 1 }
+        },
+        create: {
+          runId,
+          sourceId: it.sourceId,
+          externalEventId: it.externalEventId,
+          externalUrl: it.externalUrl ?? null,
+          title: it.title,
+          reason: it.reason,
+          detail: it.detail,
+          payload: JSON.parse(JSON.stringify(it.payload)) as Prisma.InputJsonValue,
+          candidateEventId: it.candidateEventId ?? null
+        }
+      });
+      written++;
+    } catch (e) {
+      if (isMissingTableError(e)) return written;
+      throw e;
+    }
+  }
+  return written;
+}
+
+/** Önceki TAM taramalar (platformStats._discovery.sources) — hacim tabanı ve kaçırılan tarama sayısı */
+async function loadPlatformHistory(excludeRunId: string): Promise<Record<string, PlatformHistory>> {
+  const runs = await prisma.scrapeRun.findMany({
+    where: { id: { not: excludeRunId }, status: { in: ['success', 'partial'] }, finishedAt: { not: null } },
+    orderBy: { startedAt: 'desc' },
+    take: 20,
+    select: { finishedAt: true, platformStats: true }
+  });
+  const history: Record<string, PlatformHistory> = {};
+  for (const r of runs) {
+    const d = (r.platformStats as { _discovery?: { sources?: SourceRunReport[] } } | null)?._discovery;
+    for (const src of d?.sources ?? []) {
+      if (!src.platform || src.outcome !== 'success' || !src.completeness?.complete) continue;
+      const h = (history[src.platform] ??= { healthyRunTimes: [], healthyRunFetched: [] });
+      h.healthyRunTimes.push(r.finishedAt!);
+      h.healthyRunFetched.push(src.fetched);
+    }
+  }
+  return history;
+}
+
+async function applyFreshness(
+  runId: string,
+  reports: SourceRunReport[],
+  importMode: ImportMode,
+  review: ReviewEntry[]
+): Promise<NonNullable<DiscoveryRunReport['freshness']>> {
+  const mode = effectiveFreshnessMode();
+  if (mode === 'off') return { mode, staleCandidates: 0, drafted: 0, plan: {} };
+
+  const now = new Date();
+  const scan: Record<string, PlatformScanHealth> = {};
+  for (const r of reports) {
+    if (!r.platform || r.outcome === 'skipped') continue;
+    scan[r.platform] = {
+      outcome: r.outcome,
+      complete: !!r.completeness?.complete,
+      fetched: r.fetched,
+      rateLimited: (r.http.errors.rate_limited ?? 0) > 0,
+      timedOut: (r.http.errors.timeout ?? 0) + (r.http.errors.deadline ?? 0) > 0,
+      seenExternalIds: r.completeness?.seenExternalIds ?? []
+    };
+  }
+
+  const published = await prisma.event.findMany({
+    where: { listingType: 'external', status: 'published', deletedAt: null, startDate: { gte: now } },
+    select: { id: true, title: true, externalPlatform: true, externalEventId: true, externalUrl: true, lastScrapedAt: true, startDate: true }
+  });
+
+  // Çok kaynaklı etkinlikler: diğer kaynaklardaki son görülme
+  const otherSeen = new Map<string, Date>();
+  try {
+    const rows = await prisma.eventExternalSource.findMany({
+      where: { eventId: { in: published.map((p) => p.id) }, status: 'active' },
+      select: { eventId: true, sourceId: true, lastSeenAt: true }
+    });
+    const byEvent = new Map(published.map((p) => [p.id, p]));
+    for (const row of rows) {
+      const ev = byEvent.get(row.eventId);
+      const primarySource = ev?.externalPlatform ? getSourceByPlatform(ev.externalPlatform)?.id : null;
+      if (row.sourceId === primarySource) continue;
+      const prev = otherSeen.get(row.eventId);
+      if (!prev || prev < row.lastSeenAt) otherSeen.set(row.eventId, row.lastSeenAt);
+    }
+  } catch (e) {
+    if (!isMissingTableError(e)) throw e;
+  }
+
+  const history = await loadPlatformHistory(runId);
+  const plan = planStaleExternalEvents(
+    published.map((p) => ({ ...p, otherSourceLastSeenAt: otherSeen.get(p.id) ?? null })),
+    scan,
+    history,
+    { now }
+  );
+
+  const byId = new Map(published.map((p) => [p.id, p]));
+  for (const id of plan.staleIds) {
+    const ev = byId.get(id)!;
+    review.push({
+      sourceId: ev.externalPlatform ? getSourceByPlatform(ev.externalPlatform)?.id ?? ev.externalPlatform.toLowerCase() : 'unknown',
+      externalEventId: ev.externalEventId ?? id,
+      externalUrl: ev.externalUrl,
+      title: ev.title,
+      reason: 'stale_candidate',
+      detail: `Kaynakta görülmüyor (son görülme ${ev.lastScrapedAt?.toISOString() ?? 'hiç'})`,
+      payload: { lastScrapedAt: ev.lastScrapedAt, startDate: ev.startDate, freshnessMode: mode },
+      candidateEventId: id
+    });
+  }
+
+  let drafted = 0;
+  if (mode === 'apply' && importMode === 'import' && plan.staleIds.length) {
+    // Silme/iptal yok: geri alınabilir taslak. Bilet/sipariş kayıtlarına dokunulmaz.
+    const res = await prisma.event.updateMany({
+      where: { id: { in: plan.staleIds }, listingType: 'external', status: 'published' },
+      data: { status: 'draft' }
+    });
+    drafted = res.count;
+  }
+  return { mode, staleCandidates: plan.staleIds.length, drafted, plan: plan.platforms };
+}
+
+/** DB'deki kategori adlarını doğru Türkçe adlarla güncelle (yalnızca import modunda) */
 async function fixCategoryNames() {
   for (const [slug, name] of Object.entries(CATEGORY_NAMES)) {
     await prisma.category.updateMany({ where: { slug }, data: { name } });
   }
 }
 
-export async function runEventScrapeJob(existingRunId?: string): Promise<{
+/** Kaynak taramalarının toplam üst sınırı (route maxDuration 300 sn; DB işleri için pay bırakılır) */
+const TOTAL_SOURCE_BUDGET_MS = 230_000;
+
+export class ScrapeRunConflictError extends Error {
+  constructor(public readonly runningRunId: string) {
+    super(`Başka bir tarama çalışıyor (${runningRunId})`);
+    this.name = 'ScrapeRunConflictError';
+  }
+}
+
+export async function runEventScrapeJob(existingRunId?: string, options: { signal?: AbortSignal } = {}): Promise<{
   runId: string;
   status: ScrapeRunStatus;
   stats: SyncStats;
+  skipped?: boolean;
 }> {
-  await ensureDbConnection();
-  await fixCategoryNames(); // mevcut yanlış isimleri düzelt
-
-  const run = existingRunId
-    ? await prisma.scrapeRun.findUniqueOrThrow({ where: { id: existingRunId } })
-    : await prisma.scrapeRun.create({
-        data: { status: 'running' }
-      });
-
-  const stats: SyncStats = {
+  const importMode = getImportMode();
+  const emptyStats = (): SyncStats => ({
     totalFetched: 0,
     totalCreated: 0,
     totalUpdated: 0,
@@ -502,24 +803,75 @@ export async function runEventScrapeJob(existingRunId?: string): Promise<{
     totalDeduped: 0,
     errors: [],
     platformStats: {}
+  });
+
+  // Production veritabanına bağlı Preview'da tarama çalışmaz (kaynaklara da gidilmez)
+  if (isDatabaseWriteBlocked()) {
+    const stats = emptyStats();
+    stats.errors.push('Preview salt okunur (PREVIEW_DB_ISOLATED yok): tarama çalıştırılmadı');
+    return { runId: existingRunId ?? '', status: 'failed', stats, skipped: true };
+  }
+
+  await ensureDbConnection();
+
+  let runId: string;
+  if (existingRunId) {
+    runId = existingRunId;
+  } else {
+    const lock = await acquireScrapeRun();
+    if (!lock.acquired) {
+      const stats = emptyStats();
+      stats.errors.push(`Başka bir tarama çalışıyor (${lock.runningRunId}); bu tetikleme atlandı`);
+      return { runId: lock.runningRunId, status: 'running', stats, skipped: true };
+    }
+    runId = lock.runId;
+  }
+
+  const stats = emptyStats();
+  const report: DiscoveryRunReport = {
+    mode: importMode,
+    sources: [],
+    plan: {
+      create: 0,
+      update: 0,
+      touch_only: 0,
+      skip_internal_duplicate: 0,
+      review_duplicate_ambiguous: 0,
+      merged_in_batch: 0
+    },
+    review: {},
+    reviewWritten: 0
   };
+  stats.discovery = report;
+  const review: ReviewEntry[] = [];
 
   let status: ScrapeRunStatus = 'success';
 
   try {
-    const organizer = await ensureAggregatorOrganizer();
+    // 1) Kaynaklar: sırayla, yalıtılmış, bütçeli (izinsiz kaynak çalışmaz)
+    const { results, reports } = await runSources(scraperAdapters, {
+      totalBudgetMs: TOTAL_SOURCE_BUDGET_MS,
+      signal: options.signal
+    });
+    report.sources = reports;
     const allRaw: ScrapedEventRaw[] = [];
-
-    for (const adapter of scraperAdapters) {
-      const scraperResult = await adapter.scrapeNewEvents();
-      mergeScraperResult(stats, scraperResult);
-      allRaw.push(...scraperResult.events);
+    for (const r of results) {
+      mergeScraperResult(stats, r);
+      allRaw.push(...r.events);
+    }
+    for (const rep of reports.filter((r) => r.outcome === 'skipped')) {
+      stats.errors.push(`${rep.sourceId}: atlandı — ${rep.reason}`);
     }
 
-    // GÖREV 06: yazmadan önce doğrula (geçersiz link/tarih/şehir/fiyat reddedilir)
+    // 2) Doğrulama (konum, tarih, link, fiyat)
     const validations = allRaw.map((raw) => validateScrapedEvent(raw));
     const validationSummary = summarizeValidation(validations);
-    stats.discovery = { validation: validationSummary };
+    report.validation = validationSummary;
+    validations.forEach((v, i) => {
+      if (v.valid) return;
+      const entry = reviewFromValidation(v, allRaw[i]!);
+      if (entry) review.push(entry);
+    });
     if (validationSummary.rejected > 0) {
       stats.totalSkipped += validationSummary.rejected;
       stats.errors.push(
@@ -529,76 +881,115 @@ export async function runEventScrapeJob(existingRunId?: string): Promise<{
       );
     }
 
-    let batch = validations.filter((v) => v.valid).map((v) => v.event);
-    if (isScraperAiReady() && process.env.SCRAPER_AI_DEDUPE === 'true') {
-      const before = batch.length;
-      batch = await dedupeEventsWithAi(batch);
-      stats.totalDeduped += Math.max(0, before - batch.length);
-      if (before !== batch.length) {
-        stats.errors.push(`AI dedupe: ${before - batch.length} benzer kayıt birleştirildi`);
+    if (importMode === 'fetch_only') {
+      stats.errors.push(`Mod fetch_only: ${validationSummary.valid} geçerli kayıt; veritabanına yazılmadı`);
+    } else {
+      let batch = validations.filter((v) => v.valid).map((v) => v.event);
+      if (importMode === 'import' && isScraperAiReady() && process.env.SCRAPER_AI_DEDUPE === 'true') {
+        const before = batch.length;
+        batch = await dedupeEventsWithAi(batch);
+        stats.totalDeduped += Math.max(0, before - batch.length);
+      }
+
+      // 3) Çalıştırma içi tekilleştirme — seans duyarlı (farklı saat birleşmez)
+      const deduped = dedupeBatch(
+        batch.map((raw) => ({ ...raw, externalId: raw.externalId })),
+        (cur, inc) => shouldReplaceExternalSource(cur.platform, inc.platform)
+      );
+      report.plan.merged_in_batch += deduped.merged.length;
+      stats.totalDeduped += deduped.merged.length;
+      for (const amb of deduped.ambiguous) {
+        review.push({
+          sourceId: sourceIdOf(amb.b),
+          externalEventId: amb.b.externalId,
+          externalUrl: amb.b.externalUrl,
+          title: amb.b.title,
+          reason: 'duplicate_ambiguous',
+          detail: `Aynı çalıştırmada benzer kayıt: "${amb.a.title}" (${amb.result.reasons.join(', ')})`,
+          payload: { other: { sourceId: sourceIdOf(amb.a), externalId: amb.a.externalId, title: amb.a.title } }
+        });
+      }
+
+      const organizer = importMode === 'import' ? await ensureAggregatorOrganizer() : null;
+      if (importMode === 'import') await fixCategoryNames();
+
+      for (const raw of deduped.kept) {
+        const plan = await planEventImport(raw);
+        report.plan[plan.action] += 1;
+        if (plan.action === 'review_duplicate_ambiguous') {
+          review.push({
+            sourceId: sourceIdOf(raw),
+            externalEventId: raw.externalId,
+            externalUrl: raw.externalUrl,
+            title: raw.title,
+            reason: 'duplicate_ambiguous',
+            detail: plan.match?.reasons.join(', ') ?? '',
+            payload: { startDate: raw.startDate, citySlug: raw.citySlug, venue: raw.venue ?? null, score: plan.match?.score },
+            candidateEventId: plan.existingId
+          });
+        }
+        if (importMode === 'import' && organizer) {
+          await executeEventImport(raw, plan, organizer.id, stats);
+        }
+      }
+      // Birleşen kopyaların kaynak kaydı (import modunda)
+      if (importMode === 'import') {
+        for (const m of deduped.merged) {
+          const primary = await prisma.event.findFirst({
+            where: { externalPlatform: m.primary.platform, externalEventId: m.primary.externalId, deletedAt: null },
+            select: { id: true }
+          });
+          if (primary) await recordExternalSource(primary.id, m.duplicate, new Date());
+        }
+      }
+
+      if (importMode === 'import') {
+        // AI editörü yalnızca import modunda (dry-run hiçbir şey yayınlamaz)
+        if (isScraperAiReady()) {
+          const aiStats = await editPendingEventsWithAi(600);
+          stats.errors.push(
+            `AI editor: ${aiStats.processed} işlendi, ${aiStats.approved} onaylandı, ${aiStats.rejected} reddedildi`
+          );
+          if (aiStats.errors.length) stats.errors.push(...aiStats.errors.slice(0, 5));
+        }
+        await promoteUpcomingExternalEvents();
+        const recategorized = await recategorizePublishedEvents();
+        if (recategorized.updated > 0) {
+          stats.errors.push(`Kategori düzeltme: ${recategorized.updated}/${recategorized.scanned} etkinlik güncellendi`);
+        }
+      } else {
+        stats.errors.push(
+          `Mod dry_run: oluşturulacak ${report.plan.create}, güncellenecek ${report.plan.update}, iç etkinlik kopyası ${report.plan.skip_internal_duplicate}, belirsiz ${report.plan.review_duplicate_ambiguous} — yazma yapılmadı`
+        );
+      }
+
+      // 4) Güncellik (yalnızca tam taramalar; apply yalnız import + açık bayrak)
+      report.freshness = await applyFreshness(runId, reports, importMode, review);
+      if (report.freshness.staleCandidates) {
+        stats.errors.push(
+          `Güncellik (${report.freshness.mode}): ${report.freshness.staleCandidates} aday${report.freshness.drafted ? `, ${report.freshness.drafted} taslağa alındı` : ' — yayından kaldırma yapılmadı'}`
+        );
       }
     }
 
-    // Dedupe within batch — keep best platform per hash
-    const byHash = new Map<string, ScrapedEventRaw>();
-    for (const raw of batch) {
-      const hash = buildDedupeHash(
-        raw.title,
-        raw.startDate,
-        raw.citySlug,
-        raw.venue
-      );
-      const prev = byHash.get(hash);
-      if (!prev) {
-        byHash.set(hash, raw);
-        continue;
-      }
-      stats.totalDeduped += 1;
-      const keep =
-        shouldReplaceExternalSource(prev.platform, raw.platform) ? raw : prev;
-      byHash.set(hash, keep);
+    // 5) İnceleme kuyruğu
+    for (const r of review) report.review[r.reason] = (report.review[r.reason] ?? 0) + 1;
+    if (importMode === 'import') {
+      report.reviewWritten = await writeReviewItems(runId, review);
     }
 
-    for (const raw of byHash.values()) {
-      await upsertScrapedEvent(raw, organizer.id, stats);
-    }
-
-    // AI editor: pending etkinlikleri incele, kategori/şehir düzelt, onayla/reddet
-    if (isScraperAiReady()) {
-      const aiStats = await editPendingEventsWithAi(600);
-      stats.errors.push(
-        `AI editor: ${aiStats.processed} işlendi, ${aiStats.approved} onaylandı, ${aiStats.rejected} reddedildi`
-      );
-      if (aiStats.errors.length) {
-        stats.errors.push(...aiStats.errors.slice(0, 5));
-      }
-    }
-
-    await promoteUpcomingExternalEvents();
-
-    // GÖREV 06: kaynakta artık görünmeyen etkinlikler (varsayılan dry_run)
-    const freshness = await applyFreshness(stats);
-    stats.discovery = { ...stats.discovery!, freshness };
-
-    const recategorized = await recategorizePublishedEvents();
-    if (recategorized.updated > 0) {
-      stats.errors.push(
-        `Kategori düzeltme: ${recategorized.updated}/${recategorized.scanned} etkinlik güncellendi`
-      );
-    }
-
-    if (stats.errors.length > 0 && stats.totalCreated + stats.totalUpdated === 0 && stats.totalSkipped === 0) {
-      status = 'failed';
-    } else if (stats.errors.length > 0) {
-      status = 'partial';
-    }
+    const anyFailed = reports.some((r) => ['failed', 'timeout', 'blocked', 'partial'].includes(r.outcome));
+    const anyRan = reports.some((r) => r.outcome !== 'skipped');
+    if (!anyRan) status = 'failed';
+    else if (reports.every((r) => r.outcome === 'skipped' || ['failed', 'timeout', 'blocked'].includes(r.outcome))) status = 'failed';
+    else if (anyFailed || validationSummary.rejected > 0) status = 'partial';
   } catch (e) {
     status = 'failed';
     stats.errors.push(e instanceof Error ? e.message : String(e));
   }
 
   await prisma.scrapeRun.update({
-    where: { id: run.id },
+    where: { id: runId },
     data: {
       status,
       finishedAt: new Date(),
@@ -607,12 +998,24 @@ export async function runEventScrapeJob(existingRunId?: string): Promise<{
       totalUpdated: stats.totalUpdated,
       totalSkipped: stats.totalSkipped,
       totalDeduped: stats.totalDeduped,
-      errors: stats.errors,
+      errors: stats.errors.slice(0, 300),
       platformStats: JSON.parse(
-        JSON.stringify({ ...stats.platformStats, ...(stats.discovery ? { _discovery: stats.discovery } : {}) })
+        JSON.stringify({
+          ...stats.platformStats,
+          _discovery: {
+            ...report,
+            // Kimlik listeleri raporda tutulmaz (boyut); yalnız sayısı
+            sources: report.sources.map((s) => ({
+              ...s,
+              completeness: s.completeness
+                ? { ...s.completeness, seenExternalIds: undefined, seenCount: s.completeness.seenExternalIds?.length ?? 0 }
+                : null
+            }))
+          }
+        })
       ) as Prisma.InputJsonValue
     }
   });
 
-  return { runId: run.id, status, stats };
+  return { runId, status, stats };
 }

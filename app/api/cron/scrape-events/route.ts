@@ -20,12 +20,13 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  const { runId, status, stats } = await runEventScrapeJob();
+  const { runId, status, stats, skipped } = await runEventScrapeJob();
 
   return NextResponse.json({
-    ok: status !== 'failed',
+    ok: status !== 'failed' || !!skipped,
     runId,
     status,
+    skipped: !!skipped,
     stats
   });
 }
