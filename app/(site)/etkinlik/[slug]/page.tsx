@@ -29,6 +29,7 @@ import { EventSponsorBand } from '@/components/events/event-sponsor-band';
 import { EventSeriesSessions } from '@/components/events/event-series-sessions';
 import { getEventSeriesSessionsBySlug } from '@/lib/services/event-series';
 import { siteConfig } from '@/lib/config/site';
+import { RelatedFeedPosts } from '@/components/feed/related-feed-posts';
 
 interface EventDetailPageProps {
   params: Promise<{ slug: string }>;
@@ -181,6 +182,8 @@ export default async function EventDetailPage({ params }: EventDetailPageProps) 
               )}
 
               <EventRulesSection eventId={event.id} />
+
+              <RelatedFeedPosts eventId={event.id} title="Etkinlik ve Sanatçı Haberleri" />
             </div>
 
             <aside className="hidden xl:block">
