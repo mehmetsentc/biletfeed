@@ -17,7 +17,14 @@
 - [ ] **GÖREV 04** — Baseline migration ve şema güvenliği
 - [~] **GÖREV 05** — Marka kimliği ve merkezi design system standardizasyonu (P2, aşağıda) — dal hazır, production onayı bekliyor
 - [ ] **GÖREV 06** — Harici etkinlik toplama, güncelleme ve doğrulama
-- [ ] **GÖREV 07** — Feed ve AI haber ajanının yeniden aktifleştirilmesi
+- [~] **GÖREV 07** — Feed AI eğlence haber motoru — dal `feat/gorev-07-ai-entertainment-feed` hazır (migration yok), Preview + production onayı bekliyor
+  - [ ] Production'da `FEED_DAILY_AUTOPUBLISH=off` (kullanıcı; onaysız yayın ve görsel kopyalama hemen durur)
+  - [ ] Haber kaynakları için kullanım koşulu / robots / lisans değerlendirmesi (Türk RSS'leri, Pitchfork, Rolling Stone, NME, Billboard, Variety, MBW, Mixmag, RA, EDM.com, Beatport); ortaklık/lisans görüşmeleri
+  - [ ] Basın bülteni gelen kutusu → `press_release` kaynağı
+  - [ ] Feed bölüm kategorileri (Elektronik Müzik, Gece Hayatı, Kültür ve Sanat, Videolar, Magazin) admin tarafından açılması; şu an varsayılan kategorilere eşleniyor
+  - [ ] Sosyal medya paylaşımı (X, Instagram, TikTok, Threads): yalnızca taslak metin mimarisi var; API anahtarı, hesap izni ve onay akışı gerekiyor
+  - [ ] Ticketmaster Discovery API anahtarı (kullanıcı sağlayacak) — GÖREV 06 dalı
+  - [ ] Production'dan önce mevcut AI haberlerinin olgu/görsel hakkı açısından gözden geçirilmesi (silme değil, gerekiyorsa arşiv)
 - [ ] **GÖREV 08** — Mobil, masaüstü, SEO, erişilebilirlik ve performans denetimi
 
 ## GÖREV 01 sonrası izleme

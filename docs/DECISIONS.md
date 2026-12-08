@@ -2,6 +2,14 @@
 
 Kalıcı teknik ve ürün kararları. Yeni karar en üste eklenir. Çelişkide en güncel, kullanıcı onaylı karar geçerlidir.
 
+## 2026-12-08 — GÖREV 07: Feed AI haber motoru
+- **Editoryal onay atlanamaz.** AI haberleri `review` durumunda oluşur; yayın veya zamanlama bir adminin onayıdır ve kimliği kaydedilir. Otomatik yayın varsayılan kapalıdır; yalnızca `FEED_DAILY_AUTOPUBLISH=on` + production + owned/licensed kaynak + temiz olgu kontrolü + kapak hakkı ile mümkündür.
+- **Kaynak erişimi ≠ yayın hakkı.** Her kaynağın izin sınıfı vardır (owned, licensed, press_release, facts_only, unverified, not_permitted). Değerlendirilmemiş kaynak yalnızca sinyaldir (başlık + bağlantı); AI ile otomatik yeniden yazılmaz, görseli kullanılmaz.
+- **AI uydurmaz.** İstem yalnızca kaynaktaki olguları kullanır; olgu kontrolü kaynakta olmayan rakam/alıntı, 12+ kelimelik kopya ve söylenti dilini işaretler; uyarılı taslak otomatik yayına gidemez.
+- **Görsel:** izinsiz kaynağın görseli indirilmez/kopyalanmaz; BiletFeed marka kapağı kullanılır. Video yalnızca izinli platform gömmesi.
+- **Maliyet:** AI çağrıları günlük/aylık bütçeyle sınırlı, defter `platform_settings`'te; bütçe okunamazsa AI çağrısı yapılmaz.
+- **Migration yok:** tüm yeni durum mevcut tablolarda (JSON meta, `platform_settings`, `feed_discovery_sources`).
+
 ## 2026-12-07 — GÖREV 01.2: ortam izolasyonu, feed sayacı, bağımlılık politikası
 - **Ortam = `VERCEL_ENV`.** `NODE_ENV` Preview'da da `production` olduğundan ortam ayrımında kullanılmaz. `VERCEL_ENV` yoksa ortam `development` sayılır (fail-closed). Merkezi modül: `lib/runtime/deployment-env.ts`.
 - **Canlı finansal işlem yalnızca production'da.** Ödeme, iade, e-Fatura/e-Arşiv/Paraşüt çağrıları `VERCEL_ENV=production` dışında yapılmaz; Preview/yerelde yalnızca iyzico sandbox (`sandbox-api.iyzipay.com`) ve mock. Yanlış yapılandırmada istek reddedilir.

@@ -1,5 +1,18 @@
 # Değişiklik Günlüğü
 
+## 2026-12-08 — GÖREV 07 Feed AI eğlence haber motoru, dal `feat/gorev-07-ai-entertainment-feed` (production'a ALINMADI, migration yok)
+
+- AI kullanım defteri ve günlük/aylık bütçe kapısı (`lib/ai/usage.ts`), sağlayıcı token kullanımı okunuyor.
+- Editör istemleri olgulara bağlandı (uydurma yok, en fazla 3 H2, sıcaklık 0.4); olgu/telif kontrolü (`lib/feed/fact-check.ts`).
+- İzinli kaynak kaydı (`lib/feed/news-sources.ts`), kapsam ön filtresi (`lib/feed/scope.ts`), URL/başlık/sanatçı penceresi tekilleştirme ve güncelleme tespiti.
+- Yayın politikası: editoryal onay zorunlu, otomatik yayın opt-in ve production'a özel (`lib/feed/publish-policy.ts`); izinsiz kaynak görseli kopyalanmıyor.
+- Cron: kira kilidi, son tarihler, bütçe kapısı, zamanlanmış yayın adımı, tekrarlar silinmeden `rejected`.
+- Sanatçı/etkinlik eşleşmesi (yalnızca tam ad), sanatçı ve etkinlik sayfalarında ilgili haberler.
+- Güvenli video gömme (youtube-nocookie, Vimeo dnt, Spotify), VideoObject, NewsArticle yazar = Organization, editoryal şeffaflık notu.
+- Admin: `/admin/feed/kaynaklar` (kaynak merkezi + AI maliyet paneli), feed panosunda onay/zamanla/reddet/alternatif başlık/olgu-temelli taslak.
+- Düzeltmeler: arama + kategori filtresi birlikte çalışıyor; sitemap yalnızca görünür haberler.
+- Testler: 9 yeni birim test dosyası + `lib/services/feed-engine.integration.test.ts` (yerel PostgreSQL).
+
 ## 2026-12-08 — GÖREV 05 marka kimliği, dal `feat/gorev-05-brand-design-system` (production'a ALINMADI)
 
 - Resmi renkler merkezi tokenlara işlendi: Neon Lime `#D9F61A`, siyah `#000000`, beyaz `#FFFFFF` (`app/theme.css` v3, `lib/config/design-tokens.ts` → `brandColors`, `neonAlpha()`).
