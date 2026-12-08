@@ -132,27 +132,45 @@ export const DISTRICT_TO_PROVINCE: Readonly<Record<string, string>> = {
   cesme: 'izmir', alacati: 'izmir', foca: 'izmir', seferihisar: 'izmir', bornova: 'izmir',
   karsiyaka: 'izmir', alsancak: 'izmir', urla: 'izmir',
   // Muğla
-  bodrum: 'mugla', marmaris: 'mugla', fethiye: 'mugla', datca: 'mugla', gokova: 'mugla',
+  bodrum: 'mugla', marmaris: 'mugla', dalaman: 'mugla', koycegiz: 'mugla', akyaka: 'mugla',
+  gumusluk: 'mugla', turgutreis: 'mugla', fethiye: 'mugla', datca: 'mugla', gokova: 'mugla',
   yalikavak: 'mugla', gocek: 'mugla', oludeniz: 'mugla',
   // Antalya
-  alanya: 'antalya', manavgat: 'antalya', side: 'antalya', belek: 'antalya', kas: 'antalya',
+  alanya: 'antalya', manavgat: 'antalya', konyaalti: 'antalya', lara: 'antalya', kaleici: 'antalya', side: 'antalya', belek: 'antalya', kas: 'antalya',
   kemer: 'antalya', kalkan: 'antalya',
   // Diğer
   kusadasi: 'aydin', didim: 'aydin',
   ayvalik: 'balikesir', bandirma: 'balikesir', cunda: 'balikesir',
-  bozcaada: 'canakkale', gokceada: 'canakkale', assos: 'canakkale',
-  kapadokya: 'nevsehir', cappadocia: 'nevsehir', urgup: 'nevsehir', goreme: 'nevsehir',
+  bozcaada: 'canakkale', gokceada: 'canakkale', assos: 'canakkale', biga: 'canakkale',
+  gelibolu: 'canakkale', ayvacik: 'canakkale', eceabat: 'canakkale',
+  urgup: 'nevsehir', goreme: 'nevsehir', avanos: 'nevsehir', uchisar: 'nevsehir',
   pamukkale: 'denizli',
   sapanca: 'sakarya',
   amasra: 'bartin',
   safranbolu: 'karabuk',
   antakya: 'hatay', iskenderun: 'hatay', arsuz: 'hatay',
   izmit: 'kocaeli', gebze: 'kocaeli',
-  saros: 'edirne', trakya: 'edirne',
+  kesan: 'edirne', enez: 'edirne',
   uludag: 'bursa', mudanya: 'bursa',
   icel: 'mersin', tarsus: 'mersin',
   afyonkarahisar: 'afyon',
   maras: 'kahramanmaras', urfa: 'sanliurfa', antep: 'gaziantep'
+};
+
+/**
+ * Birden fazla ile yayılan bölge adları: tek bir ile OTOMATİK atanmaz.
+ * Mekan / açık adres gibi daha güçlü bir kanıt yoksa konum belirsiz sayılır.
+ */
+export const MULTI_PROVINCE_REGIONS: Readonly<Record<string, readonly string[]>> = {
+  kapadokya: ['nevsehir', 'kayseri', 'aksaray', 'nigde', 'kirsehir'],
+  cappadocia: ['nevsehir', 'kayseri', 'aksaray', 'nigde', 'kirsehir'],
+  trakya: ['edirne', 'kirklareli', 'tekirdag', 'istanbul', 'canakkale'],
+  saros: ['edirne', 'canakkale'],
+  'saros-korfezi': ['edirne', 'canakkale'],
+  karadeniz: ['samsun', 'trabzon', 'rize', 'ordu', 'giresun', 'sinop', 'zonguldak', 'bartin', 'artvin'],
+  ege: ['izmir', 'aydin', 'mugla', 'manisa', 'denizli', 'usak', 'kutahya', 'afyon'],
+  'guneydogu': ['gaziantep', 'sanliurfa', 'diyarbakir', 'mardin', 'batman', 'siirt', 'sirnak', 'adiyaman', 'kilis'],
+  'bati-karadeniz': ['zonguldak', 'bartin', 'karabuk', 'kastamonu', 'bolu', 'duzce']
 };
 
 /** Türkçe karakterleri sadeleştirip slug anahtarı üretir. */
@@ -175,6 +193,12 @@ export function toLocationKey(input: string): string {
 const BY_SLUG = new Map(TURKEY_PROVINCES.map((p) => [p.slug, p]));
 const BY_KEY = new Map(TURKEY_PROVINCES.map((p) => [toLocationKey(p.name), p]));
 
+/** Girdi çok illi bir bölge adıysa aday illeri döner (yoksa null). */
+export function multiProvinceCandidates(input?: string | null): readonly string[] | null {
+  if (!input?.trim()) return null;
+  return MULTI_PROVINCE_REGIONS[toLocationKey(input)] ?? null;
+}
+
 export interface ResolvedLocation {
   slug: string;
   name: string;
@@ -191,6 +215,7 @@ export function resolveLocation(input?: string | null): ResolvedLocation | null 
   if (!input?.trim()) return null;
   const key = toLocationKey(input);
   if (!key) return null;
+  if (MULTI_PROVINCE_REGIONS[key]) return null; // çok illi bölge: tek ile atanmaz
 
   const province = BY_SLUG.get(key) ?? BY_KEY.get(key);
   if (province) return { slug: province.slug, name: province.name, kind: 'province', province };

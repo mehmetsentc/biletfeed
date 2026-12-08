@@ -8,7 +8,8 @@
  * API keşfi: Chrome DevTools network tab ile tespit edildi.
  */
 
-import { resolveCitySlug, mapCategory } from '@/lib/scraper/normalize';
+import { mapCategory } from '@/lib/scraper/normalize';
+import { cityFieldsFromEvidence, type LocationEvidence } from '@/lib/discovery/location';
 import type { ScrapedEventRaw, ScraperResult } from '@/lib/scraper/types';
 
 const TICKETING_API = 'https://ticketingweb.passo.com.tr/api/passoweb';
@@ -112,10 +113,10 @@ const GENRE_ID_TO_SLUG: Record<number, string> = {
 
 /** İstanbul'daki bilinen mekan anahtar kelimeleri */
 const ISTANBUL_VENUE_KEYWORDS = [
-  'beşiktaş', 'zorlu', 'harbiye', 'küçükçiftlik', 'ataköy', 'parkorman',
+  'zorlu', 'harbiye', 'küçükçiftlik', 'ataköy', 'parkorman',
   'babylon', 'volkswagen arena', 'salon iksv', 'haydar', 'bostancı',
   'istanbul kongre', 'lutfi kirdar', 'life park istanbul', 'rams park',
-  'ülker stadium', 'türk telekom', 'papp laszlo', 'cemil topuzlu',
+  'ülker stadium', 'papp laszlo', 'cemil topuzlu',
   'açıkhava', 'acikhava', 'marina arena',
 ];
 
@@ -144,37 +145,36 @@ const TR_CITY_TO_SLUG: Record<string, string> = {
 };
 
 /**
- * freeTexts ve mekan adından şehir slug'ını tahmin et.
- * "Beşiktaş Tüpraş Stadyumu | 28 Haz 2026" → "istanbul"
- * "İstanbul | İzmir | Bursa" → "istanbul" (ilk şehir)
+ * Passo konum kanıtı (GÖREV 06.2). Varsayılan şehir YOKTUR:
+ *   locationId (yapılandırılmış) → cityName alanı → bilinen mekan adı →
+ *   freeTexts (mekan | tarih metni). Karar `cityFieldsFromEvidence` ile verilir.
  */
-function detectCityFromText(
-  freeTexts: string,
-  locationId?: number
-): { slug: string; name: string } {
-  // locationId varsa doğrudan kullan
-  if (locationId && LOCATION_ID_TO_CITY[locationId]) {
-    return resolveCitySlug(LOCATION_ID_TO_CITY[locationId]);
+function passoLocationEvidence(input: {
+  locationId?: number;
+  cityName?: string;
+  freeTexts?: string;
+  venue?: string;
+  title?: string;
+}): LocationEvidence[] {
+  const ev: LocationEvidence[] = [];
+  if (input.locationId && LOCATION_ID_TO_CITY[input.locationId]) {
+    ev.push({ source: 'structured', value: LOCATION_ID_TO_CITY[input.locationId]! });
   }
-
-  const lower = freeTexts.toLowerCase();
-
-  // Bilinen İstanbul mekan anahtar kelimeleri
-  for (const keyword of ISTANBUL_VENUE_KEYWORDS) {
-    if (lower.includes(keyword.toLowerCase())) {
-      return { slug: 'istanbul', name: 'İstanbul' };
-    }
+  if (input.cityName) ev.push({ source: 'structured', value: input.cityName });
+  const venueText = `${input.venue ?? ''} ${input.freeTexts ?? ''}`.toLocaleLowerCase('tr-TR');
+  if (ISTANBUL_VENUE_KEYWORDS.some((k) => venueText.includes(k))) {
+    ev.push({ source: 'existing_venue', value: 'istanbul' });
   }
-
-  // Türkçe şehir adı araması
-  for (const [tr, slug] of Object.entries(TR_CITY_TO_SLUG)) {
-    if (lower.includes(tr.toLowerCase())) {
-      return resolveCitySlug(slug);
-    }
+  // freeTexts "Mekan | Şehir | Tarih" biçiminde; ilk şehir adayı adres sayılır
+  if (input.freeTexts) {
+    const parts = input.freeTexts.split('|').map((p) => p.trim()).filter(Boolean);
+    const firstCity = parts.find((p) => Object.prototype.hasOwnProperty.call(TR_CITY_TO_SLUG, p));
+    if (firstCity) ev.push({ source: 'address', value: TR_CITY_TO_SLUG[firstCity]! });
+    else ev.push({ source: 'page_text', value: parts[0] ?? '' });
   }
-
-  // Varsayılan: İstanbul
-  return { slug: 'istanbul', name: 'İstanbul' };
+  if (input.venue) ev.push({ source: 'page_text', value: input.venue });
+  if (input.title) ev.push({ source: 'page_text', value: input.title });
+  return ev;
 }
 
 /** Passo etkinlik URL'sinden externalId çıkar */
@@ -251,7 +251,9 @@ function mapSliderToEvent(item: PassoSliderItem): ScrapedEventRaw | null {
   const effectiveEnd = endDate && !isNaN(endDate.getTime()) ? endDate : startDate;
   if (effectiveEnd < now) return null;
 
-  const city = detectCityFromText(item.freeTexts ?? '');
+  const city = cityFieldsFromEvidence(
+    passoLocationEvidence({ freeTexts: item.freeTexts, title })
+  );
   const genreNames = (item.genres ?? []).map((g) => g.name).join(' ');
   const { categorySlug, eventType } = mapCategory(title, genreNames, [genreNames]);
 
@@ -269,8 +271,7 @@ function mapSliderToEvent(item: PassoSliderItem): ScrapedEventRaw | null {
     description,
     shortDescription: description.slice(0, 160),
     coverImage,
-    citySlug: city.slug,
-    cityName: city.name,
+    ...city,
     venue: item.freeTexts?.split('|')[0]?.trim() ?? undefined,
     categorySlug,
     eventType,
@@ -278,6 +279,7 @@ function mapSliderToEvent(item: PassoSliderItem): ScrapedEventRaw | null {
     endDate: endDate && !isNaN(endDate.getTime()) ? endDate : startDate,
     price: 0,
     isFree: false,
+    priceKnown: false,
     tags: item.genres?.map((g) => g.name.toLowerCase()) ?? [],
   };
 }
@@ -294,13 +296,14 @@ function mapAllEventItem(item: PassoAllEventsItem): ScrapedEventRaw | null {
   const now = new Date();
   if (startDate < now) return null;
 
-  const citySlug = item.locationId && LOCATION_ID_TO_CITY[item.locationId]
-    ? LOCATION_ID_TO_CITY[item.locationId]!
-    : item.cityName
-      ? detectCityFromText(item.cityName).slug
-      : 'istanbul';
-
-  const city = resolveCitySlug(citySlug);
+  const city = cityFieldsFromEvidence(
+    passoLocationEvidence({
+      locationId: item.locationId,
+      cityName: item.cityName,
+      venue: item.venue,
+      title
+    })
+  );
 
   const genreSlug = item.genreId ? (GENRE_ID_TO_SLUG[item.genreId] ?? 'muzik') : 'muzik';
   const { categorySlug, eventType } = mapCategory(title, item.venue ?? '', [genreSlug]);
@@ -323,8 +326,7 @@ function mapAllEventItem(item: PassoAllEventsItem): ScrapedEventRaw | null {
     title,
     description: item.venue ?? title,
     coverImage,
-    citySlug: city.slug,
-    cityName: city.name,
+    ...city,
     venue: item.venue,
     categorySlug,
     eventType,
@@ -332,6 +334,7 @@ function mapAllEventItem(item: PassoAllEventsItem): ScrapedEventRaw | null {
     endDate,
     price: 0,
     isFree: false,
+    priceKnown: false,
     tags: [genreSlug],
   };
 }

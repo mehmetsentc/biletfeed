@@ -92,15 +92,12 @@ const CITY_ALIASES: Record<string, string> = {
   datca: 'mugla', datça: 'mugla', Datça: 'mugla',
   gokova: 'mugla', gökova: 'mugla', Gökova: 'mugla',
   bozcaada: 'canakkale', Bozcaada: 'canakkale',
-  trakya: 'edirne', Trakya: 'edirne',
-  saros: 'edirne',   // Saros Körfezi → Edirne/Keşan
   arsuz: 'hatay', Arsuz: 'hatay',
   iskenderun: 'hatay', İskenderun: 'hatay',
   cesme: 'izmir', çeşme: 'izmir', Çeşme: 'izmir',
   alacati: 'izmir', alaçatı: 'izmir', Alaçatı: 'izmir',
   kusadasi: 'aydin', kuşadası: 'aydin', Kuşadası: 'aydin',
   didim: 'aydin', Didim: 'aydin',
-  kapadokya: 'nevsehir', Kapadokya: 'nevsehir', cappadocia: 'nevsehir',
   pamukkale: 'denizli', Pamukkale: 'denizli',
   alanya: 'antalya', Alanya: 'antalya',
   manavgat: 'antalya', Manavgat: 'antalya',
@@ -128,8 +125,6 @@ const CITY_ALIASES: Record<string, string> = {
  */
 const TITLE_CITY_PATTERNS: Array<[RegExp, string]> = [
   // Trakya bölgesi
-  [/\btrakya\b/i, 'edirne'],
-  [/\bsaros körfezi\b|\bsaros\b/i, 'edirne'],
   // Çanakkale
   [/\bbozcaada\b/i, 'canakkale'],
   [/\bgökçeada\b|\bgokceada\b/i, 'canakkale'],
@@ -155,7 +150,7 @@ const TITLE_CITY_PATTERNS: Array<[RegExp, string]> = [
   // Sinop
   [/\bsinop\b/i, 'sinop'],
   // Nevşehir
-  [/\bkapadokya\b|\bkapadokia\b|\bcappadocia\b/i, 'nevsehir'],
+  // Kapadokya / Trakya / Saros çok illi bölgedir: otomatik il atanmaz (GÖREV 06.2)
   [/\bürgüp\b|\burgup\b|\bgoreme\b|\bgöreme\b/i, 'nevsehir'],
   // Denizli
   [/\bpamukkale\b/i, 'denizli'],
@@ -183,8 +178,10 @@ export function resolveCitySlug(input?: string | null): {
   slug: string;
   name: string;
 } {
+  // GÖREV 06.2: boş girdi için varsayılan şehir YOK. Çağıran '' slug'ı
+  // "konum bilinmiyor" olarak ele almalıdır.
   if (!input?.trim()) {
-    return { slug: 'istanbul', name: 'İstanbul' };
+    return { slug: '', name: '' };
   }
 
   const key = input.trim().toLowerCase().replace(/ı/g, 'i');

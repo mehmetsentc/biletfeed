@@ -1,5 +1,7 @@
 import type { ExternalPlatform, EventType } from '@prisma/client';
 
+import type { LocationEvidence, LocationStatus } from '@/lib/discovery/location';
+
 export interface ScrapedEventRaw {
   platform: ExternalPlatform;
   externalId: string;
@@ -21,6 +23,15 @@ export interface ScrapedEventRaw {
   isFree: boolean;
   isOnline?: boolean;
   tags?: string[];
+  /** GÖREV 06.2: konum kanıtı ve kararı (yoksa citySlug '' = bilinmiyor) */
+  locationEvidence?: LocationEvidence[];
+  locationStatus?: LocationStatus;
+  locationReason?: string;
+  locationCandidates?: string[];
+  /** Fiyat kaynakta okunamadıysa false (price 0 "ücretsiz" demek değildir) */
+  priceKnown?: boolean;
+  /** Seans ayrımı için kaynak oturum kimliği (varsa) */
+  sessionId?: string;
 }
 
 export interface ScraperResult {

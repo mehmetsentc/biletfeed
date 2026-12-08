@@ -48,6 +48,8 @@ export type ValidationCode =
   | 'price_invalid'
   | 'free_price_mismatch'
   | 'city_unknown'
+  | 'location_unverified'
+  | 'price_unknown'
   | 'city_normalized'
   | 'cover_missing';
 
@@ -136,8 +138,16 @@ export function validateScrapedEvent(raw: ScrapedEventRaw, now: Date = new Date(
     event.isFree = false;
   }
 
-  // Şehir: 81 il + yurt dışı/online sözlüğü
-  if (!isKnownLocationSlug(raw.citySlug)) {
+  // Konum kararı (GÖREV 06.2): adaptör kanıt verdiyse ve karar yayınlanabilir
+  // değilse (bilinmiyor / belirsiz / çelişkili) kayıt reddedilir → admin inceleme.
+  if (raw.locationStatus && !['verified', 'inferred'].includes(raw.locationStatus)) {
+    errors.push({
+      code: 'location_unverified',
+      message: `Konum doğrulanamadı (${raw.locationStatus}): ${raw.locationReason ?? ''}`.trim()
+    });
+  } else if (!raw.citySlug?.trim()) {
+    errors.push({ code: 'city_unknown', message: 'Şehir bilgisi yok (varsayılan şehir atanmaz)' });
+  } else if (!isKnownLocationSlug(raw.citySlug)) {
     const resolved = resolveLocation(raw.citySlug) ?? resolveLocation(raw.cityName);
     if (resolved) {
       warnings.push({
@@ -149,6 +159,10 @@ export function validateScrapedEvent(raw: ScrapedEventRaw, now: Date = new Date(
     } else {
       errors.push({ code: 'city_unknown', message: `Bilinmeyen şehir: ${raw.cityName || raw.citySlug}` });
     }
+  }
+
+  if (raw.priceKnown === false && !raw.isFree) {
+    warnings.push({ code: 'price_unknown', message: 'Fiyat kaynakta okunamadı; "fiyat bilinmiyor" olarak gösterilir' });
   }
 
   // Görsel

@@ -1,3 +1,4 @@
+import { cityFieldsFromEvidence } from '@/lib/discovery/location';
 import * as cheerio from 'cheerio';
 import type { ExternalPlatform, EventType } from '@prisma/client';
 import { scraperAiChat } from '@/lib/scraper/ai/client';
@@ -7,7 +8,6 @@ import { isPlaceholderImage } from '@/lib/scraper/image-utils';
 import {
   mapCategory,
   parsePrice,
-  resolveCitySlug
 } from '@/lib/scraper/normalize';
 import { PLATFORM_LABELS } from '@/lib/scraper/types';
 import type { ScrapedEventRaw } from '@/lib/scraper/types';
@@ -125,9 +125,13 @@ function mapAiRow(
 
   const endDate = inferEventEndDate(startDate, row.endDate);
 
-  const { slug: citySlug, name: cityName } = resolveCitySlug(
-    row.cityName || 'İstanbul'
-  );
+  // GÖREV 06.2: AI çıkarımı en zayıf kanıttır; şehir yoksa varsayılan atanmaz.
+  const cityFields = cityFieldsFromEvidence([
+    { source: 'page_text', value: row.cityName || '' },
+    { source: 'page_text', value: title }
+  ]);
+  const citySlug = cityFields.citySlug;
+  const cityName = cityFields.cityName;
 
   const priceParsed =
     typeof row.price === 'number'
@@ -153,8 +157,9 @@ function mapAiRow(
     description,
     shortDescription: description.slice(0, 160),
     coverImage,
+    ...cityFields,
     citySlug,
-    cityName: row.cityName || cityName,
+    cityName,
     venue: row.venue || '',
     address: row.address || '',
     categorySlug,

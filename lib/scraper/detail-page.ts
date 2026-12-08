@@ -8,11 +8,10 @@ import {
   categorySlugToEventType,
   parsePrice,
   parseTurkishDate,
-  resolveCitySlug,
-  resolveCityFromTitle
 } from '@/lib/scraper/normalize';
 import { PLATFORM_LABELS } from '@/lib/scraper/types';
 import type { ScrapedEventRaw } from '@/lib/scraper/types';
+import { cityFieldsFromEvidence, type LocationEvidence } from '@/lib/discovery/location';
 
 export interface EventStub {
   platform: ExternalPlatform;
@@ -195,14 +194,15 @@ function resolveEndDate(
 function resolvePrice(
   $: cheerio.CheerioAPI,
   offers?: Record<string, unknown>
-): { price: number; isFree: boolean } {
+): { price: number; isFree: boolean; priceKnown: boolean } {
   const htmlPrice = scrapeSalePrice($);
-  if (htmlPrice) return { price: htmlPrice, isFree: false };
+  if (htmlPrice) return { price: htmlPrice, isFree: false, priceKnown: true };
 
   const priceVal =
     offers?.lowPrice ?? offers?.price ?? offers?.highPrice;
   const priceText = priceVal != null ? String(priceVal) : '';
-  return parsePrice(priceText);
+  const parsed = parsePrice(priceText);
+  return { ...parsed, priceKnown: priceText.trim() !== '' && (parsed.isFree || parsed.price > 0) };
 }
 
 function parseImages(ld: Record<string, unknown>, ogImage: string): {
@@ -258,28 +258,22 @@ export function parseDetailPageHtml(
 
   const loc = parseLocation(ld || {});
 
-  // Bubilet şehir tespiti öncelik sırası:
-  // 1. JSON-LD address.addressLocality (varsa ve tanınan bir şehirse)
-  // 2. Başlık + mekan adından çıkarım (Bubilet URL'deki şehir yanlış olabiliyor —
-  //    ör. /antalya/etkinlik/trakya-muzik-festivali aslında Edirne'de)
-  // 3. URL'nin ilk path segmenti (son çare)
-  let cityRaw = loc.cityName;
+  // GÖREV 06.2: konum kanıta dayalı çözülür; varsayılan şehir yoktur.
+  // Öncelik: Schema.org addressLocality → adres → başlık/mekan adı → liste URL şehri.
+  // (Bubilet URL'deki şehir yanlış olabiliyor — ör. /antalya/etkinlik/trakya-muzik-festivali)
+  const locationEvidence: LocationEvidence[] = [
+    { source: 'schema_org', value: loc.cityName },
+    { source: 'address', value: loc.address },
+    { source: 'page_text', value: title },
+    { source: 'page_text', value: loc.venue || '' }
+  ];
   if (platform === 'BUBILET') {
-    // Önce başlık + mekan adından dene (en güvenilir)
-    const fromTitle =
-      resolveCityFromTitle(title) ||
-      resolveCityFromTitle(loc.venue || '');
-    if (fromTitle) {
-      cityRaw = fromTitle;
-    } else if (!loc.cityName) {
-      // JSON-LD'de şehir yoksa URL'den al
-      try {
-        const parts = new URL(pageUrl).pathname.split('/').filter(Boolean);
-        if (parts.length >= 1) cityRaw = parts[0]!;
-      } catch { /* skip */ }
-    }
+    try {
+      const first = new URL(pageUrl).pathname.split('/').filter(Boolean)[0];
+      if (first) locationEvidence.push({ source: 'listing_city', value: first });
+    } catch { /* skip */ }
   }
-  const { slug: citySlug, name: cityName } = resolveCitySlug(cityRaw || 'İstanbul');
+  const cityFields = cityFieldsFromEvidence(locationEvidence);
 
   const { cover, gallery } = parseImages(ld || {}, ogImage || stub?.coverImage || '');
   const description = extractDescription(ld, ogDesc, $);
@@ -289,7 +283,7 @@ export function parseDetailPageHtml(
   const offers = (
     Array.isArray(offersRaw) ? offersRaw[0] : offersRaw
   ) as Record<string, unknown> | undefined;
-  const { price, isFree } = resolvePrice($, offers);
+  const { price, isFree, priceKnown } = resolvePrice($, offers);
   // Kategori: başlık/açıklama text matching her zaman önce çalışır.
   // categoryHint (etiket URL slug'ı) yalnızca text matching belirsiz kalırsa fallback'tir.
   // Bubilet bazen konserleri yanlış etiket altında listeleyebilir (ör. /etiket/spor altında konser).
@@ -338,8 +332,8 @@ export function parseDetailPageHtml(
     shortDescription,
     coverImage: cover || stub?.coverImage || '',
     gallery,
-    citySlug,
-    cityName: loc.cityName || cityName,
+    ...cityFields,
+    cityName: cityFields.cityName,
     venue: loc.venue,
     address: loc.address,
     categorySlug,
@@ -349,7 +343,8 @@ export function parseDetailPageHtml(
     price,
     isFree,
     isOnline: /online|canlı/i.test(`${title} ${description}`),
-    tags
+    tags,
+    priceKnown
   };
 }
 
@@ -362,7 +357,18 @@ export async function enrichEventFromDetailPage(
     return parsed;
   } catch {
     if (!stub.title || !stub.startDate) return null;
-    const { slug: citySlug, name: cityName } = resolveCitySlug('İstanbul');
+    // Detay sayfası okunamadı: konum yalnızca başlık/liste URL'sinden çıkarılabilir.
+    let listingCity = '';
+    try {
+      listingCity =
+        stub.platform === 'BUBILET'
+          ? (new URL(stub.externalUrl).pathname.split('/').filter(Boolean)[0] ?? '')
+          : '';
+    } catch { /* skip */ }
+    const cityFields = cityFieldsFromEvidence([
+      { source: 'page_text', value: stub.title },
+      { source: 'listing_city', value: listingCity }
+    ]);
     const description = stub.title;
     const { categorySlug, eventType } = mapCategory(stub.title, description);
     return {
@@ -374,8 +380,7 @@ export async function enrichEventFromDetailPage(
       shortDescription: description.slice(0, 160),
       coverImage: stub.coverImage || '',
       gallery: [],
-      citySlug,
-      cityName,
+      ...cityFields,
       venue: '',
       address: '',
       categorySlug,
@@ -384,6 +389,7 @@ export async function enrichEventFromDetailPage(
       endDate: inferEventEndDate(stub.startDate),
       price: 0,
       isFree: false,  // bilinmiyor, ücretsiz saymıyoruz
+      priceKnown: false,
       tags: [PLATFORM_LABELS[stub.platform], 'eksik-gorsel', 'eksik-aciklama']
     };
   }
