@@ -133,6 +133,18 @@ export async function processEditorialQueueItem(
     return { skipped: 'Sinyal kaynağı — taslak yalnızca editör isteğiyle üretilir' };
   }
 
+  // GÖREV 07.1 — Yetersiz kaynak bilgisi: otomatik AI taslağı yerine editör incelemesi.
+  if (!options.manual && !hasSufficientSourceFacts(item.sourceTitle, item.sourceSnippet)) {
+    await prisma.feedEditorialQueue.updateMany({
+      where: { id: queueId, status: 'pending' },
+      data: {
+        aiAnalysis: { ...meta, signalOnly: true, insufficientSource: true } as Prisma.InputJsonValue,
+        errorMessage: 'Kaynak bilgisi yetersiz — AI taslağı yerine editör incelemesi'
+      }
+    });
+    return { skipped: 'Kaynak bilgisi yetersiz — editör incelemesine bırakıldı' };
+  }
+
   // GÖREV 07.1 — Aynı öğe için tekrarlanan ücretli AI çağrısı yok:
   // en fazla MAX_QUEUE_ATTEMPTS deneme; sahiplenme atomik (iki örnek aynı öğeyi işleyemez).
   const previousAttempts = Number(meta.attempts ?? 0) || 0;
@@ -620,6 +632,12 @@ export async function discoverFromPublishedEvents(limit = 5): Promise<number> {
 }
 
 /** Otomatik işlenebilir bekleyen öğeler (sinyal öğeleri hariç). */
+/** Otomatik taslak için asgari kaynak: başlık + en az ~25 kelimelik özet. */
+export function hasSufficientSourceFacts(title: string, snippet: string | null | undefined): boolean {
+  const words = (snippet ?? '').trim().split(/\s+/).filter(Boolean).length;
+  return title.trim().length >= 10 && words >= 25;
+}
+
 /** Bir kuyruk öğesi için en fazla AI işleme denemesi */
 export const MAX_QUEUE_ATTEMPTS = 2;
 /** Bu süreden uzun `processing` kalan öğe kesintiye uğramış sayılır */

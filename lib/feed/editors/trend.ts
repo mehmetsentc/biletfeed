@@ -11,6 +11,6 @@ H2 örnekleri (yalnızca kaynakta o bilgi varsa; Türkçe):
 - "Neden Konuşuluyor?"
 - "Ne Biliniyor?"
 - "BiletFeed Notu"
-Kısa lead ile aç; H2'lerde bağlam + pratik sonraki adım ver.
+Kısa lead ile aç; kaynak yeterliyse H2'lerde bağlam + pratik sonraki adım ver (kaynakta yoksa ekleme).
 isFeatured: yüksek konuşulma potansiyeli varsa true öner.`
 };
