@@ -20,11 +20,15 @@
 - [~] **GÖREV 07** — Feed AI eğlence haber motoru — dal `feat/gorev-07-ai-entertainment-feed` hazır (migration yok), Preview + production onayı bekliyor
   - [x] Production'da `FEED_DAILY_AUTOPUBLISH=off` (GÖREV 07.1, 2026-12-08; `dpl_5AtyK6GCNQ5hKGrxFYeeJoTqx6CX`)
   - [x] GÖREV 07.1 güvenlik hotfix'i: AI yayın yasağı, onay parmak izi, hak matrisi, bütçe rezervasyonu, cron AI pasif, SSRF, prompt injection
-  - [ ] **720 yayındaki haber için karar (kullanıcı onayı):** arşiv önerisi 101, olgu riski 399, görsel hakkı doğrulanmamış 358 kapak (`docs/reports/feed-icerik-incelemesi-2026-12-08.md`). Seçenek: hepsini `review`'a alıp editör onayıyla yeniden yayınlamak
+  - [x] **720 yayındaki haber için karar:** kullanıcı geçici yayından kaldırma + editoryal inceleme onayladı; dry-run ve araç hazır (GÖREV 07.2)
+  - [ ] **P0 — 07.2 release onayı** (görünürlük düzeltmesi + kurtarma servisi + SSRF dalı), ardından production dry-run → grup A uygulama onayı → grup B uygulama onayı
+  - [ ] **Kapsam dışı 548 haber** (06.12 17:54–17:55, `docs/reports/feed-kapsam-disi-548-2026-12-06.csv`): ayrı inceleme ve karar
+  - [ ] Token'lı Firebase kapak URL'leri yayından kalksa da erişilebilir: token iptali / karantina / değiştirme için ayrı rapor + onay
   - [ ] Aynalanmış üçüncü taraf kapakların marka kapağıyla değiştirilmesi (onaydan sonra; Firebase dosyası silinmeden önce referans kontrolü)
   - [ ] **Basın bülteni akışı boşluğu:** organizatör/PR için bülten gönderme yolu yok; bülten yalnızca admin "yeni haber"/brief ile girilebiliyor. Yeni organizatör paneli YAPILMADI (kapsam dışı); öneri: admin'de "bülten" kaynak türü + görsel hakkı beyanı alanı. GÖREV 06'ya bağımlı değil
   - [ ] Production DB doğrulama sorguları (Neon erişimi gelince; KB 05 → GÖREV 07.1)
-  - [ ] RSS: DNS rebinding penceresini kapatmak için IP sabitlemeli dispatcher (bilinen sınır)
+  - [x] RSS: DNS rebinding penceresi IP sabitlemeli istemciyle kapatıldı (GÖREV 07.2, dal `fix/gorev-07-2-ssrf-dns-pinning`)
+  - [ ] GÖREV 06 `discoveryFetch` → `pinnedFetch` entegrasyonu (06 main'e alınırken; `docs/security/ssrf-dns-pinning.md`)
   - [ ] Haber kaynakları için kullanım koşulu / robots / lisans değerlendirmesi (Türk RSS'leri, Pitchfork, Rolling Stone, NME, Billboard, Variety, MBW, Mixmag, RA, EDM.com, Beatport); ortaklık/lisans görüşmeleri
   - [ ] Basın bülteni gelen kutusu → `press_release` kaynağı
   - [ ] Feed bölüm kategorileri (Elektronik Müzik, Gece Hayatı, Kültür ve Sanat, Videolar, Magazin) admin tarafından açılması; şu an varsayılan kategorilere eşleniyor
