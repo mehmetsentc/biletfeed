@@ -1,6 +1,10 @@
 # BiletFeed — Güncel Durum
 
-**Son güncelleme:** 2026-12-07 (GÖREV 01 + 01.1 + 01.2 güvenlik/izolasyon, dal `claude/dazzling-gates-ob9pb1`, production'a ALINMADI — kullanıcı onayı bekliyor)
+**Son güncelleme:** 2026-12-08 (GÖREV 07.3 release'leri + GÖREV 08.1 dalı)
+
+> **GÖREV 07.3 (2026-12-08, PRODUCTION):** Sırayla ve ayrı ayrı yayınlandı: arama görünürlük hotfix'i (`d3b3f29`), GÖREV 07.2 editoryal merkez (`f0c5538`), SSRF/DNS sabitleme (`dc465d4`), GÖREV 08 (`9866989`, `dpl_5oTJeabn1X9wMxXvMVs4bCoRVVbd`). Arama sızıntısı 62 → **0** (doğrulandı). Rollback hedefi `dpl_87X6vDVWSorrpnXVMc2wZXsLH64S`. A (706) / B (14) hâlâ yayında — **toplu işlem uygulanmadı**; bağlayıcı grup hash'leri admin panelindeki dry-run ile alınır. C (548) salt okunur incelendi, Storage için plan hazır (uygulanmadı). Ayrıntı: `docs/reports/gorev-07-3-08-1-release-ve-performans-2026-12-08.md`.
+
+> **GÖREV 08.1 (dal `feat/gorev-08-1-runtime-performance`, Preview `dpl_355osqmvqw57RbTJwbK7ikPfWwPY`, production'a ALINMADI):** İlk JS −%22 (279 → 217 KiB gzip), font preload 4 → 1, Upstash eski istemci kaldırıldı (EventJoy davetiye yayını production'da şu an BOZUK — bu dal düzeltir). Auth regresyon matrisi izole Firebase projesi olmadığı için **DOĞRULANMADI**.
 
 > **GÖREV 07.2 (2026-12-08, dallar `feat/gorev-07-2-editorial-recovery` + `fix/gorev-07-2-ssrf-dns-pinning`, production'a ALINMADI):** 720 haber kesin kapsamla doğrulandı (720/720 yayında, publishedAt eşleşiyor; A 706 / B 14). Dry-run + grup bazında onaylı toplu `review`'a alma hazır — **uygulanmadı, onay bekliyor**. Production'da herkese açık feed kapısında durum kısıtının ezildiği bir hata bulundu ve düzeltildi (release ile gelir). Kapsam dışı: aynı 06.12 toplu işleminden 548 haber daha (ayrı karar). DNS rebinding penceresi IP sabitleme ile kapatıldı. Ayrıntı: `docs/reports/feed-kurtarma-dry-run-2026-12-08.md`, `docs/security/ssrf-dns-pinning.md` (SSRF dalı).
 
@@ -12,10 +16,10 @@ Durum etiketleri: **ÇALIŞIYOR (doğrulandı)** · **UYGULANDI, DOĞRULANMADI**
 
 > `npm test` birim testleridir (vitest 5); `npm run test:integration` yalnızca yerel PostgreSQL ile çalışan DB/ödeme entegrasyon testleridir (E2E yok). "Doğrulandı" yalnızca birim testi olan saf mantık veya canlıda gözlenen davranış için kullanılır.
 
-## GÖREV 08 — Mobil, SEO, performans (2026-12-08, Preview, production'a alınmadı)
+## GÖREV 08 — Mobil, SEO, performans (2026-12-08, PRODUCTION `dpl_5oTJeabn1X9wMxXvMVs4bCoRVVbd`)
 - Dal `feat/gorev-08-mobile-seo-performance`, Preview `dpl_Hhm5mBjuuUj6ryJz1vj5cTpv7wN4` READY. Migration yok.
 - Doğrulandı (lab): ana sayfa CLS düzeltmesi, mobil TBT düşüşü (ör. sanatçı 410→199 ms), bot dili `tr`, gizli sayfalar noindex.
-- **Production'da açık:** ana sayfa masaüstü CLS 0.974; botlar İngilizce HTML alıyor; Upstash eski istemcisi her soğuk başlatmada uyarı veriyor (`lib/redis.ts` `redis` dışa aktarımı yanlış env adlarını okuyor).
+- Production'da doğrulandı (08 sonrası): `lang="tr"`, giriş sayfası noindex, manifest/favicon 200; mobil Lighthouse medyanı (3 çalıştırma) ana sayfa 90 / LCP 2,86 sn / CLS 0. Upstash uyarısı GÖREV 08.1 ile giderilir (dalda).
 - Saha verisi (Speed Insights/Search Console) bu turda okunmadı.
 
 ## Canlı ortam (2026-12-06 gözlemi)

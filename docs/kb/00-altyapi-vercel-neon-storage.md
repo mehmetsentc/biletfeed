@@ -2,7 +2,8 @@
 
 ## Vercel
 - **Ekip ve proje:** Ekip `shenteam1` (team_l9fJWKsf8Je8FR5MMx87ES1Q). Proje `biletfeed` (prj_7R72JIntg42iAUArQiDiHQVI6d61).
-- **Plan ve çalışma ortamı:** Pro plan, Node 24.x, bölge `fra1` (vercel.json).
+- **Plan ve çalışma ortamı:** Pro plan, Node 24.x, bölge `fra1` (vercel.json). Runtime loglarındaki `iad1` isteğin giriş noktasıdır (fonksiyonlar fra1'de çalışır); Neon bölgesi doğrulanmadı.
+- **Redis (Upstash):** tek istemci `getRedisClient()` (`lib/redis.ts`); production'da tanımlı adlar `UPSTASH_REDIS_REST_URL` / `UPSTASH_REDIS_REST_TOKEN`. Anahtar önekleri: `rl:`, `bf:scanner-gate:`, `iyzico:checkout:`, `analytics:`, `eventjoy:invite:` (TTL 365 gün), `subdomain:`.
 - **Git akışı:** GitHub `mehmetsentc/biletfeed`. `main`'e yapılan her push Production'a, diğer branch'lere yapılan push'lar Preview'a gidiyor.
 - **Production koruması:** Preview ve deployment URL'lerinde SSO koruması açık (`prod_deployment_urls_and_all_previews`). Özel alan adları herkese açık.
 - **Alan adları ve canlı durum (2026-12-06'da curl ile kontrol edildi):**

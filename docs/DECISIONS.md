@@ -2,6 +2,16 @@
 
 Kalıcı teknik ve ürün kararları. Yeni karar en üste eklenir. Çelişkide en güncel, kullanıcı onaylı karar geçerlidir.
 
+## 2026-12-08 — GÖREV 07.3 / 08.1: Release ve çalışma zamanı performansı
+- **Kodun production'a alınması toplu haber değişikliği onayı değildir.** A (706) ve B (14) grupları ancak admin panelindeki güncel dry-run hash'i ve ayrı açık onayla uygulanır; C (548) ayrı manifest ve onay ister.
+- **Herkese açık feed yüzeyi her admin durum değişikliğinde tazelenir** (`revalidatePublicFeedSurfaces`): sitemap, /feed, ana sayfa, haber detayı. Gizli habere yeni beğeni/kaydetme eklenmez (404).
+- **Firebase Auth SDK kritik pakete statik import edilmez.** Provider aynı imzalı sarmalayıcılar (`lib/firebase/lazy-auth.ts`) kullanır; auth mantığı ve sunucu oturum doğrulaması değişmez. Statik importu geri getiren değişiklik `lazy-auth.test.ts` ile yakalanır.
+- **Dil sözlükleri:** TR statik; EN/DE/RU `next/dynamic` ile yalnızca o dilde yüklenir. Sözlükler fonksiyon içerdiği için sunucudan prop geçirilmez.
+- **Font:** Geist birincil (TR/DE/RU glifleri tam); Inter yalnızca yedek ve preload edilmez. Marka tipografisi değişmedi.
+- **Redis:** tek istemci `getRedisClient()` (UPSTASH_REDIS_REST_* ve KV_REST_API_* adları). Davetiye yayını Redis yoksa production'da fail-closed; bellek içi yedek yalnızca geliştirmede ve instance başınadır.
+- **JS bütçesi** 235/230 KiB gzip'e indirildi (GÖREV 08.1 ölçümü + ~%8 pay).
+- **Bölge:** fonksiyonlar fra1; loglardaki iad1 giriş noktasıdır. Neon bölgesi doğrulanmadı; bölge değişikliği ve indeks migration'ı yapılmaz.
+
 ## 2026-12-08 — GÖREV 07.2: Editoryal kurtarma ve sunucu tarafı istekler (kullanıcı onaylı)
 - **Toplu editoryal işlem yalnızca sabit ID manifestiyle** yapılır (sorgu filtresiyle hedef seçilmez); önce salt okunur dry-run, sonra aynı planHash + onay ifadesi; gruplar (A 706 / B 14) ayrı onaylanır.
 - **Yayından kaldırma = `review` durumu**, silme değil; ID/slug/tarih/ilişkiler korunur, yeniden yayın aynı slug ve orijinal tarihle. Eski URL'ler anasayfaya yönlendirilmez (404).

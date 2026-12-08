@@ -9,12 +9,23 @@
 - [ ] Production'da `EINVOICE_PROVIDER` değerini doğrula (gib + kimlik bilgisi yoksa faturalar artık "skipped")
 
 ## GÖREV 08 sonrası (onay bekliyor)
-- [ ] GÖREV 08 dalının production'a alınması (kullanıcı onayı)
-- [ ] P1 Firebase Auth SDK'sını kök layout'tan tembel yüklemeye almak (her sayfada ~40–45 KiB gzip; auth + native regresyon testi şart)
-- [ ] P2 Upstash eski `redis` dışa aktarımını kaldır (`lib/subdomains.ts`, `lib/eventjoy/invitations.ts` → `getRedisClient()`)
-- [ ] P2 Web font stratejisi (Inter alt küme önyükleme / `display: optional`) — tasarımla
+- [x] GÖREV 08 dalının production'a alınması (2026-12-08, `dpl_5oTJeabn1X9wMxXvMVs4bCoRVVbd`)
+- [x] GÖREV 08.1 dalında (onay bekliyor): Firebase Auth SDK tembel yükleme, Upstash eski istemci kaldırıldı, Inter preload kapatıldı, dil sözlüğü ayrımı — `feat/gorev-08-1-runtime-performance`
+- [ ] P1 GÖREV 08.1 production onayı + izole Firebase test projesinde auth regresyon matrisi (A→B hesap değiştirme dahil)
 - [ ] P2 Neon bölgesini doğrula (fra1 fonksiyonlarla aynı bölge mi)
 - [ ] P2 Search Console Alan mülkü + sitemap gönderimi (sahibi)
+
+## GÖREV 07.3 sonrası (onay bekliyor)
+- [ ] P0 A (706) / B (14) toplu incelemeye alma — admin panelinde güncel dry-run + grup hash'i + açık onay
+- [ ] P1 C (548) için ayrı manifest + dry-run (salt okunur inceleme: `docs/reports/feed-c-grubu-inceleme-2026-12-08.md`)
+- [ ] P1 Firebase Storage token iptali / karantina planının onayı (`docs/reports/feed-storage-plani-2026-12-08.md`)
+- [ ] P2 Grup D (1076 haber, Tem–Eyl 2026) için aynı inceleme
+
+## GÖREV 09 — Kişiselleştirme (hazırlık; kod yok)
+- [ ] Veri envanteri: favoriler, takip, görüntülenme (`FeedView`), şehir seçimi, bilet geçmişi — hangisi rıza gerektirir (KVKK açık rıza / çerez onayı)
+- [ ] Sinyal tasarımı: oturumsuz (şehir + kategori çerezi) ve oturumlu (favori/takip) ayrımı; paylaşılan önbelleğe kişisel veri girmez
+- [ ] Ölçüm: öneri tıklama oranı, boş durum; A/B için bayrak altyapısı seçimi
+- [ ] Önkoşul: GÖREV 08.1 (auth tembel yükleme) — kişisel bölümler istemci tarafında oturum hazır olunca yüklenmeli
 
 ## Görev sırası (kullanıcı onaylı, 2026-12-07)
 - [x] **GÖREV 01** — P2024/P1017 DB stabilizasyonu (dalda; Preview + production onayı bekliyor)

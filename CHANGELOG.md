@@ -1,5 +1,13 @@
 # Değişiklik Günlüğü
 
+## 2026-12-08 — GÖREV 07.3 release'leri + GÖREV 08.1 (dal `feat/gorev-08-1-runtime-performance`, production'a alınmadı)
+
+- Production: hotfix `d3b3f29` → 07.2 `f0c5538` → SSRF `dc465d4` → 08 `9866989` (fast-forward, migration yok). Arama sızıntısı 0.
+- 07.3: admin feed değişikliklerinde herkese açık yüzeyler tazelenir; gizli habere yeni beğeni/kaydetme 404.
+- SSRF: IP literal (ondalık/hex/oktal/IPv4-mapped) bağlantı öncesi reddedilir; scraper HTML ve kapak aynası `pinnedFetch` yolunda.
+- 08.1: Firebase Auth SDK tembel yükleme; dil sözlüğü ayrımı; Inter preload kapalı; Upstash tek istemci (davetiye yayını düzelir); JS bütçesi 235/230 KiB.
+- Raporlar: `docs/reports/gorev-07-3-08-1-release-ve-performans-2026-12-08.md`, C incelemesi, Storage planı + dosya listesi.
+
 ## 2026-12-08 — GÖREV 07.2 Editoryal kurtarma + DNS rebinding (dallar `feat/gorev-07-2-editorial-recovery`, `fix/gorev-07-2-ssrf-dns-pinning`; production'a ALINMADI, migration yok)
 
 - **Güvenlik (production hatası):** `publishedWithImageWhere` üst düzey OR taşıdığı için arama/kategori/ilgili haber sorgularında durum kısıtı eziliyordu; `review`/`archived` haberler bu yüzeylerde görünebiliyordu. Kapı `status IN + NOT` ile yeniden yazıldı.

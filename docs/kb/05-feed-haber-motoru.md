@@ -141,3 +141,9 @@ SELECT ai_metadata->>'coverSource' AS src, count(*) FROM feed_posts WHERE status
 - Herkese açık kapı: `publishedWithImageWhere` üst düzey OR/AND **içermemeli** (çağıranlar kendi OR'larını ekliyor) — `lib/services/feed-visibility.test.ts`.
 - Entegrasyon testi: `lib/services/feed-recovery.integration.test.ts` (11 test).
 - SSRF/DNS rebinding: `docs/security/ssrf-dns-pinning.md` (dal `fix/gorev-07-2-ssrf-dns-pinning`).
+
+## GÖREV 07.3 — Release ve kalan editoryal işler (2026-12-08)
+- Production'da: arama/kategori/ilgili haber sorgularında durum kısıtı düzeltildi; admin değişikliklerinde `revalidatePublicFeedSurfaces` (sitemap, /feed, /, detay); gizli habere yeni etkileşim eklenmez.
+- A/B (720) hâlâ yayında. Uygulama: admin → Feed → İnceleme merkezi → grup → Dry-run → hash + `YAYINDAN KALDIR VE INCELEMEYE AL`. Kod release'i toplu değişiklik onayı değildir.
+- C (548): `docs/reports/feed-c-grubu-inceleme-2026-12-08.md` (otomatik sinyal; fact-check değil). D (1076, Tem–Eyl) incelenmedi.
+- Storage: kurallar/ACL kapalı; tek erişim token'lı URL ve `/_next/image`. Plan: `docs/reports/feed-storage-plani-2026-12-08.md`.
