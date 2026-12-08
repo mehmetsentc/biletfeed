@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { assertPublishAllowed, autoPublishBlockReason, deriveLifecycle, resolveAutoPublishPolicy } from '@/lib/feed/publish-policy';
 import { publishCandidateFromMeta } from '@/lib/feed/post-meta';
 
-const good = { license: 'owned' as const, factCheckOk: true, coverAllowed: true, isAiGenerated: true };
+const good = { license: 'owned' as const, factCheckOk: true, coverAllowed: true, isAiGenerated: false };
+const ai = { ...good, isAiGenerated: true };
 
 describe('yayın politikası', () => {
   it('otomatik yayın varsayılan KAPALI (production dahil)', () => {
@@ -34,6 +35,21 @@ describe('yayın politikası', () => {
     expect(autoPublishBlockReason(good, on)).toBeNull();
   });
 
+  it('07.1: AI içeriği owned/licensed kaynakta ve opt-in açıkken bile otomatik yayınlanamaz', () => {
+    const on = { enabled: true, reason: '' };
+    expect(autoPublishBlockReason(ai, on)).toMatch(/AI/);
+    expect(autoPublishBlockReason({ ...ai, license: 'licensed' }, on)).toMatch(/AI/);
+    expect(() =>
+      assertPublishAllowed({ kind: 'automation' }, ai, { VERCEL_ENV: 'production', FEED_DAILY_AUTOPUBLISH: 'on' })
+    ).toThrow(/AI/);
+  });
+
+  it('07.1: FEED_DAILY_AUTOPUBLISH yalnızca tam "on" ile açılır; off/OFF/boş/yanlış yazım kapalıdır', () => {
+    for (const v of ['off', 'OFF', ' off ', '', 'false', '0', 'no', 'onn', 'true', '1']) {
+      expect(resolveAutoPublishPolicy({ VERCEL_ENV: 'production', FEED_DAILY_AUTOPUBLISH: v }).enabled).toBe(false);
+    }
+  });
+
   it('eski AI kayıtları izinsiz sayılır; olgu kontrolü yoksa geçmez', () => {
     const c = publishCandidateFromMeta({}, true);
     expect(c.license).toBe('unverified');
@@ -50,5 +66,33 @@ describe('yayın politikası', () => {
     expect(deriveLifecycle({ post: { status: 'published' } })).toBe('PUBLISHED');
     expect(deriveLifecycle({ post: { status: 'published', lastUpdateAt: 'x' } })).toBe('UPDATED');
     expect(deriveLifecycle({ post: { status: 'archived' } })).toBe('ARCHIVED');
+  });
+});
+
+describe('onay parmak izi ve istemci metadata', () => {
+  it('önemli alan değişince parmak izi değişir, önemsiz alan değişince değişmez', async () => {
+    const { approvalFingerprint } = await import('@/lib/feed/post-meta');
+    const base = { title: 'A', content: 'B', summary: 'C', coverImage: 'x', eventId: null, media: [] };
+    const fp = approvalFingerprint(base);
+    expect(approvalFingerprint({ ...base })).toBe(fp);
+    for (const patch of [
+      { title: 'A2' },
+      { content: 'B2' },
+      { summary: 'C2' },
+      { coverImage: 'y' },
+      { eventId: 'e1' },
+      { sourceUrl: 'https://s' },
+      { feedCategoryId: 'c' },
+      { contentType: 'interview' },
+      { media: [{ type: 'video', url: 'https://youtu.be/x' }] }
+    ]) {
+      expect(approvalFingerprint({ ...base, ...patch })).not.toBe(fp);
+    }
+  });
+
+  it('istemci onay alanlarını yazamaz', async () => {
+    const { mergeClientMeta } = await import('@/lib/feed/post-meta');
+    const merged = mergeClientMeta({ approvedBy: 'real' }, { approvedBy: 'fake', approvedAt: 'x', sourceLicense: 'owned', note: 'ok' });
+    expect(merged).toEqual({ approvedBy: 'real', note: 'ok' });
   });
 });

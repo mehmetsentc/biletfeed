@@ -6,6 +6,7 @@
  * GÖREV 06 keşif şemasına bağımlı değildir.
  */
 import { Prisma } from '@prisma/client';
+import { enforceScheduledApproval } from '@/lib/services/feed';
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { matchArtists } from '@/lib/feed/entity-match';
 import { artistKey } from '@/lib/feed/dedupe';
@@ -100,6 +101,7 @@ export async function setFeedEntityLinks(
       } as Prisma.InputJsonValue
     }
   });
+  await enforceScheduledApproval(postId, 'Etkinlik/sanatçı bağlantısı değişti');
 }
 
 export type RelatedFeedPost = {

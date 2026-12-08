@@ -23,8 +23,14 @@ import { scoreFeedContentQuality } from '@/lib/feed/quality';
 import { fetchOgImage } from '@/lib/feed/discovery/og-image';
 import { generateAndUploadBrandedFeedCover } from '@/lib/feed/branded-cover';
 import { assertPublishAllowed, type PublishActor } from '@/lib/feed/publish-policy';
-import { publishCandidateFromMeta, readCoverRights, readLicense } from '@/lib/feed/post-meta';
-import { canUseSourceImage, type NewsLicense } from '@/lib/feed/news-sources';
+import {
+  approvalFingerprint,
+  mergeClientMeta,
+  publishCandidateFromMeta,
+  readCoverRights,
+  readLicense
+} from '@/lib/feed/post-meta';
+import { canUseSourceImage, type NewsLicense, type NewsRights } from '@/lib/feed/news-sources';
 import { normalizeCoverImageUrl } from '@/lib/images/normalize-remote-image';
 import { isFirebaseStorageUploadConfigured } from '@/lib/firebase/admin-storage';
 
@@ -64,7 +70,18 @@ function isFeedDbUnavailable(error: unknown): boolean {
  */
 export function publishedWithImageWhere(now: Date = new Date()): Prisma.FeedPostWhereInput {
   return {
-    status: { in: ['published', 'scheduled'] },
+    // Zamanlanmış haber yalnızca GEÇERLİ bir editör onayı (parmak izi) taşıyorsa görünür;
+    // onayı geri alınmış veya eski metadata'lı kayıtlar görünmez (GÖREV 07.1).
+    OR: [
+      { status: 'published' },
+      {
+        status: 'scheduled',
+        AND: [
+          { aiMetadata: { path: ['approvedBy'], string_starts_with: '' } },
+          { aiMetadata: { path: ['approvalFingerprint'], string_starts_with: '' } }
+        ]
+      }
+    ],
     deletedAt: null,
     publishedAt: { not: null, lte: now },
     coverImage: { not: '' },
@@ -74,6 +91,70 @@ export function publishedWithImageWhere(now: Date = new Date()): Prisma.FeedPost
       { coverImage: FEED_FALLBACK_COVER }
     ]
   };
+}
+
+
+/** Onay parmak izinin hesaplandığı alanlar (bkz. lib/feed/post-meta.ts). */
+export async function computeApprovalFingerprint(postId: string): Promise<string | null> {
+  const post = await prisma.feedPost.findUnique({
+    where: { id: postId },
+    select: {
+      title: true,
+      headline: true,
+      summary: true,
+      content: true,
+      coverImage: true,
+      contentType: true,
+      feedCategoryId: true,
+      eventId: true,
+      sourceUrl: true,
+      sourceName: true,
+      media: { select: { type: true, url: true }, orderBy: { sortOrder: 'asc' } }
+    }
+  });
+  return post ? approvalFingerprint(post) : null;
+}
+
+/**
+ * Zamanlanmış (onaylı) bir haberin önemli alanları onaydan sonra değiştiyse onayı
+ * geri alır: durum review'a döner, yayın zamanı silinir, gerekçe kaydedilir.
+ * Tüm içerik değiştiren yollar (düzenleme, kapak, medya, etkinlik bağlantısı) çağırır.
+ */
+export async function enforceScheduledApproval(postId: string, reason: string): Promise<boolean> {
+  const post = await prisma.feedPost.findUnique({
+    where: { id: postId },
+    select: { status: true, aiMetadata: true }
+  });
+  if (!post || post.status !== 'scheduled') return false;
+  const meta = readAiMetadata(post.aiMetadata);
+  const current = await computeApprovalFingerprint(postId);
+  const valid =
+    typeof meta.approvedBy === 'string' &&
+    meta.approvedBy.length > 0 &&
+    typeof meta.approvalFingerprint === 'string' &&
+    meta.approvalFingerprint === current;
+  if (valid) return false;
+  const {
+    approvedBy: _a,
+    approvedAt: _b,
+    approvalFingerprint: _c,
+    scheduledFor: _d,
+    ...rest
+  } = meta;
+  await prisma.feedPost.update({
+    where: { id: postId },
+    data: {
+      status: 'review',
+      editorialStage: 'review',
+      publishedAt: null,
+      aiMetadata: {
+        ...rest,
+        approvalRevokedAt: new Date().toISOString(),
+        approvalRevokedReason: reason.slice(0, 200)
+      } as Prisma.InputJsonValue
+    }
+  });
+  return true;
 }
 
 /** Görseli eksik/placeholder olan haberler — admin panelindeki "Görsel Eksik"
@@ -585,7 +666,11 @@ export async function pullCoverFromSource(
   const explicitLicense = typeof meta.sourceLicense === 'string' ? (meta.sourceLicense as NewsLicense) : null;
   const ownSource = /(^|\.)biletfeed\.com$/i.test(safeHost(post.sourceUrl));
   const license: NewsLicense = explicitLicense ?? (ownSource ? 'owned' : 'unverified');
-  if (!canUseSourceImage(license)) {
+  const storedRights =
+    meta.sourceRights && typeof meta.sourceRights === 'object' && !Array.isArray(meta.sourceRights)
+      ? (meta.sourceRights as Partial<NewsRights>)
+      : null;
+  if (!canUseSourceImage({ license, rights: storedRights })) {
     return {
       ok: false,
       message:
@@ -640,6 +725,7 @@ export async function pullCoverFromSource(
     }
   });
 
+  await enforceScheduledApproval(postId, 'Kapak görseli değişti');
   return { ok: true, coverImage: normalized, message: 'Kapak kaynaktan alındı ve kaydedildi.' };
 }
 
@@ -705,6 +791,7 @@ export async function generateBrandedCoverForPost(
     }
   });
 
+  await enforceScheduledApproval(postId, 'Kapak görseli değişti');
   return { ok: true, coverImage: url, message: 'Marka kapak üretildi ve kaydedildi.' };
 }
 
@@ -1388,19 +1475,31 @@ export async function updateAdminFeedPost(
   if (shouldPublish && !actorUid) {
     throw new Error('Yayın için onaylayan admin kimliği gerekli');
   }
-  const baseMeta = readAiMetadata(
-    (input.aiMetadata as Prisma.JsonValue | undefined) ?? existing.aiMetadata
+  // Zamanlama yalnızca "Zamanla" işlemiyle (onay parmak izi ile) yapılır
+  if (input.status === 'scheduled' && existing.status !== 'scheduled') {
+    throw new Error('Zamanlamak için "Zamanla" işlemini kullanın');
+  }
+  // İstemciden gelen onay/yayın/izin alanlarına güvenilmez (yalnızca sunucu yazar)
+  const baseMeta = mergeClientMeta(
+    readAiMetadata(existing.aiMetadata),
+    input.aiMetadata as Record<string, unknown> | undefined
   );
   const textChanged =
     (input.title !== undefined && input.title !== existing.title) ||
     (input.content !== undefined && input.content !== existing.content);
+  // Admin'in elle verdiği kapak: kullanım hakkı editör beyanıdır (kaynak og:image değil)
+  if (input.coverImage !== undefined && input.coverImage !== existing.coverImage && !isMissingFeedCoverImage(input.coverImage)) {
+    baseMeta.coverSource = 'admin';
+    baseMeta.coverRights = 'editor_asserted';
+    baseMeta.coverSetBy = actorUid ?? null;
+  }
   const nowIso = new Date().toISOString();
   const nextMeta: Record<string, unknown> | null =
     shouldPublish
       ? { ...baseMeta, approvedBy: actorUid, approvedAt: nowIso }
       : existing.status === 'published' && textChanged
         ? { ...baseMeta, lastUpdateAt: nowIso, lastUpdateBy: actorUid ?? null }
-        : input.aiMetadata !== undefined
+        : input.aiMetadata !== undefined || baseMeta.coverSource === 'admin'
           ? baseMeta
           : null;
 
@@ -1433,6 +1532,7 @@ export async function updateAdminFeedPost(
   });
 
   if (input.media !== undefined) {
+    // (medya senkronundan sonra aşağıda onay parmak izi yeniden doğrulanır)
     await syncFeedPostMedia(id, input.media);
   }
 
@@ -1443,6 +1543,7 @@ export async function updateAdminFeedPost(
   if (after?.sourceUrl?.trim() && isMissingFeedCoverImage(after.coverImage)) {
     await maybeAutoCoverOnIngest(id);
   }
+  await enforceScheduledApproval(id, 'Onaydan sonra düzenlendi');
 
   return { slug: after!.slug };
 }

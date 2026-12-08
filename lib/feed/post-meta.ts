@@ -12,7 +12,7 @@
 import { NEWS_LICENSES, type NewsLicense } from '@/lib/feed/news-sources';
 import type { AutoPublishCandidate } from '@/lib/feed/publish-policy';
 
-export type CoverRights = 'own' | 'branded' | 'licensed_source' | 'unverified';
+export type CoverRights = 'own' | 'branded' | 'licensed_source' | 'editor_asserted' | 'unverified';
 
 export function readLicense(meta: Record<string, unknown>, isAiGenerated: boolean): NewsLicense {
   const v = meta.sourceLicense;
@@ -23,7 +23,7 @@ export function readLicense(meta: Record<string, unknown>, isAiGenerated: boolea
 
 export function readCoverRights(meta: Record<string, unknown>): CoverRights {
   const v = meta.coverRights;
-  if (v === 'own' || v === 'branded' || v === 'licensed_source') return v;
+  if (v === 'own' || v === 'branded' || v === 'licensed_source' || v === 'editor_asserted') return v;
   if (meta.coverSource === 'branded') return 'branded';
   return 'unverified';
 }
@@ -40,6 +40,90 @@ export function publishCandidateFromMeta(meta: Record<string, unknown>, isAiGene
     license: readLicense(meta, isAiGenerated),
     factCheckOk: isAiGenerated ? readFactCheckOk(meta) : true,
     coverAllowed: coverRights !== 'unverified',
-    isAiGenerated
+    isAiGenerated,
+    rights:
+      meta.sourceRights && typeof meta.sourceRights === 'object' && !Array.isArray(meta.sourceRights)
+        ? (meta.sourceRights as AutoPublishCandidate['rights'])
+        : null
   };
+}
+
+/**
+ * Onay parmak izi (GÖREV 07.1): onay anındaki önemli alanların özeti.
+ * Başlık, özet, metin, kaynaklar, görsel, video/medya, etkinlik bağlantısı,
+ * kategori ve tür değişirse parmak izi değişir → önceki onay geçersizdir.
+ */
+export type ApprovalFields = {
+  title: string;
+  headline?: string | null;
+  summary?: string | null;
+  content: string;
+  coverImage?: string | null;
+  contentType?: string | null;
+  feedCategoryId?: string | null;
+  eventId?: string | null;
+  sourceUrl?: string | null;
+  sourceName?: string | null;
+  media?: Array<{ type?: string | null; url?: string | null }>;
+};
+
+export function approvalFingerprint(f: ApprovalFields): string {
+  const norm = (v: unknown) => (typeof v === 'string' ? v.trim() : v ?? null);
+  const payload = JSON.stringify([
+    norm(f.title),
+    norm(f.headline),
+    norm(f.summary),
+    norm(f.content),
+    norm(f.coverImage),
+    norm(f.contentType),
+    norm(f.feedCategoryId),
+    norm(f.eventId),
+    norm(f.sourceUrl),
+    norm(f.sourceName),
+    (f.media ?? []).map((m) => [norm(m.type), norm(m.url)])
+  ]);
+  // İki bağımsız 32 bit FNV-1a (kriptografik değil; amaç değişiklik tespiti)
+  let a = 0x811c9dc5;
+  let b = 0x01000193 ^ payload.length;
+  for (let i = 0; i < payload.length; i += 1) {
+    const c = payload.charCodeAt(i);
+    a = Math.imul(a ^ c, 0x01000193) >>> 0;
+    b = Math.imul(b ^ ((c * 31 + i) & 0xffff), 0x01000193) >>> 0;
+  }
+  return a.toString(16).padStart(8, '0') + b.toString(16).padStart(8, '0');
+}
+
+/** Onay/yayın alanları yalnızca sunucu tarafından yazılır; istemciden gelen değerler atılır. */
+export const SERVER_ONLY_META_KEYS = [
+  'approvedBy',
+  'approvedAt',
+  'approvalNote',
+  'approvalFingerprint',
+  'scheduledFor',
+  'scheduledBy',
+  'autoPublishedAt',
+  'rejectedBy',
+  'rejectedAt',
+  'approvalRevokedAt',
+  'approvalRevokedReason',
+  'sourceLicense',
+  'sourceRights',
+  'coverRights',
+  'coverSource',
+  'factCheck',
+  'lastUpdateAt',
+  'lastUpdateBy'
+] as const;
+
+export function mergeClientMeta(
+  existing: Record<string, unknown>,
+  client: Record<string, unknown> | undefined
+): Record<string, unknown> {
+  if (!client) return existing;
+  const out: Record<string, unknown> = { ...existing };
+  for (const [k, v] of Object.entries(client)) {
+    if ((SERVER_ONLY_META_KEYS as readonly string[]).includes(k)) continue;
+    out[k] = v;
+  }
+  return out;
 }

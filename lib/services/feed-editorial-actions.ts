@@ -9,6 +9,7 @@ import { aiChat } from '@/lib/ai/client';
 import { isMissingFeedCoverImage, FEED_COVER_REQUIRED_MESSAGE } from '@/lib/feed/constants';
 import { checkDraftAgainstSource } from '@/lib/feed/fact-check';
 import { processEditorialQueueItem } from '@/lib/services/feed-editorial';
+import { computeApprovalFingerprint } from '@/lib/services/feed';
 
 function meta(value: Prisma.JsonValue | null | undefined): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? { ...(value as Record<string, unknown>) } : {};
@@ -37,13 +38,22 @@ export async function scheduleFeedPost(postId: string, at: Date, actorUid: strin
   if (post.status === 'published') throw new Error('Haber zaten yayında');
   if (isMissingFeedCoverImage(post.coverImage)) throw new Error(FEED_COVER_REQUIRED_MESSAGE);
   const nowIso = new Date().toISOString();
+  const fingerprint = await computeApprovalFingerprint(postId);
+  if (!fingerprint) throw new Error('Haber bulunamadı');
   await prisma.feedPost.update({
     where: { id: postId },
     data: {
       status: 'scheduled',
       editorialStage: 'publish',
       publishedAt: at,
-      aiMetadata: { ...meta(post.aiMetadata), approvedBy: actorUid, approvedAt: nowIso, scheduledFor: at.toISOString() } as Prisma.InputJsonValue
+      aiMetadata: {
+        ...meta(post.aiMetadata),
+        approvedBy: actorUid,
+        approvedAt: nowIso,
+        scheduledFor: at.toISOString(),
+        // Onay bu içeriğe bağlıdır: önemli alan değişirse geçersiz olur
+        approvalFingerprint: fingerprint
+      } as Prisma.InputJsonValue
     }
   });
 }

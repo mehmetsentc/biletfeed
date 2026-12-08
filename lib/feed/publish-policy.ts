@@ -1,6 +1,10 @@
 /**
  * Feed yayın politikası (GÖREV 07).
  *
+ * GÖREV 07.1: AI DRAFT → EDITORIAL REVIEW → APPROVED → PUBLISHED. AI içeriği
+ * hiçbir kaynak sınıfında otomasyonla yayınlanamaz; otomatik yol yalnızca AI
+ * içermeyen (BiletFeed'in kendi) kayıtlar için ve opt-in ile vardır.
+ *
  * Kural: Editoryal onay atlanamaz. AI taslakları `review` durumunda bekler;
  * yayın ancak:
  *  (a) yetkili bir admin "Onayla ve yayınla" dediğinde (onay = admin kimliği kaydı), ya da
@@ -9,7 +13,7 @@
  * gerçekleşir. Varsayılan: otomatik yayın KAPALI.
  */
 import { getDeploymentEnv } from '@/lib/runtime/deployment-env';
-import { canAutoPublish, type NewsLicense } from '@/lib/feed/news-sources';
+import { canAutoPublish, type NewsLicense, type NewsRights } from '@/lib/feed/news-sources';
 
 type Env = Record<string, string | undefined>;
 
@@ -35,12 +39,16 @@ export type AutoPublishCandidate = {
   factCheckOk: boolean;
   coverAllowed: boolean;
   isAiGenerated: boolean;
+  /** Kaynağın açık hak matrisi (yoksa sınıf varsayılanı — owned dışında tüm haklar kapalı). */
+  rights?: Partial<NewsRights> | null;
 };
 
 /** Otomasyonun tek bir haberi yayınlayıp yayınlayamayacağı (opt-in açıkken bile). */
 export function autoPublishBlockReason(candidate: AutoPublishCandidate, policy: AutoPublishPolicy): string | null {
   if (!policy.enabled) return policy.reason;
-  if (!canAutoPublish(candidate.license)) return `Kaynak sınıfı (${candidate.license}) otomatik yayına uygun değil — editör onayı gerekir`;
+  // GÖREV 07.1: AI tek başına haber yayınlayamaz — kaynak sınıfından (owned/licensed dahil) bağımsız.
+  if (candidate.isAiGenerated) return 'AI tarafından üretilen içerik editör onayı olmadan yayınlanamaz';
+  if (!canAutoPublish({ license: candidate.license, rights: candidate.rights })) return `Kaynak sınıfı (${candidate.license}) otomatik yayına uygun değil — editör onayı gerekir`;
   if (!candidate.factCheckOk) return 'Olgu/telif kontrolü uyarısı var — editör onayı gerekir';
   if (!candidate.coverAllowed) return 'Kapak görselinin kullanım hakkı doğrulanmadı';
   return null;
