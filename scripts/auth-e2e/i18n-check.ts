@@ -52,7 +52,8 @@ async function main() {
         new PerformanceObserver((l) => { for (const e of l.getEntries() as any) if (!e.hadRecentInput) (window as any).__cls += e.value; }).observe({ type: 'layout-shift', buffered: true });
         document.addEventListener('DOMContentLoaded', () => { (window as any).__themeAtDcl = document.documentElement.classList.contains('dark') ? 'dark' : 'light'; });
       });
-      await page.goto(`${BASE}/feed/perf-olcum-haberi`, { waitUntil: 'networkidle', timeout: 90000 });
+      await page.goto(`${BASE}/feed/perf-olcum-haberi`, { waitUntil: 'load', timeout: 90000 });
+      await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => undefined);
       await page.waitForTimeout(1500);
       const htmlLang = await page.evaluate(() => document.documentElement.lang);
       const text = await page.evaluate(() => document.body.innerText);
@@ -91,20 +92,26 @@ async function main() {
       await ctx.close();
     }
   }
-  // Dil değişimi: aynı bağlamda çerez tr → ru, yenileme
-  const ctx = await browser.newContext({ extraHTTPHeaders: { 'Accept-Language': ACCEPT.tr } });
+  // Dil değişimi: dil cihaz dilinden (Accept-Language) gelir, uygulamada seçici yok
+  // (lib/i18n/server.ts). Aynı bağlamda cihaz dili tr → ru değişir, yenileme ve gezinme.
+  const ctx = await browser.newContext({ locale: 'tr', extraHTTPHeaders: { 'Accept-Language': ACCEPT.tr } });
   await ctx.addCookies([{ name: 'bf_cookie_consent', value: 'necessary', url: BASE }, { name: 'bf_city', value: 'istanbul', url: BASE }]);
   const page = await ctx.newPage();
   const errs: string[] = [];
   page.on('pageerror', (e) => errs.push(e.message));
-  await page.goto(`${BASE}/`, { waitUntil: 'networkidle' });
+  const settle = async () => { await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => undefined); };
+  await page.goto(`${BASE}/`, { waitUntil: 'load', timeout: 90000 });
+  await settle();
   const before = await page.evaluate(() => document.documentElement.lang);
-  await ctx.addCookies([{ name: 'bf-locale', value: 'ru', url: BASE }]);
-  await page.reload({ waitUntil: 'networkidle' });
+  await page.setExtraHTTPHeaders({ 'Accept-Language': ACCEPT.ru });
+  await page.reload({ waitUntil: 'load', timeout: 90000 });
+  await settle();
   const after = await page.evaluate(() => document.documentElement.lang);
-  await page.goto(`${BASE}/feed`, { waitUntil: 'networkidle' });
+  const afterText = await page.evaluate(() => document.body.innerText);
+  await page.goto(`${BASE}/feed`, { waitUntil: 'load', timeout: 90000 });
+  await settle();
   const persisted = await page.evaluate(() => document.documentElement.lang);
-  out.switch = { before, after, persisted, pageErrors: errs.length };
+  out.switch = { method: 'Accept-Language tr→ru + yenileme', before, after, persisted, cyrillicVisible: /[а-яА-Я]/.test(afterText), pageErrors: errs.length };
   console.log(LABEL, 'switch', JSON.stringify(out.switch));
   await browser.close();
   writeFileSync(OUT, JSON.stringify({ label: LABEL, base: BASE, out }, null, 2));
