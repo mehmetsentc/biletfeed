@@ -695,6 +695,41 @@ async function main() {
       `belge başına=${JSON.stringify({ before, after })} toplam=${counter.n}`);
   });
 
+  await scenario(36, 'Anonim ziyaretçide Auth SDK indirilmez; giriş yine çalışır', async () => {
+    if (!isLazy) return ['NOT_APPLICABLE', 'baseline: SDK ilk pakette statik'];
+    const ctx = await newContext(browser);
+    const counter = { n: 0, urls: new Set<string>() };
+    await routeFirebaseChunk(ctx, 'count', counter);
+    const page = await ctx.newPage();
+    const errs: string[] = [];
+    page.on('pageerror', (e) => errs.push(e.message));
+    for (const path of ['/', '/feed', '/etkinlikler']) await gotoSettled(page, path);
+    await page.waitForTimeout(2000);
+    const anonDownloads = counter.n;
+    const loginVisible = (await page.locator('header a[href*="/giris"]:visible').count()) > 0;
+    await loginAndWait(page, s.u1.email);
+    const afterLogin = counter.n;
+    await ctx.close();
+    return ok(anonDownloads === 0 && afterLogin >= 1 && loginVisible && errs.length === 0,
+      `anonim 3 sayfada SDK isteği=0, başlıkta giriş bağlantısı var; giriş formu SDK'yı yükledi (${afterLogin} istek) ve oturum kuruldu`,
+      `anonim=${anonDownloads} girişSonrası=${afterLogin} girişBağlantısı=${loginVisible} hatalar=${errs.join('|').slice(0, 150)}`);
+  });
+
+  await scenario(37, 'Anonim sekme, başka sekmedeki girişi görünür olunca algılar', async () => {
+    if (!isLazy) return ['NOT_APPLICABLE', 'baseline: SDK ilk pakette statik'];
+    const ctx = await newContext(browser);
+    const tabA = await ctx.newPage();
+    await gotoSettled(tabA, '/');
+    const tabB = await ctx.newPage();
+    await loginAndWait(tabB, s.u2.email);
+    await tabA.bringToFront();
+    // headless'ta görünürlük değişmez; gerçek tarayıcıdaki sekme dönüşünü benzet
+    await tabA.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    const got = await waitFor(async () => (await tabA.locator('header button[aria-haspopup="menu"]:visible').count()) > 0, 15000, 250);
+    await ctx.close();
+    return ok(got, 'A sekmesi görünür olunca sunucu oturumunu algıladı, SDK yüklendi ve profil menüsü göründü', 'A sekmesi oturumu algılamadı');
+  });
+
   await scenario(27, 'Yavaş bağlantı', async () => {
     const ctx = await newContext(browser);
     const page = await ctx.newPage();

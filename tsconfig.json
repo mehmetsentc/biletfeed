@@ -23,5 +23,5 @@
     }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
-  "exclude": ["node_modules", "mobile", "mobile-giris", "scripts/auth-e2e/run.ts"]
+  "exclude": ["node_modules", "mobile", "mobile-giris", "scripts/auth-e2e/run.ts", "scripts/auth-e2e/perf-js.ts", "scripts/auth-e2e/i18n-check.ts"]
 }
