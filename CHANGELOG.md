@@ -1,5 +1,17 @@
 # Değişiklik Günlüğü
 
+## 2026-12-08 — GÖREV 06.3 izinli kaynaklar (dal `feat/gorev-06-discovery-engine`, production'a ALINMADI)
+- Kaynak envanteri v2: tür/lisans/atıf/görsel hakkı/kullanıcı onayı; izin teknik etkinleştirmeden ayrı (`sourceGate`, `publishGate`).
+- İzmir BB açık veri adapter'ı (`lib/discovery/adapters/izmir.ts`), CC BY 4.0 atfı, görsel kopyalanmaz; gerçek API fetch_only doğrulaması.
+- Ticketmaster Discovery API adapter'ı (anahtarsız pasif, sayfalama, pencere tabanlı artımlı senkron, kota/önbellek, affiliate yalnız yapılandırılmış tabanla).
+- Devam eden etkinlik (`notEndedWhere`, `isPubliclyListable`), CTA çözümleyici (`lib/events/cta.ts`), kaynak atıf bileşeni, "Fiyat kaynakta".
+- Organizatör satışsız listeleme modları + güvenli link kontrolü; admin editoryal etkinlik API'si (tekilleştirme 409).
+- Admin kaynak merkezi: ayrık durum rozetleri, lisans/izin sütunu; dış linkli dahili etkinlik CTA düzeltmesi.
+- Migration yeniden adlandırma `20261208000000` → `20261210000000` (finansal önek çakışması) + `20261210010000` enum ekleme.
+- Marka: uygulama/mağaza ikonları Neon Lime/siyah, `logo-mono-black` varyantı.
+- Testler: 515 birim, 37 entegrasyon (yerel PostgreSQL), yerel Playwright kontrolleri.
+
+
 ## 2026-12-08 — GÖREV 06.2 keşif motoru sertleştirme (dal `feat/gorev-06-discovery-engine`, production'a ALINMADI)
 - Konum: kanıt öncelikli çözümleyici (`lib/discovery/location.ts`), İstanbul varsayılanı kaldırıldı, konumsuz kayıt → inceleme.
 - Kaynaklar: envanter + izin durumu (`lib/discovery/sources.ts`), güvenli HTTP katmanı (`lib/discovery/http.ts`), kaynak bütçesi/yalıtım, çalıştırma kilidi (`run-lock.ts`), modlar `fetch_only/dry_run/import`.

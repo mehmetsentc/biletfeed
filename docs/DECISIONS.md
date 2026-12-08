@@ -2,6 +2,13 @@
 
 Kalıcı teknik ve ürün kararları. Yeni karar en üste eklenir. Çelişkide en güncel, kullanıcı onaylı karar geçerlidir.
 
+## 2026-12-08 — GÖREV 06.3: izinli kaynaklar
+- **İzin ≠ env.** Bir kaynağın env listesinde olması izin değildir. İzin ve kullanıcı yayın onayı kod içi kaynak kaydında (`lib/discovery/sources.ts`) tutulur, değişikliği commit/inceleme gerektirir. 06.2'deki "`required/unknown` kaynak `DISCOVERY_SOURCES_ENABLED` ile açılabilir" kuralını geçersiz kılar: artık yalnız `granted` kaynak çalışır.
+- **Harici görünürlük kapısı:** harici etkinlik kamuya yalnızca kaynağı izinli + `publishAllowed` + kullanıcı onaylıysa ve etkinlik bitmemişse gösterilir.
+- **Listeleme modları etiket olarak** (`erisim-<mod>`), link `Event.externalUrl`'de; şema değişikliği yapılmadı. Sistem etiketleri kamuya gösterilmez.
+- Lisansı doğrulanmamış görseller kopyalanmaz; açık veride bile görsel hakları ayrıca doğrulanır.
+- Affiliate/izleme linki yalnız resmî programdan alınan tabanla üretilir; uydurma link yok.
+
 ## 2026-12-08 — GÖREV 06.2: etkinlik keşfi
 - **Konum asla varsayılmaz.** Doğrulanamayan konum hiçbir şehre (İstanbul dahil) atanmaz; inceleme kuyruğuna gider. Çok illi bölgeler tek ile çözülmez.
 - **Kaynak izni olmadan kaynak çalışmaz.** İzin durumu `required/unknown` olan kaynak yalnız `DISCOVERY_SOURCES_ENABLED` ile, bilinçli olarak açılır. CAPTCHA/erişim kontrolü aşılmaz; 401/403 `blocked` sayılır.

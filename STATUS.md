@@ -5,10 +5,12 @@
 ## Production durumu (2026-12-08)
 - main = `7835bcb`: iyzico V1 iade hotfix (`f2cd70f`, kart iadesi bayrakla KAPALI), GÖREV 05 marka (`95d5252`), purge-all finansal koruma (`7835bcb`). Üç build'de de "No pending migrations"; health ok; runtime hatası 0. Kayıt: `docs/kb/06-gorev-06-kesif-motoru.md`.
 - main'de DEĞİL: GÖREV 01/02/03 (dal `claude/dazzling-gates-ob9pb1`), finansal migration'lar `20261208000000` / `20261209000000` (BLOCKED). Canlı satış ve otomatik iade kapalı.
-- Geliştirmede: GÖREV 06 keşif motoru (`feat/gorev-06-discovery-engine`, 06.1 + 06.2), production'a ALINMADI. Ayrıntı: KB 06.
+- Geliştirmede: GÖREV 06 keşif motoru (`feat/gorev-06-discovery-engine`, 06.1 + 06.2 + 06.3), production'a ALINMADI. Ayrıntı: KB 06.
+  - **06.3 (izinli kaynaklar):** İzmir BB açık veri adapter'ı — **gerçek API'ye karşı fetch_only ile doğrulandı** (2026-12-08, 2 güncel kayıt, production DB'ye yazılmadı); kullanıcı yayın onayı bekliyor (kodda `approved=false`). Ticketmaster Discovery adapter'ı **UYGULANDI, DOĞRULANMADI** (anahtar yok → pasif; yalnız fixture testleri). Organizatör satışsız listeleme (ücretsiz/dış bilet/rezervasyon/bilgi) ve admin editoryal etkinlik (tekilleştirme 409) **ÇALIŞIYOR (birim + yerel PG entegrasyon + yerel tarayıcı testi)**. Devam eden etkinlik + CTA çözümleyici + kaynak atfı. Uygulama/mağaza ikonları Neon Lime'a çevrildi.
+  - Harici etkinlik herkese yalnızca kaynağı yayın kapısından geçerse görünür (izin + yayın izni + kullanıcı onayı). Şu an hiçbir harici kaynak onaylı değil → kamu sorguları production ile aynı.
   - **UYGULANDI, DOĞRULANMADI (canlı kaynak):** kaynak siteleri bu ortamdan erişilemedi; adaptörler gerçek kaynağa karşı çalıştırılmadı. Tüm ticari kaynaklar izin gerektiriyor → varsayılan olarak hiçbir kaynak çalışmaz.
   - **ÇALIŞIYOR (doğrulandı, birim + yerel PostgreSQL entegrasyon):** İstanbul varsayılanı yok / konumsuz kayıt incelemeye, kilit (eşzamanlı tek tarama), fetch_only/dry_run yazmaz, seans ayrımı, iç etkinlik korunur, eksik taramada güncellik işlem yapmaz, güvenli dış bilet linki, İstanbul saat dilimli keşif ön ayarları.
-  - Migration `20261208000000_discovery_sources_review` (yalnız ekleme) — production benzeri tabanda doğrulandı, production'da uygulanmadı.
+  - Migration'lar `20261210000000_discovery_sources_review` (06.2'deki `20261208000000`'dan finansal önek çakışması nedeniyle yeniden adlandırıldı) + `20261210010000_discovery_open_data_platforms` (enum ekleme) — yalnız ekleme, yerel production benzeri tabanda doğrulandı, production'da uygulanmadı.
   - Merge sonrası production cron'u varsayılan `dry_run` ile içe aktarmayı DURDURUR (bilinçli; bkz. KB 06 release koşulları).
 
 Durum etiketleri: **ÇALIŞIYOR (doğrulandı)** · **UYGULANDI, DOĞRULANMADI** · **KISMİ** · **PLANLI** · **EKSİK** · **BOZUK**

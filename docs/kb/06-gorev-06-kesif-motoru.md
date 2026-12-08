@@ -79,7 +79,7 @@ Yalnız eksiksiz + başarılı taramada; hacim medyanın %50'sinin altına düş
 - Yaklaşan etkinliği olmayan il sayfası `noindex,follow` ve sitemap dışı; DB erişilemezse eski davranış.
 
 ### Veritabanı (migration gerekli)
-`prisma/migrations/20261208000000_discovery_sources_review`: `event_external_sources`, `discovery_review_items`. Yalnız ekleme (CREATE IF NOT EXISTS, FK'ler DO bloğunda). Production benzeri tabanda (main şeması + eski migration'lar uygulanmış) `migrate deploy` ile uygulandı, tekrar çalıştırılabilir, `migrate diff` boş. Tablolar yoksa kod sessizce atlar (P2021).
+`prisma/migrations/20261210000000_discovery_sources_review` (06.3'te `20261208000000`'dan yeniden adlandırıldı, bkz. 06.3): `event_external_sources`, `discovery_review_items`. Yalnız ekleme (CREATE IF NOT EXISTS, FK'ler DO bloğunda). Production benzeri tabanda (main şeması + eski migration'lar uygulanmış) `migrate deploy` ile uygulandı, tekrar çalıştırılabilir, `migrate diff` boş. Tablolar yoksa kod sessizce atlar (P2021).
 
 ### Ortam değişkenleri (06.2)
 | Değişken | Varsayılan | Anlam |
@@ -95,7 +95,7 @@ Yalnız eksiksiz + başarılı taramada; hacim medyanın %50'sinin altına düş
 - Entegrasyon testi iki gerçek hata buldu: tarama işi iç etkinliklerin kategorisini değiştiriyordu (düzeltildi); migration index adı Prisma'nın beklediğinden farklıydı (düzeltildi). Build ayrıca `node:async_hooks`'un istemci paketine sızdığını gösterdi (`fetchHtml` → `lib/scraper/fetch-html.ts`).
 
 ### Production'a alma koşulları
-1. Kullanıcı onayı; `main` merge = production deploy + migration (`20261208000000`, yalnız ekleme). Öncesinde Neon yedek/restore noktası.
+1. Kullanıcı onayı; `main` merge = production deploy + migration'lar (`20261210000000` + `20261210010000`, yalnız ekleme). Öncesinde Neon yedek/restore noktası.
 2. Merge sonrası varsayılan mod `dry_run` olduğu ve hiçbir kaynağın izni olmadığı için **production cron yeni etkinlik içe aktarmayı durdurur**. Bu bilinçli bir karardır; içe aktarma için kaynak izni + `DISCOVERY_SOURCES_ENABLED` + `DISCOVERY_IMPORT_MODE=import` ayrı onay ister.
 3. `DISCOVERY_FRESHNESS_MODE=apply` ayrı onay.
 4. Gerçek kaynak doğrulaması (ağ erişimi olan ortamda, izinli kaynakla) yapılmadan "çalışan kaynak" denmez.
@@ -103,4 +103,120 @@ Yalnız eksiksiz + başarılı taramada; hacim medyanın %50'sinin altına düş
 ### Açık
 - Gerçek kaynak doğrulaması BLOCKED (bu ortamdan siteler erişilemez).
 - İzinler: tüm ticari kaynaklar yazılı izin / iş ortaklığı gerektiriyor.
-- Biletix Discovery API adaptörü ve İzmir açık veri adaptörü yazılmadı.
+- Biletix Discovery API adaptörü ve İzmir açık veri adaptörü → 06.3'te yazıldı.
+
+## GÖREV 06.3 — İzinli kaynaklar: açık veri, iş ortağı API'si, organizatör ve editoryal giriş (bu dal, production'a ALINMADI)
+
+İlke: yeni kazıyıcı yok. Yalnızca **izinli** kaynaklar: açık veri (lisanslı), resmî iş ortağı API'si, organizatör gönderimi, admin editoryal girişi.
+
+### Kaynak envanteri v2 (`lib/discovery/sources.ts`)
+- Her kaynak: `kind` (OPEN_DATA / PARTNER_API / ORGANIZER_SUBMISSION / MANUAL_EDITORIAL / COMMERCIAL_SITE), resmî URL, `legal` (lisans, ticari kullanım, atıf metni+linkleri, görsel hakkı, saklama, son doğrulama tarihi/yöntemi), `technicalAccess`, `credentialsEnv`, `publishAllowed`, `userApproval`.
+- **İzin ≠ etkinleştirme.** `sourceGate`: izin `granted` olmalı; `DISCOVERY_SOURCES_ENABLED` / `DISCOVERY_SOURCES` yalnız teknik anahtardır, izin yerine geçmez. Kimlik bilgisi ayrıca kontrol edilir.
+- **Yayın kapısı** `publishGate` = izin + `publishAllowed` + `userApproval.approved`. Kodda İzmir ve Ticketmaster `approved=false` → import modunda bile etkinlik yazılmaz (`approvalBlocked`).
+- Harici etkinlikler yalnızca kaynağı yayın kapısından geçiyorsa herkese görünür (`publishableExternalPlatforms`, `buildPublicListingFilter`). Onaylı kaynak yokken sorgular 06.2 ile aynıdır.
+
+### İzmir BB açık veri pilotu (`lib/discovery/adapters/izmir.ts`)
+- API: `https://openapi.izmir.bel.tr/api/ibb/kultursanat/etkinlikler` (liste) + `/etkinlik/{id}` (detay, seanslar). zod sözleşmesi, null-güvenli; kaynak etkinlik kimliği saklanır.
+- Lisans: CC BY 4.0 (İzmir BB Açık Veri Lisansı, resmî sayfa 2026-12-08 okundu). Ticari kullanım serbest, atıf zorunlu.
+- Atıf (`components/events/event-source-attribution.tsx`): "Etkinlik verileri: İzmir Büyükşehir Belediyesi Açık Veri Portalı — CC BY 4.0. Veriler BiletFeed tarafından biçimlendirilmiştir…" + veri seti ve lisans linkleri + "resmî ortağı değildir" notu.
+- Görseller: hakları doğrulanmadı (afişler kultursanat.izmir.bel.tr'de, sanatçı/organizatör hakları olabilir) → **kopyalanmaz**, kategori varsayılan görseli.
+- Mekan/ilçe: "İlçe Çok Amaçlı Salonlar" gibi toplu adlar tek mekana/ilçeye atanmaz; konum kanıtı yoksa inceleme kuyruğu.
+- **Gerçek API doğrulaması (fetch_only, salt okuma, production DB yok):** `scripts/discovery/fetch-only.ts` ile 2026-12-08'de canlı liste **2 güncel kayıt** döndürdü; zod sözleşmesi geçti. Bilinmeyen kimlik detayı 200 + tüm alanlar null döner (adapter atlar). Etkinlik sayfası URL biçimi (SPA) doğrulanamadı → `eventPageVerified=false`, resmî sayfa linki yalnızca API verirse.
+
+### Ücretsiz / biletsiz / devam eden etkinlikler
+- CTA çözümleyici `lib/events/cta.ts` (`resolveEventCta`): Bilet Al · Ücretsiz Etkinlik · Rezervasyon Yap · Resmî Etkinlik Sayfası · Etkinliği İncele. Link **uydurulmaz**; dış linkte "BiletFeed ödeme almaz / satıcı değildir" notu; fiyat yoksa "Fiyat kaynakta".
+- Zaman: `lib/discovery/event-timing.ts` (Europe/Istanbul) — yaklaşan / devam eden / bitmiş / çok günlü / uzun sergi / seanslı. Saat yoksa saat uydurulmaz.
+- `notEndedWhere(now)` = `endDate >= now OR startDate >= now`. Harici etkinlikte listeleme kuralı "bitmemiş" (devam eden sergi görünür); iç satışlar hâlâ `isUpcomingEvent`.
+
+### Ticketmaster Discovery API (`lib/discovery/adapters/ticketmaster.ts`)
+- Anahtar yoksa **pasif** (`credentials_required`). `countryCode=TR`; tüm etkinliklerin Biletix olduğu varsayılmaz (sağlayıcı etiketi `saglayici-*`).
+- Sayfalama (`size*page < 1000` derin sayfa sınırı), artımlı senkron: API'de `updatedSince` yok → `startDateTime…endDateTime` penceresi + kaynak kimliği. Asgari istek aralığı, önbellek, günlük kota, zaman aşımı/yeniden deneme (yalnız okuma).
+- İptal/ertelenmiş/TBA/TR dışı atlanır; yalnız TRY fiyat aralığı; satış kapalıysa link yok.
+- Affiliate linki **yalnızca** yapılandırılmış Impact tabanıyla (`TICKETMASTER_AFFILIATE_BASE`); yoksa resmî URL, sahte izleme linki yok. Hata mesajlarında anahtar maskelenir (`redactUrl`).
+- Env (yalnız isimler): `TICKETMASTER_API_KEY`, `TICKETMASTER_API_BASE`, `TICKETMASTER_PAGE_SIZE`, `TICKETMASTER_MAX_PAGES`, `TICKETMASTER_WINDOW_DAYS`, `TICKETMASTER_MIN_INTERVAL_MS`, `TICKETMASTER_CACHE_TTL_SEC`, `TICKETMASTER_DAILY_QUOTA`, `TICKETMASTER_AFFILIATE_BASE`. Varsayılan kota 5000/gün, 2–5 istek/sn (resmî doküman).
+- Koşullar: içerik makul süreden uzun saklanmaz; hak sahibi isterse 24 saatte kaldırılır; ticari gelir yalnızca affiliate sözleşmesiyle.
+- Test: sentetik fixture'lar (`ticketmaster-page0/1.json`), 17 birim testi. **Gerçek yanıtla doğrulanmadı** (anahtar yok).
+
+### Diğer açık veri kaynakları (araştırma, 2026-12-08)
+| Kaynak | Bulgu | Karar |
+|---|---|---|
+| İBB Açık Veri (data.ibb.gov.tr, Kültür Daire Bşk.) | İBB Açık Veri Lisansı; veri setleri çoğunlukla **istatistik** (etkinlik tür/sayıları XLSX, Bulgur Palas, Şehir Tiyatroları, kütüphane sayıları) — canlı takvim değil | Eklenmedi (istatistik etkinlik kaynağı sayılmaz) |
+| kultursanat.istanbul | Lisanslı açık veri/API bulunamadı | Eklenmedi; izin gerekli |
+| Ankara BB (acikveri.ankara.bel.tr, kultursanat.ankara.bel.tr) | Etkinlik için açık API/lisanslı veri seti bulunamadı | Eklenmedi |
+| Kadıköy Bld. açık veri | Yeldeğirmeni Sanat Merkezi etkinlik/katılımcı **sayıları** | Eklenmedi (istatistik) |
+| İzmir BB eski CSV (acikveri.bizizmir.com "kultur-sanat-etkinlikleri") | Son güncelleme 2021 → tarihsel | API sürümü kullanıldı |
+| Kültür ve Turizm Bakanlığı / Devlet Tiyatroları | Açık etkinlik veri seti/API bulunamadı (veriseti.gov.tr doğrudan doğrulanamadı) | Eklenmedi; resmî talep yazılabilir |
+Ticari bilet siteleri (Bubilet, Passo, Biletino, Biletinial, Bugece, Mobilet): kullanım koşulları otomatik erişimi/kopyalamayı yazılı izin olmadan yasaklıyor → yalnızca yazılı iş ortaklığıyla. Biletix için tek resmî kanal Ticketmaster affiliate + Discovery API.
+
+### Organizatör satışsız listeleme (`lib/events/listing-mode.ts`)
+- Akış: Organizatör → Etkinlik ekle (yeni "Satış şekli" bölümü) → editoryal onay → yayın. Yeni panel yok.
+- Modlar: `sell` (mevcut satış, canlı satış kapalı kalır) · `free_entry` · `external_ticket` · `reservation` · `info`. Mod `erisim-<mod>` etiketi olarak, link `Event.externalUrl`'de saklanır; `listingType` iç kalır (şema değişikliği yok).
+- Satışsız modda bilet türü oluşturulmaz. Kullanıcı `erisim-*` etiketi giremez; güncellemede sistem etiketleri korunur.
+- `checkOrganizerLink`: yalnız https; kimlik bilgisi, standart dışı port, IP, özel ağ, punycode, kısaltıcı, biletfeed alanı, yönlendirme parametresi ve aşırı uzunluk reddedilir (taklit/oltalama önlemi).
+- Bilinen ürün kararı: onay sonrası organizatör içerik düzenlemeleri yeniden onaysız yayına girer (3f503ae, mevcut davranış). Satış şekli etiketleri korunur.
+
+### Admin editoryal etkinlik (`lib/services/editorial-events.ts`, `POST /api/admin/events`)
+- `events.manage` izni + `guardAdminMutation` (aynı köken). Alanlar: ad, sanatçı, il+ilçe, mekan, organizatör, başlangıç/bitiş, kategori, seanslar, fiyat/ücretsiz, dış bilet linki, resmî kaynak, görsel izni, editoryal açıklama, yayın durumu.
+- `sell` modu editoryalde yok; görsel yalnızca hak beyanıyla. Tekilleştirme: olası kopya varsa **409 + adaylar**; `confirmDuplicate` ile bilinçli geçiş. Denetim izi `seo.editorial`.
+
+### Mevcut harici etkinliklere geçiş planı
+1. Silme yok. Finansal ilişkili (sipariş/bilet) hiçbir kayıt silinmez.
+2. Harici etkinlikler 06.2'de de kamu listelerinde/detayda gösterilmiyordu (sorgular `listingType: 'internal'`). 06.3 bunu yalnızca yayın kapısı açık kaynaklar için açar; diğerleri DB'de kalır, admin görür, herkese gösterilmez.
+3. İzinsiz kaynaktan yeni toplama yapılmaz (`sourceGate`).
+4. Bayat kayıt: güncellik planı `dry_run` (yalnız rapor); `DISCOVERY_FRESHNESS_MODE=apply` ayrı onay.
+5. Doğrulanamayan link: dış CTA yalnızca güvenli link kontrolünden geçerse; aksi halde "Etkinliği İncele".
+
+### Çalıştırma modları ve kilit
+- `dry_run` / `fetch_only`: **yalnızca `scrape_runs` satırı** yazılır; etkinlik/mekan/şehir/kategori/organizatör/bilet türü/kaynak tablolarında değişiklik yok (entegrasyon testi sayaçlarla doğrular).
+- Kilit: `pg_advisory_xact_lock` yalnızca kısa "kontrol + running satırı ekle" işleminde tutulur; `scrape_runs` 'running' satırı 10 dk kira (lease) işlevi görür. İşlem kapsamlı kilit PgBouncer/Neon havuzuyla güvenlidir (oturum kilidi kullanılmaz).
+
+### Migration'lar (yalnız ekleme)
+| Dosya | SHA256 | Satır |
+|---|---|---|
+| `20261210000000_discovery_sources_review/migration.sql` | `91bbe62b97a20eedfea3ded7c167155b8afebbd0eb717c7991c56cdb198fac34` | 61 |
+| `20261210010000_discovery_open_data_platforms/migration.sql` | `579d6ef284e7b12f256887c197be0f87e8ab960283ddcd970d7f7fa13f5ab17a` | 6 |
+
+- Yeniden adlandırma: 06.2'deki `20261208000000_discovery_sources_review`, finansal dalın `20261208000000_payment_captures_and_refunds` (BLOCKED) ile aynı öneki taşıyordu → `20261210000000`. Hiçbir ortamda uygulanmadığından güvenli. Finansal `20261209000000_provider_reconciliation` da BLOCKED; keşif migration'ları ondan sonra sıralanır.
+- İkinci migration: `ALTER TYPE "ExternalPlatform" ADD VALUE IF NOT EXISTS 'IZMIR_ACIK_VERI'` / `'TICKETMASTER'` (tekrar çalıştırılabilir).
+- Yerel PostgreSQL'de main şeması (son migration `20260916150000`) üzerine `migrate deploy` + `migrate diff` boş (exit 0).
+
+### Admin ekranları ve tarayıcı testi
+- `/admin/etkinlikler/kaynaklar`: ayrık durum rozetleri (Teknik olarak hazır · Açık lisans doğrulandı · API anahtarı bekliyor · Kullanım izni bekliyor · Gerçek kaynak testi bekliyor · Pasif · İnceleme bekliyor · Aktif) + "Lisans / izin" sütunu. `/admin/etkinlikler/kapsama`: IZMIR_ACIK_VERI ve TICKETMASTER sütunları.
+- Yerel Playwright (yerel PostgreSQL, sentetik veri): anonim → /giris; rozetler beklenen; boş gövde 400, çapraz köken 403, editoryal kopya 409, kötü link 400; ücretsiz sergi "Ücretsiz Etkinlik"; harici konser "Bilet Al" (`_blank`, `nofollow`, "ödeme almaz" notu); onaysız İzmir etkinliği 404; sistem etiketleri gizli. Bulunan hata (iç etkinlikte dış link CTA'sı görünmüyordu) düzeltildi.
+
+### İş ortaklığı e-postası şablonu (GÖNDERİLMEDİ — yalnızca şablon)
+Gönderim kullanıcı kararıdır; kaynak başına alıcı ve koşullar doğrulanmalı.
+
+> Sayın Yetkili,
+>
+> Türkiye genelinde etkinlik keşfi, organizatör yönetimi ve dijital biletleme alanlarında faaliyet gösteren Biletfeed.com olarak platformunuzla karşılıklı fayda sağlayabilecek bir iş ortaklığı geliştirmek istiyoruz.
+>
+> Biletfeed, kullanıcıların farklı şehirlerde düzenlenen konser, festival, tiyatro, kültür-sanat ve eğlence etkinliklerini merkezi bir platform üzerinden keşfetmesini amaçlamaktadır.
+>
+> İş ortaklığımız kapsamında, platformunuzda satışta bulunan etkinliklerin izinli bir veri entegrasyonu aracılığıyla Biletfeed üzerinde listelenmesini ve bilet satın almak isteyen ziyaretçilerin doğrudan resmî satış sayfalarınıza yönlendirilmesini hedefliyoruz.
+>
+> Bu doğrultuda aşağıdaki konularda bilgi almak isteriz:
+> - Etkinlik verilerinin API, XML, JSON veya diğer veri paylaşım yöntemleriyle sağlanması.
+> - Etkinlik bilgilerinin ve görsellerinin kullanım koşulları.
+> - Affiliate veya yönlendirme iş ortaklığı programları.
+> - Satış ve yönlendirme takibi.
+> - Potansiyel komisyon ve ticari iş birliği modelleri.
+>
+> Amacımız, platformunuzun satış süreçlerine müdahale etmek değil, etkinliklerinize ek görünürlük kazandırmak ve yeni potansiyel müşteriler yönlendirmektir.
+>
+> Konuyla ilgili değerlendirmelerinizi ve mevcut iş ortaklığı seçeneklerinizi paylaşmanızı rica ederiz.
+>
+> Saygılarımızla,
+> Biletfeed İş Geliştirme
+> Web: https://biletfeed.com · E-posta: destek@biletfeed.com
+
+### Marka (06.3)
+- `biletfeed_App_icon.png` ve `playstore-assets/biletfeed_icon_512.png`: geometri korunarak #000000 zemin + #D9F61A bilet/B (`scripts/brand/recolor-app-icons.py`); orijinaller `*-orange-original.png`. Mağazaya yükleme yapılmadı.
+- Açık zemin için `public/brand/logo-mono-black(.png|-sm.png)` — `logo-dark` ile birebir aynı alfa (geometri), tamamen siyah (`scripts/brand/generate-logo-mono.py`). Mevcut logolar ve hareketli-B favicon değişmedi; kullanım yerleri değiştirilmedi (marka kararı).
+
+### Production'a alma koşulları (06.3)
+1. Kullanıcı onayı + Neon yedek/restore noktası; `main` merge = production deploy + iki migration.
+2. Merge sonrası onaylı harici kaynak olmadığı için kamu sorguları bugünkü production ile aynıdır (yalnız dahili etkinlikler) ve cron içe aktarmaz (bilinçli).
+3. İzmir için: kodda `userApproval.approved=true` (kullanıcı kararı) + `DISCOVERY_SOURCES_ENABLED` + önce Preview/izole DB'de `fetch_only` → `dry_run` raporu → `DISCOVERY_IMPORT_MODE=import` ayrı onay.
+4. Ticketmaster: affiliate kabulü + `TICKETMASTER_API_KEY` + `fetch_only` gerçek yanıt doğrulaması + onay.
+5. `DISCOVERY_FRESHNESS_MODE=apply` ayrı onay.

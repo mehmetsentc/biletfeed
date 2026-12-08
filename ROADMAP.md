@@ -16,15 +16,18 @@
 - [ ] **GÖREV 03** — iyzico ödeme mutabakat sistemi
 - [ ] **GÖREV 04** — Baseline migration ve şema güvenliği
 - [x] **GÖREV 05** — Marka kimliği ve merkezi design system standardizasyonu — production `95d5252` (açık: açık temada logo "feed" kontrastı, marka kararı)
-- [~] **GÖREV 06** — Türkiye geneli etkinlik keşif motoru (harici etkinlik toplama, güncelleme, doğrulama) — 06.1 + 06.2 dalda (KB 06), production'a alınmadı
+- [~] **GÖREV 06** — Türkiye geneli etkinlik keşif motoru (harici etkinlik toplama, güncelleme, doğrulama) — 06.1 + 06.2 + 06.3 dalda (KB 06), production'a alınmadı
   - [x] 81 il sözlüğü, yazma öncesi doğrulama, güvenli güncellik planı (`dry_run`)
   - [x] İstanbul varsayılanı kaldırıldı (kanıt öncelikli konum, konumsuz → inceleme); kaynak bütçesi, yalıtım, kilit, çalışma modları
   - [x] Admin kaynak kontrol merkezi + kapsama raporu (81 il × kategori × platform); güvenli dış bilet linki; İstanbul saat dilimli ön ayarlar
-  - [ ] Production release: migration `20261208000000` + kullanıcı onayı (merge sonrası cron `dry_run` → içe aktarma durur)
-  - [ ] Kaynak izinleri (yazılı izin / iş ortaklığı); Biletix Discovery API (affiliate) adaptörü; İzmir BB açık veri adaptörü
-  - [ ] Gerçek kaynak doğrulaması (ağ erişimi olan izole ortam, izinli kaynak)
+  - [x] 06.3: kaynak envanteri v2 (izin ≠ etkinleştirme, yayın kapısı), İzmir BB açık veri adapter'ı (fetch_only gerçek API doğrulaması), Ticketmaster adapter'ı (anahtarsız pasif), devam eden etkinlik + CTA + atıf, organizatör satışsız listeleme, admin editoryal etkinlik, rozetli admin kaynak merkezi
+  - [ ] Production release: migration'lar `20261210000000` + `20261210010000` + kullanıcı onayı (merge sonrası cron `dry_run` → içe aktarma durur)
+  - [ ] İzmir yayın onayı (kodda `userApproval.approved`) + `DISCOVERY_SOURCES_ENABLED`; önce izole DB'de `dry_run` raporu
+  - [ ] Ticketmaster affiliate (Impact) başvurusu + `TICKETMASTER_API_KEY` + gerçek yanıt doğrulaması (TR kapsamı / Biletix)
+  - [ ] Ticari kaynaklarla yazılı iş ortaklığı (şablon e-posta KB 06'da, gönderilmedi)
+  - [ ] İzmir etkinlik sayfası URL biçimi doğrulaması (kultursanat.izmir.bel.tr SPA)
   - [ ] `DISCOVERY_IMPORT_MODE=import` ve `DISCOVERY_FRESHNESS_MODE=apply` — temiz `dry_run` raporlarından sonra, ayrı onayla
-- [ ] **Küçük marka işi (GÖREV 05 artığı):** açık temada logo varyantı ("feed" kontrastı) güncellenmedi; depo kökündeki `biletfeed_App_icon.png` (1000²) ve `playstore-assets/biletfeed_icon_512.png` hâlâ eski turuncu (ort. renk ≈ #FB7B3D). Kodda referans yok; mağaza/uygulama ikonu olarak kullanılıyorsa Neon Lime ile yeniden üretilmeli (`scripts/brand/generate-favicons.py` geometrisi).
+- [x] **Küçük marka işi (GÖREV 05 artığı):** uygulama/mağaza ikonları Neon Lime/siyah (orijinaller `*-orange-original.png`), açık zemin için `logo-mono-black` eklendi (06.3 dalı). Açık: açık temada hangi logonun kullanılacağı marka kararı; mağazaya yükleme yapılmadı.
 - [ ] **GÖREV 07** — Feed ve AI haber ajanının yeniden aktifleştirilmesi
 - [ ] **GÖREV 08** — Mobil, masaüstü, SEO, erişilebilirlik ve performans denetimi
 
