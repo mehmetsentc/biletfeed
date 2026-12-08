@@ -13,12 +13,13 @@ import { gzipSync } from 'node:zlib';
 const NEXT_DIR = join(process.cwd(), '.next');
 
 /** Rota anahtarı (app-build-manifest) → KiB (gzip) */
+  // GÖREV 08.1 sonrası ölçüm: 217/212/211/210/212 KiB — ~%8 pay bırakıldı (önce 295/290).
 const BUDGETS_KIB: Record<string, number> = {
-  '/(site)/(home)/page': 295,
-  '/(site)/etkinlik/[slug]/page': 290,
-  '/(site)/feed/page': 290,
-  '/(site)/feed/[slug]/page': 290,
-  '/(site)/etkinlikler/page': 290
+  '/(site)/(home)/page': 235,
+  '/(site)/etkinlik/[slug]/page': 230,
+  '/(site)/feed/page': 230,
+  '/(site)/feed/[slug]/page': 230,
+  '/(site)/etkinlikler/page': 230
 };
 
 const LAYOUTS = ['/layout', '/(site)/layout'];
