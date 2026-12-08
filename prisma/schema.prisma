@@ -108,6 +108,10 @@ enum ExternalPlatform {
   BILETIMO
   PASSO
   GECCE
+  /// GÖREV 06.3 — İzmir BB açık veri (CC BY 4.0)
+  IZMIR_ACIK_VERI
+  /// GÖREV 06.3 — Ticketmaster Discovery API (affiliate; anahtar gerekli)
+  TICKETMASTER
 }
 
 enum ScrapeRunStatus {

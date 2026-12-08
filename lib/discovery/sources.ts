@@ -31,7 +31,43 @@ export type SourceStatus =
 
 export type PermissionState = 'granted' | 'required' | 'unknown' | 'not_applicable';
 
-export type SourceMethod = 'html_jsonld' | 'internal_api' | 'official_api' | 'open_data' | 'none';
+export type SourceMethod = 'html_jsonld' | 'internal_api' | 'official_api' | 'open_data' | 'internal' | 'none';
+
+/**
+ * GÖREV 06.3 — kaynak türü. Bilet platformu (izinsiz tarama adayı) dışındaki
+ * türler: resmî açık veri, sözleşmeli/resmî API, organizatör gönderimi,
+ * editoryal (admin) giriş.
+ */
+export type SourceKind = 'OPEN_DATA' | 'PARTNER_API' | 'ORGANIZER_SUBMISSION' | 'MANUAL_EDITORIAL' | 'TICKET_PLATFORM';
+
+export type CommercialUse = 'allowed' | 'not_allowed' | 'contract_required' | 'unknown';
+export type ImageRights = 'granted' | 'not_granted' | 'per_item' | 'unknown';
+/** Teknik erişim: gerçek kaynağa karşı doğrulandı mı? */
+export type TechnicalAccess = 'verified' | 'not_verified' | 'blocked' | 'credentials_required' | 'not_applicable';
+
+/** Hukuki/lisans kaydı — teknik etkinleştirmeden bağımsız */
+export interface SourceLegal {
+  license: string | null;
+  licenseUrl: string | null;
+  commercialUse: CommercialUse;
+  attributionRequired: boolean;
+  /** Kullanıcıya gösterilecek atıf metni (zorunluysa) */
+  attributionText: string | null;
+  attributionLinks: readonly { label: string; url: string }[];
+  imageRights: ImageRights;
+  /** Veri saklama / önbellek koşulu */
+  retention: string;
+  /** Son doğrulama tarihi (YYYY-MM-DD) ve yöntemi */
+  verifiedAt: string | null;
+  verifiedBy: 'official_page' | 'search_snippet' | null;
+}
+
+/** Kullanıcının (proje sahibi) yayın onayı — kodda kayıtlı, commit ile değişir */
+export interface SourceApproval {
+  approved: boolean;
+  approvedAt: string | null;
+  note: string;
+}
 
 export interface SourceLimits {
   /** Kaynağın toplam süre bütçesi (ms) */
@@ -51,8 +87,19 @@ export interface SourceDefinition {
   homepage: string;
   /** Kod durumu (izin ayrı alanda) */
   status: SourceStatus;
+  /** Veri kullanım izni (hukuki). `granted` değilse kaynak hiç çalışmaz. */
   permission: PermissionState;
   method: SourceMethod;
+  kind: SourceKind;
+  legal: SourceLegal;
+  technicalAccess: TechnicalAccess;
+  /** Gerekli sunucu tarafı kimlik bilgisi (yalnız env adı; değer asla kodda) */
+  credentialsEnv: string | null;
+  /** Yayınlama yetkisi: kaynaktan gelen kayıt yayına çıkabilir mi */
+  publishAllowed: boolean;
+  userApproval: SourceApproval;
+  /** Kaynağın etkinlik sayfası URL biçimi canlı doğrulandı mı (değilse kullanıcıya link gösterilmez) */
+  eventPageVerified: boolean;
   adapterFile: string | null;
   allowedHosts: readonly string[];
   limits: SourceLimits;
@@ -75,6 +122,33 @@ const DEFAULT_LIMITS: SourceLimits = {
   concurrency: 4
 };
 
+const NO_APPROVAL: SourceApproval = { approved: false, approvedAt: null, note: 'Kullanıcı yayın onayı yok' };
+
+/** İzinsiz bilet platformları için ortak hukuki kayıt */
+function platformLegal(verifiedAt: string | null, by: SourceLegal['verifiedBy'] = 'search_snippet'): SourceLegal {
+  return {
+    license: null,
+    licenseUrl: null,
+    commercialUse: 'contract_required',
+    attributionRequired: false,
+    attributionText: null,
+    attributionLinks: [],
+    imageRights: 'not_granted',
+    retention: 'Sözleşme olmadan veri toplanmaz / saklanmaz',
+    verifiedAt,
+    verifiedBy: by
+  };
+}
+
+const PLATFORM_COMMON = {
+  kind: 'TICKET_PLATFORM' as const,
+  technicalAccess: 'not_verified' as const,
+  credentialsEnv: null,
+  publishAllowed: false,
+  userApproval: NO_APPROVAL,
+  eventPageVerified: false
+};
+
 export const SOURCE_REGISTRY: readonly SourceDefinition[] = [
   {
     id: 'bubilet',
@@ -84,6 +158,8 @@ export const SOURCE_REGISTRY: readonly SourceDefinition[] = [
     status: 'PERMISSION_REQUIRED',
     permission: 'required',
     method: 'html_jsonld',
+    ...PLATFORM_COMMON,
+    legal: platformLegal('2026-12-08'),
     adapterFile: 'lib/scraper/platforms/index.ts (bubiletAdapter) + lib/scraper/detail-page.ts',
     allowedHosts: ['bubilet.com.tr'],
     limits: { ...DEFAULT_LIMITS, budgetMs: 110_000 },
@@ -107,6 +183,8 @@ export const SOURCE_REGISTRY: readonly SourceDefinition[] = [
     status: 'PERMISSION_REQUIRED',
     permission: 'required',
     method: 'internal_api',
+    ...PLATFORM_COMMON,
+    legal: platformLegal('2026-12-08'),
     adapterFile: 'lib/scraper/platforms/passo.ts',
     allowedHosts: ['passo.com.tr'],
     limits: { ...DEFAULT_LIMITS, budgetMs: 45_000, maxRequests: 10 },
@@ -130,6 +208,8 @@ export const SOURCE_REGISTRY: readonly SourceDefinition[] = [
     status: 'PERMISSION_REQUIRED',
     permission: 'required',
     method: 'html_jsonld',
+    ...PLATFORM_COMMON,
+    legal: platformLegal('2026-12-08'),
     adapterFile: 'lib/scraper/platforms/index.ts (biletinoAdapter) + lib/scraper/platforms/biletino.ts',
     allowedHosts: ['biletino.com'],
     limits: { ...DEFAULT_LIMITS, budgetMs: 70_000, maxRecords: 100 },
@@ -149,6 +229,8 @@ export const SOURCE_REGISTRY: readonly SourceDefinition[] = [
     status: 'API_AVAILABLE',
     permission: 'required',
     method: 'official_api',
+    ...PLATFORM_COMMON,
+    legal: platformLegal('2026-12-08'),
     adapterFile: 'lib/scraper/platforms/biletix.ts (eski HTML adaptörü — kayıtlı değil)',
     allowedHosts: ['biletix.com', 'app.ticketmaster.com'],
     limits: { ...DEFAULT_LIMITS },
@@ -171,6 +253,8 @@ export const SOURCE_REGISTRY: readonly SourceDefinition[] = [
     status: 'INACTIVE',
     permission: 'unknown',
     method: 'none',
+    ...PLATFORM_COMMON,
+    legal: platformLegal('2026-12-08'),
     adapterFile: 'lib/scraper/platforms/index.ts (biletimoAdapter — devre dışı)',
     allowedHosts: ['biletimo.com'],
     limits: { ...DEFAULT_LIMITS },
@@ -192,6 +276,8 @@ export const SOURCE_REGISTRY: readonly SourceDefinition[] = [
     status: 'NOT_IMPLEMENTED',
     permission: 'not_applicable',
     method: 'none',
+    ...PLATFORM_COMMON,
+    legal: platformLegal('2026-12-08'),
     adapterFile: null,
     allowedHosts: ['gecce.com'],
     limits: { ...DEFAULT_LIMITS },
@@ -210,6 +296,8 @@ export const SOURCE_REGISTRY: readonly SourceDefinition[] = [
     status: 'NOT_IMPLEMENTED',
     permission: 'required',
     method: 'none',
+    ...PLATFORM_COMMON,
+    legal: platformLegal('2026-12-08'),
     adapterFile: null,
     allowedHosts: ['biletinial.com'],
     limits: { ...DEFAULT_LIMITS },
@@ -228,6 +316,8 @@ export const SOURCE_REGISTRY: readonly SourceDefinition[] = [
     status: 'NOT_IMPLEMENTED',
     permission: 'required',
     method: 'none',
+    ...PLATFORM_COMMON,
+    legal: platformLegal('2026-12-08'),
     adapterFile: null,
     allowedHosts: ['bugece.co'],
     limits: { ...DEFAULT_LIMITS },
@@ -246,6 +336,8 @@ export const SOURCE_REGISTRY: readonly SourceDefinition[] = [
     status: 'NOT_IMPLEMENTED',
     permission: 'unknown',
     method: 'none',
+    ...PLATFORM_COMMON,
+    legal: platformLegal('2026-12-08'),
     adapterFile: null,
     allowedHosts: ['mobilet.com'],
     limits: { ...DEFAULT_LIMITS },
@@ -258,21 +350,164 @@ export const SOURCE_REGISTRY: readonly SourceDefinition[] = [
   },
   {
     id: 'izmir-acik-veri',
-    label: 'İzmir BB Açık Veri (kültür-sanat etkinlikleri)',
-    platform: null,
-    homepage: 'https://acikveri.bizizmir.com',
-    status: 'CONFIGURATION_REQUIRED',
+    label: 'İzmir BB Açık Veri — Kültür Sanat Etkinlikleri',
+    platform: 'IZMIR_ACIK_VERI',
+    homepage: 'https://acikveri.bizizmir.com/tr/dataset/kultur-sanat-etkinlikleri',
+    status: 'ACTIVE',
     permission: 'granted',
     method: 'open_data',
-    adapterFile: null,
-    allowedHosts: ['acikveri.bizizmir.com'],
+    kind: 'OPEN_DATA',
+    legal: {
+      license: 'CC BY 4.0 (İzmir Büyükşehir Belediyesi Açık Veri Lisansı)',
+      licenseUrl: 'https://acikveri.bizizmir.com/tr/license',
+      commercialUse: 'allowed',
+      attributionRequired: true,
+      attributionText: 'Etkinlik verileri: İzmir Büyükşehir Belediyesi Açık Veri Portalı — CC BY 4.0. Veriler BiletFeed tarafından biçimlendirilmiştir (HTML temizleme, kısaltma, kategori/il eşlemesi).',
+      attributionLinks: [
+        { label: 'Veri seti', url: 'https://acikveri.bizizmir.com/tr/dataset/kultur-sanat-etkinlikleri' },
+        { label: 'Lisans', url: 'https://acikveri.bizizmir.com/tr/license' }
+      ],
+      // Lisans "bu site altındaki materyaller" içindir; afişler kultursanat.izmir.bel.tr
+      // üzerinde, sanatçı/organizatör hakları olabilir → kopyalanmaz.
+      imageRights: 'unknown',
+      retention: 'Lisans saklamayı kısıtlamaz; kaynakta kaybolan kayıt güncellik kuralıyla taslağa alınır',
+      verifiedAt: '2026-12-08',
+      verifiedBy: 'official_page'
+    },
+    technicalAccess: 'verified',
+    credentialsEnv: null,
+    publishAllowed: true,
+    userApproval: { approved: false, approvedAt: null, note: 'Pilot: production içe aktarma için kullanıcı onayı bekleniyor' },
+    eventPageVerified: false,
+    adapterFile: 'lib/discovery/adapters/izmir.ts',
+    allowedHosts: ['openapi.izmir.bel.tr'],
+    limits: { ...DEFAULT_LIMITS, budgetMs: 40_000, requestTimeoutMs: 12_000, maxRequests: 80, maxRecords: 300, concurrency: 2 },
+    fieldCoverage: ['başlık', 'tür', 'başlangıç/bitiş', 'seanslar (detay)', 'etkinlik merkezi', 'ücretsiz mi', 'bilet linki (varsa)', 'kısa açıklama'],
+    updateMechanism: 'Resmî JSON API: /api/ibb/kultursanat/etkinlikler (güncel liste) + /etkinlik/{id} (detay, seanslar). Portal: günlük güncelleme.',
+    termsSummary:
+      'Aksi belirtilmedikçe CC BY 4.0: atıf vermek kaydıyla ticari dahil kopyalama/uyarlama serbest; mümkünse lisansa bağlantı. Veri seti sayfasında özel koşul yok (2026-12-08 resmî sayfa okundu).',
+    termsUrl: 'https://acikveri.bizizmir.com/tr/license',
+    issues: [
+      'Liste 2026-12-08 itibarıyla 2 güncel kayıt döndürdü (kapsam küçük)',
+      'Detayda bilinmeyen kimlik için 200 + tüm alanlar null döner',
+      '"İlçe Çok Amaçlı Salonlar" gibi toplu mekan adları tek mekana/ilçeye atanmaz',
+      'Etkinlik sayfası URL biçimi (kultursanat.izmir.bel.tr/Etkinlikler/{slug}) SPA nedeniyle doğrulanamadı',
+      'Görsel hakları doğrulanmadı → BiletFeed varsayılan görseli'
+    ],
+    recommendation: 'İlk izinli pilot. fetch_only ile doğrulandı; production import için kullanıcı onayı + DISCOVERY_SOURCES_ENABLED gerekli.'
+  },
+  {
+    id: 'ticketmaster',
+    label: 'Ticketmaster Discovery API (Biletix dahil olabilir)',
+    platform: 'TICKETMASTER',
+    homepage: 'https://developer.ticketmaster.com/products-and-docs/apis/discovery-api/v2/',
+    status: 'CONFIGURATION_REQUIRED',
+    permission: 'required',
+    method: 'official_api',
+    kind: 'PARTNER_API',
+    legal: {
+      license: 'Ticketmaster API Terms of Use + Affiliate (Impact) sözleşmesi',
+      licenseUrl: 'https://developer.ticketmaster.com/support/terms-of-use/',
+      commercialUse: 'contract_required',
+      attributionRequired: true,
+      attributionText: 'Etkinlik verileri Ticketmaster Discovery API aracılığıyla sağlanmaktadır.',
+      attributionLinks: [{ label: 'Ticketmaster', url: 'https://www.ticketmaster.com' }],
+      imageRights: 'per_item',
+      retention: 'Event Content yalnız hizmet için makul süre önbelleklenir; sahibi isterse 24 saat içinde kaldırılır',
+      verifiedAt: '2026-12-08',
+      verifiedBy: 'official_page'
+    },
+    technicalAccess: 'credentials_required',
+    credentialsEnv: 'TICKETMASTER_API_KEY',
+    publishAllowed: false,
+    userApproval: { approved: false, approvedAt: null, note: 'Affiliate başvurusu ve API anahtarı bekleniyor' },
+    eventPageVerified: false,
+    adapterFile: 'lib/discovery/adapters/ticketmaster.ts',
+    allowedHosts: ['app.ticketmaster.com'],
+    limits: { ...DEFAULT_LIMITS, budgetMs: 60_000, requestTimeoutMs: 15_000, maxRequests: 20, maxRecords: 1000, concurrency: 1 },
+    fieldCoverage: ['event id', 'venue id', 'attraction id', 'durum', 'tarih (yerel + saat dilimi)', 'fiyat aralığı + para birimi', 'resmî URL', 'şehir/ülke'],
+    updateMechanism: 'events.json?countryCode=TR, sayfalama (size*page<1000), updatedSince ile artımlı; kota 5000/gün, 2–5 istek/sn',
+    termsSummary:
+      'Affiliate programı Türkiye ve Biletix\'i kapsıyor (resmî sayfa). API koşulları: makul süreden uzun saklama yok, ticari gelir yalnız affiliate sözleşmesiyle, istek üzerine 24 saatte kaldırma.',
+    termsUrl: 'https://developer.ticketmaster.com/support/terms-of-use/',
+    issues: [
+      'API anahtarı yok (TICKETMASTER_API_KEY) → pasif',
+      'countryCode=TR kapsamı ve Biletix kaynağı gerçek yanıtla doğrulanmadı',
+      'Affiliate (Impact) kabulü olmadan izleme linki üretilmez'
+    ],
+    recommendation: 'Affiliate başvurusu + anahtar sonrası fetch_only doğrulaması; ardından kullanıcı onayı.'
+  },
+  {
+    id: 'organizator-gonderimi',
+    label: 'Organizatör gönderimi (BiletFeed paneli)',
+    platform: null,
+    homepage: 'https://panel.biletfeed.com',
+    status: 'ACTIVE',
+    permission: 'granted',
+    method: 'internal',
+    kind: 'ORGANIZER_SUBMISSION',
+    legal: {
+      license: 'Organizatör sözleşmesi (içerik ve görsel sorumluluğu organizatörde)',
+      licenseUrl: null,
+      commercialUse: 'allowed',
+      attributionRequired: false,
+      attributionText: null,
+      attributionLinks: [],
+      imageRights: 'per_item',
+      retention: 'Organizatör hesabı süresince',
+      verifiedAt: null,
+      verifiedBy: null
+    },
+    technicalAccess: 'not_applicable',
+    credentialsEnv: null,
+    publishAllowed: true,
+    userApproval: { approved: true, approvedAt: null, note: 'Mevcut organizatör akışı; her etkinlik editoryal onaydan geçer' },
+    eventPageVerified: false,
+    adapterFile: 'app/api/organizer/events/route.ts',
+    allowedHosts: [],
     limits: { ...DEFAULT_LIMITS },
-    fieldCoverage: ['organizatör', 'etkinlik', 'tür', 'mekan', 'fiyat', 'başlangıç'],
-    updateMechanism: 'Önerilen: CSV içe aktarma (lisanslı); veri güncelliği doğrulanmalı (son güncelleme 2021 görüldü)',
-    termsSummary: 'İzmir BB Açık Veri Lisansı.',
-    termsUrl: 'https://acikveri.bizizmir.com/en/license',
-    issues: ['Veri güncel olmayabilir', 'Adaptör yok'],
-    recommendation: 'Lisanslı tek resmi kaynak adayı; güncellik doğrulanırsa eklenebilir.'
+    fieldCoverage: ['tüm etkinlik alanları', 'satışsız listeleme modu', 'harici bilet / rezervasyon linki'],
+    updateMechanism: 'Organizatör paneli → onay kuyruğu (admin/etkinlik-onay) → yayın',
+    termsSummary: 'Organizatör sözleşmesi kabulü zorunlu; yayın yalnız admin onayıyla.',
+    termsUrl: null,
+    issues: [],
+    recommendation: 'Organik büyüme kaynağı.'
+  },
+  {
+    id: 'editoryal',
+    label: 'Editoryal giriş (admin)',
+    platform: null,
+    homepage: 'https://admin.biletfeed.com',
+    status: 'ACTIVE',
+    permission: 'granted',
+    method: 'internal',
+    kind: 'MANUAL_EDITORIAL',
+    legal: {
+      license: null,
+      licenseUrl: null,
+      commercialUse: 'allowed',
+      attributionRequired: false,
+      attributionText: null,
+      attributionLinks: [],
+      imageRights: 'per_item',
+      retention: 'Süresiz (BiletFeed içeriği)',
+      verifiedAt: null,
+      verifiedBy: null
+    },
+    technicalAccess: 'not_applicable',
+    credentialsEnv: null,
+    publishAllowed: true,
+    userApproval: { approved: true, approvedAt: null, note: 'Admin yetkisi (events.manage) ile' },
+    eventPageVerified: false,
+    adapterFile: 'app/api/admin/events/route.ts',
+    allowedHosts: [],
+    limits: { ...DEFAULT_LIMITS },
+    fieldCoverage: ['tüm etkinlik alanları', 'resmî kaynak', 'görsel kullanım izni'],
+    updateMechanism: 'Admin → yeni etkinlik (duplicate kontrolü) → taslak/yayın',
+    termsSummary: 'Editör, görsel kullanım iznini ve kaynağı kayda geçirir.',
+    termsUrl: null,
+    issues: [],
+    recommendation: 'Küçük organizatör, mekan, festival ve yerel etkinlikler için.'
   }
 ];
 
@@ -284,7 +519,11 @@ export function getSourceByPlatform(platform: ExternalPlatform): SourceDefinitio
   return SOURCE_REGISTRY.find((s) => s.platform === platform);
 }
 
-/** `DISCOVERY_SOURCES_ENABLED=bubilet,passo` — izinsiz kaynağı bilinçli açmak için */
+/**
+ * `DISCOVERY_SOURCES_ENABLED=izmir-acik-veri` — TEKNİK anahtar. Kaynak adını
+ * buraya yazmak veri kullanım izni DEĞİLDİR: izni (`permission: 'granted'`)
+ * olmayan kaynak bu listede olsa da çalışmaz (GÖREV 06.3).
+ */
 export function explicitlyEnabledSources(env: NodeJS.ProcessEnv = process.env): Set<string> {
   return new Set(
     (env.DISCOVERY_SOURCES_ENABLED ?? '')
@@ -299,19 +538,89 @@ export interface SourceGate {
   reason: string;
 }
 
-/** Kaynağın bu ortamda çalışıp çalışmayacağı */
+function hasCredentials(def: SourceDefinition, env: NodeJS.ProcessEnv): boolean {
+  return !def.credentialsEnv || Boolean(env[def.credentialsEnv]?.trim());
+}
+
+/**
+ * Kaynak bu ortamda ÇEKİLEBİLİR mi? Üç bağımsız koşul:
+ * 1) hukuki izin (`permission === 'granted'`), 2) kod/kimlik bilgisi hazır,
+ * 3) teknik anahtar (`DISCOVERY_SOURCES_ENABLED`).
+ */
 export function sourceGate(def: SourceDefinition, env: NodeJS.ProcessEnv = process.env): SourceGate {
+  if (def.kind === 'ORGANIZER_SUBMISSION' || def.kind === 'MANUAL_EDITORIAL') {
+    return { runnable: false, reason: 'Tarama kaynağı değil (panel/admin girişi)' };
+  }
   if (['NOT_IMPLEMENTED', 'INACTIVE', 'BROKEN', 'BLOCKED'].includes(def.status)) {
     return { runnable: false, reason: `Durum: ${def.status}` };
   }
-  if (def.status === 'API_AVAILABLE' || def.status === 'CONFIGURATION_REQUIRED') {
-    return { runnable: false, reason: 'Resmi API/lisanslı kaynak için adaptör veya yapılandırma yok' };
+  if (!def.adapterFile) return { runnable: false, reason: 'Adaptör yok' };
+  if (def.permission !== 'granted') {
+    return { runnable: false, reason: `Kullanım izni yok (${def.permission}); env listesi izin yerine geçmez` };
   }
-  if (def.permission === 'granted') return { runnable: true, reason: 'İzinli kaynak' };
-  if (explicitlyEnabledSources(env).has(def.id)) {
-    return { runnable: true, reason: 'DISCOVERY_SOURCES_ENABLED ile açıkça etkin (izin durumu: ' + def.permission + ')' };
+  if (!hasCredentials(def, env)) {
+    return { runnable: false, reason: `API anahtarı bekliyor (${def.credentialsEnv})` };
   }
-  return { runnable: false, reason: `İzin gerekli (${def.permission}); DISCOVERY_SOURCES_ENABLED listesinde değil` };
+  if (!explicitlyEnabledSources(env).has(def.id)) {
+    return { runnable: false, reason: 'Teknik olarak kapalı (DISCOVERY_SOURCES_ENABLED listesinde değil)' };
+  }
+  return { runnable: true, reason: 'İzinli ve teknik olarak etkin' };
+}
+
+/** Kaynaktan gelen kayıt veritabanına yazılıp yayına çıkabilir mi (import modu) */
+export function publishGate(def: SourceDefinition | undefined): SourceGate {
+  if (!def) return { runnable: false, reason: 'Envanterde tanımsız kaynak' };
+  if (def.permission !== 'granted') return { runnable: false, reason: 'Kullanım izni yok' };
+  if (!def.publishAllowed) return { runnable: false, reason: 'Yayınlama yetkisi yok' };
+  if (!def.userApproval.approved) return { runnable: false, reason: `Kullanıcı yayın onayı yok — ${def.userApproval.note}` };
+  return { runnable: true, reason: 'Yayın onaylı' };
+}
+
+/** Admin ekranı için ayrık durum rozetleri (GÖREV 06.3) */
+export type SourceBadge =
+  | 'technically_ready'
+  | 'awaiting_api_key'
+  | 'awaiting_permission'
+  | 'open_license_verified'
+  | 'awaiting_live_test'
+  | 'active'
+  | 'passive'
+  | 'failed'
+  | 'review_pending';
+
+export const SOURCE_BADGE_LABELS: Record<SourceBadge, string> = {
+  technically_ready: 'Teknik olarak hazır',
+  awaiting_api_key: 'API anahtarı bekliyor',
+  awaiting_permission: 'Kullanım izni bekliyor',
+  open_license_verified: 'Açık lisans doğrulandı',
+  awaiting_live_test: 'Gerçek kaynak testi bekliyor',
+  active: 'Aktif',
+  passive: 'Pasif',
+  failed: 'Başarısız',
+  review_pending: 'İnceleme bekliyor'
+};
+
+export function sourceBadges(
+  def: SourceDefinition,
+  ctx: { env?: NodeJS.ProcessEnv; lastOutcome?: SourceRunOutcome | null; openReviewCount?: number } = {}
+): SourceBadge[] {
+  const env = ctx.env ?? process.env;
+  const out: SourceBadge[] = [];
+  const internal = def.kind === 'ORGANIZER_SUBMISSION' || def.kind === 'MANUAL_EDITORIAL';
+  const codeReady = !internal && Boolean(def.adapterFile) && !['NOT_IMPLEMENTED', 'INACTIVE', 'BROKEN', 'BLOCKED'].includes(def.status);
+  if (codeReady) out.push('technically_ready');
+  if (def.credentialsEnv && !hasCredentials(def, env)) out.push('awaiting_api_key');
+  if (def.permission !== 'granted') out.push('awaiting_permission');
+  if (def.kind === 'OPEN_DATA' && def.permission === 'granted' && def.legal.verifiedBy === 'official_page') {
+    out.push('open_license_verified');
+  }
+  if (codeReady && def.technicalAccess !== 'verified') out.push('awaiting_live_test');
+  const gate = sourceGate(def, env);
+  if (internal) out.push(def.status === 'ACTIVE' ? 'active' : 'passive');
+  else out.push(gate.runnable && publishGate(def).runnable ? 'active' : 'passive');
+  if (ctx.lastOutcome && ['failed', 'timeout', 'blocked'].includes(ctx.lastOutcome)) out.push('failed');
+  if ((ctx.openReviewCount ?? 0) > 0) out.push('review_pending');
+  return out;
 }
 
 export type SourceRunOutcome = 'success' | 'partial' | 'failed' | 'skipped' | 'timeout' | 'blocked';

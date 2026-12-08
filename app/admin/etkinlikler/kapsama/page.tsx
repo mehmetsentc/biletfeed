@@ -10,7 +10,7 @@ import { adminHref } from '@/lib/config/domain';
 export const dynamic = 'force-dynamic';
 
 const REGIONS = ['Marmara', 'Ege', 'Akdeniz', 'İç Anadolu', 'Karadeniz', 'Doğu Anadolu', 'Güneydoğu Anadolu'];
-const PLATFORMS = ['internal', 'BUBILET', 'PASSO', 'BILETINO', 'BILETIX', 'BILETIMO', 'GECCE'];
+const PLATFORMS = ['internal', 'BUBILET', 'PASSO', 'BILETINO', 'BILETIX', 'BILETIMO', 'GECCE', 'IZMIR_ACIK_VERI', 'TICKETMASTER'];
 
 function parseDate(v?: string): Date | undefined {
   if (!v || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return undefined;

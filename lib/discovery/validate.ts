@@ -18,7 +18,10 @@ export const PLATFORM_DOMAINS: Record<ExternalPlatform, readonly string[]> = {
   BUBILET: ['bubilet.com.tr'],
   BILETINO: ['biletino.com'],
   BILETIMO: ['biletimo.com'],
-  GECCE: ['gecce.com']
+  GECCE: ['gecce.com'],
+  // Kaynak sayfası (bilgi amaçlı) — bilet linki ayrıca doğrulanır
+  IZMIR_ACIK_VERI: ['kultursanat.izmir.bel.tr'],
+  TICKETMASTER: ['ticketmaster.com', 'biletix.com', 'ticketmaster.com.tr', 'universe.com', 'ticketweb.com']
 };
 
 export const VALIDATION_LIMITS = {

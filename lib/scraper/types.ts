@@ -32,6 +32,12 @@ export interface ScrapedEventRaw {
   priceKnown?: boolean;
   /** Seans ayrımı için kaynak oturum kimliği (varsa) */
   sessionId?: string;
+  /**
+   * GÖREV 06.3: doğrulanmış satış/rezervasyon bağlantısı. `externalUrl` kaynak
+   * kaydının adresidir (bilgi amaçlı olabilir). Tanımlıysa (null dahil) etkinliğin
+   * kullanıcıya gösterilen linki budur; tanımsızsa eski davranış (externalUrl).
+   */
+  ticketUrl?: string | null;
 }
 
 /**
@@ -75,7 +81,9 @@ export const PLATFORM_LABELS: Record<ExternalPlatform, string> = {
   BILETINO: 'Biletino',
   BILETIMO: 'Biletimo',
   PASSO: 'Passo',
-  GECCE: 'Gecce.com'
+  GECCE: 'Gecce.com',
+  IZMIR_ACIK_VERI: 'İzmir BB Açık Veri',
+  TICKETMASTER: 'Ticketmaster'
 };
 
 /** Düşük sayı = yüksek öncelik (aynı etkinlik birden fazla kaynaktaysa) */
@@ -85,7 +93,11 @@ export const PLATFORM_PRIORITY: Record<ExternalPlatform, number> = {
   BUBILET: 3,
   BILETINO: 4,
   BILETIMO: 5,
-  GECCE: 6
+  GECCE: 6,
+  // Resmî/sözleşmeli kaynaklar: bilet linki için Ticketmaster öncelikli;
+  // belediye açık verisi bilet linki genelde içermez → en düşük öncelik
+  TICKETMASTER: 0,
+  IZMIR_ACIK_VERI: 7
 };
 
 export const SCRAPER_USER_AGENT =

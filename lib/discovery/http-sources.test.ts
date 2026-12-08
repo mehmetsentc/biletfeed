@@ -113,17 +113,20 @@ describe('kaynak envanteri ve kapı', () => {
   });
   it('izin gerektiren kaynak varsayılan olarak çalışmaz', () => {
     expect(sourceGate(getSourceById('bubilet')!, {} as NodeJS.ProcessEnv).runnable).toBe(false);
-    expect(sourceGate(getSourceById('bubilet')!, { DISCOVERY_SOURCES_ENABLED: 'bubilet' } as unknown as NodeJS.ProcessEnv).runnable).toBe(true);
+    // GÖREV 06.3: env listesi izin yerine geçmez
+    expect(sourceGate(getSourceById('bubilet')!, { DISCOVERY_SOURCES_ENABLED: 'bubilet' } as unknown as NodeJS.ProcessEnv).runnable).toBe(false);
+    expect(sourceGate(getSourceById('izmir-acik-veri')!, { DISCOVERY_SOURCES_ENABLED: 'izmir-acik-veri' } as unknown as NodeJS.ProcessEnv).runnable).toBe(true);
+    expect(sourceGate(getSourceById('ticketmaster')!, { DISCOVERY_SOURCES_ENABLED: 'ticketmaster', TICKETMASTER_API_KEY: 'x' } as unknown as NodeJS.ProcessEnv).runnable).toBe(false);
     expect(sourceGate(getSourceById('gecce')!, { DISCOVERY_SOURCES_ENABLED: 'gecce' } as unknown as NodeJS.ProcessEnv).runnable).toBe(false);
   });
 });
 
 describe('runSources yalıtım', () => {
-  const env = { DISCOVERY_SOURCES_ENABLED: 'bubilet,passo,biletino' } as unknown as NodeJS.ProcessEnv;
+  const env = { DISCOVERY_SOURCES_ENABLED: 'izmir-acik-veri,bubilet,passo,biletino' } as unknown as NodeJS.ProcessEnv;
   it('bir kaynağın hatası diğerlerini durdurmaz', async () => {
     const adapters: ScraperAdapter[] = [
-      { platform: 'BUBILET', label: 'B', scrapeNewEvents: async () => { throw new Error('patladı'); } },
-      { platform: 'PASSO', label: 'P', scrapeNewEvents: async () => ({ platform: 'PASSO', events: [], errors: [], completeness: { listingPlanned: 1, listingOk: 1, listingFailed: 0, detailPlanned: 0, detailOk: 0, detailFallback: 0, truncated: false, complete: true } }) }
+      { platform: 'IZMIR_ACIK_VERI', label: 'I', scrapeNewEvents: async () => { throw new Error('patladı'); } },
+      { platform: 'IZMIR_ACIK_VERI', label: 'I2', scrapeNewEvents: async () => ({ platform: 'IZMIR_ACIK_VERI', events: [], errors: [], completeness: { listingPlanned: 1, listingOk: 1, listingFailed: 0, detailPlanned: 0, detailOk: 0, detailFallback: 0, truncated: false, complete: true } }) }
     ];
     const { reports, results } = await runSources(adapters, { totalBudgetMs: 5_000, env });
     expect(reports.map((r) => r.outcome)).toEqual(['failed', 'failed']);
@@ -132,18 +135,18 @@ describe('runSources yalıtım', () => {
   it('kaynak bütçesi aşan istekleri keser, rapor timeout/partial olur', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('ok')));
     const adapters: ScraperAdapter[] = [{
-      platform: 'PASSO',
-      label: 'P',
+      platform: 'IZMIR_ACIK_VERI',
+      label: 'I',
       scrapeNewEvents: async () => {
         let ok = 0;
-        for (let i = 0; i < 50; i++) {
-          try { await discoveryFetch('https://ticketingweb.passo.com.tr/x'); ok++; } catch { break; }
+        for (let i = 0; i < 120; i++) {
+          try { await discoveryFetch('https://openapi.izmir.bel.tr/x'); ok++; } catch { break; }
         }
-        return { platform: 'PASSO', events: [], errors: [`${ok}`], completeness: { listingPlanned: 50, listingOk: ok, listingFailed: 50 - ok, detailPlanned: 0, detailOk: 0, detailFallback: 0, truncated: false, complete: ok === 50 } };
+        return { platform: 'IZMIR_ACIK_VERI', events: [], errors: [`${ok}`], completeness: { listingPlanned: 120, listingOk: ok, listingFailed: 120 - ok, detailPlanned: 0, detailOk: 0, detailFallback: 0, truncated: false, complete: ok === 120 } };
       }
     }];
     const { reports } = await runSources(adapters, { totalBudgetMs: 5_000, env });
-    expect(reports[0]!.http.requests).toBe(10); // passo maxRequests
+    expect(reports[0]!.http.requests).toBe(80); // izmir maxRequests
     expect(reports[0]!.completeness?.complete).toBe(false);
   });
   it('izinsiz kaynak skipped olarak raporlanır', async () => {

@@ -20,7 +20,9 @@ export const TICKET_LINK_DOMAINS: Readonly<Record<string, readonly string[]>> = 
   BUBILET: ['bubilet.com.tr'],
   BILETINO: ['biletino.com'],
   BILETIMO: ['biletimo.com'],
-  GECCE: ['gecce.com']
+  GECCE: ['gecce.com'],
+  IZMIR_ACIK_VERI: ['kultursanat.izmir.bel.tr'],
+  TICKETMASTER: ['ticketmaster.com', 'biletix.com', 'ticketmaster.com.tr', 'universe.com', 'ticketweb.com']
 };
 
 /** Açık yönlendirme parametreleri (başka siteye sekdirme) */
