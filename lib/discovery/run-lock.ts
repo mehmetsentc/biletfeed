@@ -7,6 +7,16 @@ import { prisma } from '@/lib/db/prisma';
  * yarışarak yazabilir. `pg_advisory_xact_lock` ile tek işlem içinde "çalışan
  * tarama var mı?" kontrolü + yeni kayıt oluşturma atomik yapılır.
  * Süresi aşmış (çökmüş) çalışmalar `failed` olarak kapatılır.
+ *
+ * Kilit modeli (GÖREV 06.3 denetimi):
+ * - Advisory kilit YALNIZ bu kısa işlem süresince tutulur (kontrol + insert,
+ *   milisaniyeler). 230 sn'lik tarama boyunca açık işlem/kilit YOKTUR.
+ * - Taramanın kendisini koruyan şey `scrape_runs.status='running'` satırıdır
+ *   (kira/lease): STALE_RUN_MS (10 dk) içinde başka tarama başlamaz; süre
+ *   aşılırsa satır kapatılır. Çalışma bitince `finishedAt` ile serbest kalır.
+ * - `pg_advisory_xact_lock` işlem kapsamlıdır: PgBouncer/Neon pooler işlem
+ *   modunda güvenlidir (oturum kapsamlı `pg_advisory_lock` güvenli olmazdı).
+ *   Prisma interaktif işlemi tek bağlantıda yürütür.
  */
 
 export const SCRAPE_LOCK_KEY = 'biletfeed:scrape-events';

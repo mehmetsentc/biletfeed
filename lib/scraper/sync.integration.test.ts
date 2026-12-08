@@ -182,6 +182,19 @@ suite('runEventScrapeJob (gerçek PostgreSQL, sahte kaynak)', () => {
 
   it('fetch_only ve dry_run veritabanına etkinlik/inceleme yazmaz; plan raporlanır', async () => {
     const reviewBefore = await db.discoveryReviewItem.count();
+    // dry_run/fetch_only tanımı: YALNIZ scrape_runs satırı (rapor) yazılır;
+    // etkinlik, mekan, şehir, kategori, organizatör, bilet tipi, kaynak eşleşmesi yazılmaz
+    const refCounts = async () => ({
+      events: await db.event.count(),
+      venues: await db.venue.count(),
+      cities: await db.city.count(),
+      categories: await db.category.count(),
+      organizers: await db.organizer.count(),
+      ticketTypes: await db.ticketType.count(),
+      sources: await db.eventExternalSource.count()
+    });
+    const refBefore = await refCounts();
+    const runsBefore = await db.scrapeRun.count();
     adapterState.result = () =>
       result([
         raw({ externalId: `${tag}-a`, title: `${tag} Konser A`, startDate: future(12, 17) }),
@@ -199,6 +212,8 @@ suite('runEventScrapeJob (gerçek PostgreSQL, sahte kaynak)', () => {
       expect(disc.review.location_unknown).toBe(1);
       if (mode === 'dry_run') expect(disc.plan.create).toBe(1);
     }
+    expect(await refCounts()).toEqual(refBefore);
+    expect(await db.scrapeRun.count()).toBe(runsBefore + 2);
   });
 
   it('import: oluşturur, aynı gün farklı seansları ayırır, telifli içerik kopyalamaz, inceleme yazar', async () => {
