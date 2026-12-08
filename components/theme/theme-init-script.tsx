@@ -3,6 +3,7 @@ import {
   THEME_COOKIE_NAME,
   THEME_STORAGE_KEY
 } from '@/lib/cookies/theme-preference.constants';
+import { COOKIE_CONSENT_NAME } from '@/lib/cookies/consent';
 
 /** Blocking script — applies theme class before first paint (cookie > localStorage > system). */
 export function ThemeInitScript() {
@@ -30,6 +31,9 @@ export function ThemeInitScript() {
       root.classList.remove('dark');
     }
     root.style.colorScheme = resolved;
+    // GÖREV 08: çerez tercihi daha önce verildiyse SSR'daki onay şeridi ilk boyamadan önce gizlenir
+    var consentMatch = document.cookie.match(new RegExp('(?:^|; )' + ${JSON.stringify(COOKIE_CONSENT_NAME)} + '=(all|necessary)(?:;|$)'));
+    if (consentMatch) root.setAttribute('data-consent', consentMatch[1]);
   } catch (e) {}
 })();
 `.trim();
