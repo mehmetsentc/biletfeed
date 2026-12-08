@@ -44,7 +44,8 @@
     "feed:quality-report": "dotenv -e .env.local -- tsx scripts/feed-quality-report.ts",
     "feed:flag-coverless": "dotenv -e .env.local -- tsx scripts/feed-flag-coverless.ts",
     "invitations:cancel-seats": "dotenv -e .env.local -- tsx scripts/cancel-invitations-by-seats.ts",
-    "seatplan:sync-antalya": "dotenv -e .env.local -- tsx scripts/sync-antalya-seat-plan.ts"
+    "seatplan:sync-antalya": "dotenv -e .env.local -- tsx scripts/sync-antalya-seat-plan.ts",
+    "perf:budget": "tsx scripts/check-bundle-budget.ts"
   },
   "dependencies": {
     "@capacitor-firebase/authentication": "^6.3.1",
