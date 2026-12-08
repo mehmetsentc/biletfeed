@@ -96,7 +96,7 @@ function BrandLogo({
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src="/brand/logo-dark.png?v=16"
+      src="/brand/logo-mono-black.png?v=24"
       alt="BiletFeed"
       width={150}
       height={38}

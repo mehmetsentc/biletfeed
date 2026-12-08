@@ -23,7 +23,7 @@ import {
 
 type PdfDoc = InstanceType<typeof PDFDocument>;
 
-const LOGO_PATH = path.join(process.cwd(), 'public/brand/logo-dark.png');
+const LOGO_PATH = path.join(process.cwd(), 'public/brand/logo-mono-black.png');
 
 async function fetchImageBuffer(url: string): Promise<Buffer | null> {
   try {

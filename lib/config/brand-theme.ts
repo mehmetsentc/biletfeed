@@ -29,14 +29,15 @@ export const brandTheme = {
 export const brandLogos = {
   /** UI header/footer — 480px geniş; büyük PNG (1658px) yalnızca OG/e-posta için */
   forDarkSurface: '/brand/logo-light-sm.png',
-  forLightSurface: '/brand/logo-dark-sm.png',
+  /** Açık tema: resmî karar (06.4) — tamamen siyah logo; logo-dark (lime "feed") arşivde */
+  forLightSurface: '/brand/logo-mono-black-sm.png',
   /** Yüksek çözünürlük — e-posta, OG, basılı */
   forDarkSurfaceHiRes: '/brand/logo-light.png',
-  forLightSurfaceHiRes: '/brand/logo-dark.png',
+  forLightSurfaceHiRes: '/brand/logo-mono-black.png',
   favicon: '/brand/favicon.png'
 } as const;
 
-export const brandAssetsVersion = '23';
+export const brandAssetsVersion = '24';
 
 export function brandAssetUrl(path: string): string {
   return `${path}?v=${brandAssetsVersion}`;

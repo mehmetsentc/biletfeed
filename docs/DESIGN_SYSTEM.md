@@ -84,14 +84,16 @@ import { brandColors, neonAlpha } from '@/lib/config/design-tokens';
 | Varlık | Dosya | Not |
 |--------|-------|-----|
 | Logo (koyu zemin) | `public/brand/logo-light(-sm).png` | `brandLogos.forDarkSurface` |
-| Logo (açık zemin) | `public/brand/logo-dark(-sm).png` | `brandLogos.forLightSurface` |
+| Logo (açık zemin / Light Mode) | `public/brand/logo-mono-black(-sm).png` | `brandLogos.forLightSurface` — resmî karar 2026-12-08 (06.4): tamamen siyah, geometri `logo-dark` ile birebir. Bilet PDF'leri, JSON-LD logosu ve e-posta gömme de bunu kullanır. |
+| Arşiv (açık zemin, lime "feed") | `public/brand/logo-dark(-sm).png` | kullanılmıyor; korunur |
+| Uygulama / mağaza ikonu | `biletfeed_App_icon.png`, `playstore-assets/biletfeed_icon_512.png` | #000 zemin + #D9F61A bilet/B; orijinaller `*-orange-original.png`; mağazaya otomatik yükleme yok |
 | Favicon / PWA | `public/brand/favicon.png` (512), `favicon-192.png` | Hareketli "B" bilet sembolü, #D9F61A + siyah zemin |
 | Next ikonları | `app/icon.png` (32), `app/apple-icon.png` (180), `app/favicon.ico` (16/32/48) | aynı sembol |
 | Kaynak | `scripts/brand/favicon-source.png` | şeffaf, orijinal geometri |
 | Üretim | `python3 scripts/brand/generate-favicons.py` | geometri değişmez; sonra `brandAssetsVersion` artırılır |
 | Manifest | `app/manifest.ts` | `theme_color` #D9F61A, `background_color` #000 |
 
-Önbellek kırma: `brandAssetsVersion` (`lib/config/brand-theme.ts`, şu an `23`).
+Önbellek kırma: `brandAssetsVersion` (`lib/config/brand-theme.ts`, şu an `24`).
 
 Kök dizindeki `make_favicon.command` farklı bir sembolü (`favicon_neon.png`) kullanır — **çalıştırmayın**; yerine yukarıdaki üretim betiği geçerlidir.
 

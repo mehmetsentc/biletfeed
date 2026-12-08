@@ -14,7 +14,7 @@ import { brandColors } from '@/lib/config/design-tokens';
 type PdfDoc = InstanceType<typeof PDFDocument>;
 
 const MM = 72 / 25.4;
-const LOGO_ON_LIGHT = path.join(process.cwd(), 'public/brand/logo-dark.png');
+const LOGO_ON_LIGHT = path.join(process.cwd(), 'public/brand/logo-mono-black.png');
 const LOGO_ON_DARK = path.join(process.cwd(), 'public/brand/logo-light.png');
 const INK = '#111111';
 const PAPER = '#FFFFFF';

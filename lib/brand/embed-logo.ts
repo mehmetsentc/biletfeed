@@ -15,7 +15,7 @@ export function loadBrandLogoDataUrl(variant: 'dark' | 'light' = 'dark'): string
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const path = require('path') as typeof import('path');
 
-  const file = variant === 'dark' ? 'logo-dark.png' : 'logo-light.png';
+  const file = variant === 'dark' ? 'logo-mono-black.png' : 'logo-light.png';
   const filePath = path.join(process.cwd(), 'public/brand', file);
   const buffer = fs.readFileSync(filePath);
   const mime = file.endsWith('.png') ? 'image/png' : 'image/jpeg';

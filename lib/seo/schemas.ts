@@ -278,7 +278,7 @@ export function buildFeedNewsArticleSchema(post: {
       name: siteConfig.name,
       logo: {
         '@type': 'ImageObject',
-        url: `${siteConfig.url}/brand/logo-dark.png`
+        url: `${siteConfig.url}/brand/logo-mono-black.png`
       }
     },
     mainEntityOfPage: {
