@@ -150,7 +150,7 @@ function isPrivateHostnameSafe(raw: string): boolean {
  */
 export async function fetchPublicText(
   raw: string,
-  init: { timeoutMs?: number; userAgent?: string; maxBytes?: number; accept?: RegExp; allowedHosts?: string[] } = {}
+  init: { timeoutMs?: number; userAgent?: string; maxBytes?: number; accept?: RegExp; acceptHeader?: string; allowedHosts?: string[] } = {}
 ): Promise<string> {
   const accept = init.accept ?? /^(text\/|application\/(rss\+xml|atom\+xml|xml|rdf\+xml))/i;
   if (isPrivateHostnameSafe(raw)) throw new SsrfBlockedError('İç ağ adresi reddedildi');
@@ -161,7 +161,7 @@ export async function fetchPublicText(
     allowedHosts: init.allowedHosts,
     headers: {
       'User-Agent': init.userAgent ?? 'BiletFeed-Bot/1.0',
-      Accept: 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9'
+      Accept: init.acceptHeader ?? 'application/rss+xml, application/atom+xml, application/xml, text/xml;q=0.9'
     },
     acceptContentType: (t) => accept.test(t),
     validateUrl: (u) => {
