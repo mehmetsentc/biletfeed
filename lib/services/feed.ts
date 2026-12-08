@@ -23,7 +23,8 @@ import { scoreFeedContentQuality } from '@/lib/feed/quality';
 import { fetchOgImage } from '@/lib/feed/discovery/og-image';
 import { generateAndUploadBrandedFeedCover } from '@/lib/feed/branded-cover';
 import { assertPublishAllowed, type PublishActor } from '@/lib/feed/publish-policy';
-import { publishCandidateFromMeta } from '@/lib/feed/post-meta';
+import { publishCandidateFromMeta, readCoverRights, readLicense } from '@/lib/feed/post-meta';
+import { canUseSourceImage, type NewsLicense } from '@/lib/feed/news-sources';
 import { normalizeCoverImageUrl } from '@/lib/images/normalize-remote-image';
 import { isFirebaseStorageUploadConfigured } from '@/lib/firebase/admin-storage';
 
@@ -54,15 +55,18 @@ function isFeedDbUnavailable(error: unknown): boolean {
   );
 }
 
-/** Yayınlanmış VE gerçek kapak görseli olan haberler — herkese açık sorgularda
- * temel filtre. Görselsiz/placeholder haberler otomatik olarak yayından
- * gizlenir; admin görsel ekleyince otomatik olarak tekrar görünür olur. */
-/** Herkese açık (indekslenebilir) haber koşulu — sayfa, liste ve sitemap aynı kapıyı kullanır. */
-export function publishedWithImageWhere(): Prisma.FeedPostWhereInput {
+/**
+ * Yayınlanmış VE gerçek kapak görseli olan haberler — herkese açık sorgularda
+ * temel filtre. Görselsiz/placeholder haberler otomatik olarak gizlenir.
+ * Herkese açık (indekslenebilir) haber koşulu — sayfa, liste ve sitemap aynı kapıyı kullanır.
+ * Editörün onaylayıp ZAMANLADIĞI haber (status=scheduled) yayın zamanı geldiğinde
+ * görünür olur (publishedAt <= şimdi); cron beklemez. Taslak/inceleme asla görünmez.
+ */
+export function publishedWithImageWhere(now: Date = new Date()): Prisma.FeedPostWhereInput {
   return {
-    status: 'published',
+    status: { in: ['published', 'scheduled'] },
     deletedAt: null,
-    publishedAt: { not: null },
+    publishedAt: { not: null, lte: now },
     coverImage: { not: '' },
     NOT: [
       { coverImage: { contains: 'brand/logo' } },
@@ -511,11 +515,19 @@ export async function recordFeedCtaClick(postId: string): Promise<void> {
 
 export type PullCoverFromSourceResult =
   | { ok: true; coverImage: string; message: string }
-  | { ok: false; message: string; reason?: 'not_found' | 'cooldown' | 'no_source' | 'missing_post' | 'normalize_failed' };
+  | { ok: false; message: string; reason?: 'not_found' | 'cooldown' | 'no_source' | 'missing_post' | 'normalize_failed' | 'rights' };
 
 export type BrandedCoverResult =
   | { ok: true; coverImage: string; message: string }
   | { ok: false; message: string };
+
+function safeHost(url: string | null | undefined): string {
+  try {
+    return url ? new URL(url).hostname : '';
+  } catch {
+    return '';
+  }
+}
 
 function readAiMetadata(value: unknown): Record<string, unknown> {
   if (value && typeof value === 'object' && !Array.isArray(value)) {
@@ -568,6 +580,19 @@ export async function pullCoverFromSource(
   }
 
   const meta = readAiMetadata(post.aiMetadata);
+  // Görsel hakkı: kaynağın og:image'ı yalnızca izinli sınıflarda kopyalanır.
+  // İzin sınıfı açıkça kayıtlı değilse yalnızca BiletFeed'in kendi sayfaları kabul edilir.
+  const explicitLicense = typeof meta.sourceLicense === 'string' ? (meta.sourceLicense as NewsLicense) : null;
+  const ownSource = /(^|\.)biletfeed\.com$/i.test(safeHost(post.sourceUrl));
+  const license: NewsLicense = explicitLicense ?? (ownSource ? 'owned' : 'unverified');
+  if (!canUseSourceImage(license)) {
+    return {
+      ok: false,
+      message:
+        'Bu kaynağın görselini kullanma izni doğrulanmadı. Marka kapağı üretin veya hakları size ait bir görsel yükleyin.',
+      reason: 'rights'
+    };
+  }
   if (!force) {
     const lastRaw = meta.lastCoverFetchAt;
     const lastMs = typeof lastRaw === 'string' ? Date.parse(lastRaw) : NaN;
@@ -608,8 +633,9 @@ export async function pullCoverFromSource(
         ...meta,
         lastCoverFetchAt: new Date().toISOString(),
         lastCoverFetchOk: true,
-        // Kaynak sayfasının og:image'ı — kullanım hakkı kaynak sınıfına bağlıdır
-        coverSource: 'source_og'
+        // Kaynak sayfasının og:image'ı — yalnızca izinli sınıfta buraya gelinir
+        coverSource: 'source_og',
+        coverRights: license === 'owned' ? 'own' : 'licensed_source'
       } as Prisma.InputJsonValue
     }
   });
@@ -762,7 +788,8 @@ export async function searchFeedPosts(
     const rows = await prisma.feedPost.findMany({
       where: {
         ...publishedWithImageWhere(),
-        ...(categorySlug ? categoryFilterWhere(categorySlug) : {}),
+        // Kategori koşulu da OR içerir: arama OR'u onu ezmesin diye AND ile birleştirilir
+        ...(categorySlug ? { AND: [categoryFilterWhere(categorySlug)] } : {}),
         OR: [
           { title: { contains: q, mode: 'insensitive' } },
           { summary: { contains: q, mode: 'insensitive' } },
@@ -1080,7 +1107,11 @@ export async function listAdminFeedPosts(status?: FeedPostStatus, missingImageOn
       publishedAt: true,
       createdAt: true,
       isFeatured: true,
-      sourceUrl: true
+      sourceUrl: true,
+      sourceName: true,
+      aiProvider: true,
+      aiMetadata: true,
+      reviewNotes: true
     },
     orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
     // Eksik görselli haberler eski/yayınlanmamış olabilir ve normal 100'lük
@@ -1088,7 +1119,23 @@ export async function listAdminFeedPosts(status?: FeedPostStatus, missingImageOn
     take: missingImageOnly ? 300 : 100
   });
 
-  return rows.map(({ content, summary, readingTimeMinutes, coverImage, ...rest }) => {
+  return rows.map(({ content, summary, readingTimeMinutes, coverImage, aiMetadata, aiProvider, ...rest }) => {
+    const meta = readAiMetadata(aiMetadata);
+    const fc = meta.factCheck as { ok?: boolean; issues?: Array<{ detail?: string }> } | undefined;
+    const relation = meta.relation as { kind?: string; of?: string } | undefined;
+    const editorial = {
+      aiAssisted: Boolean(aiProvider),
+      license: readLicense(meta, Boolean(aiProvider)),
+      coverRights: readCoverRights(meta),
+      factCheckOk: fc ? fc.ok === true : null,
+      factIssues: (fc?.issues ?? []).map((i) => String(i.detail ?? '')).filter(Boolean).slice(0, 5),
+      relation: relation?.kind === 'update' ? `Güncelleme: ${relation.of ?? ''}` : null,
+      matchedArtistCount: Array.isArray(meta.matchedArtistIds) ? meta.matchedArtistIds.length : 0,
+      suggestedEventIds: Array.isArray(meta.suggestedEventIds) ? (meta.suggestedEventIds as string[]).slice(0, 3) : [],
+      approvedBy: typeof meta.approvedBy === 'string' ? meta.approvedBy : null,
+      approvedAt: typeof meta.approvedAt === 'string' ? meta.approvedAt : null,
+      rejectedBy: typeof meta.rejectedBy === 'string' ? meta.rejectedBy : null
+    };
     const quality = scoreFeedContentQuality({
       content,
       summary,
@@ -1101,7 +1148,8 @@ export async function listAdminFeedPosts(status?: FeedPostStatus, missingImageOn
       summary,
       readingTimeMinutes,
       qualityLow: quality.isLowQuality,
-      qualityScore: quality.score
+      qualityScore: quality.score,
+      editorial
     };
   });
 }

@@ -51,6 +51,8 @@ export type DailyFeedAutomationResult = {
   autoPublish: { enabled: boolean; reason: string };
   budget: { ok: boolean; reason: string | null; daySpentUsd: number; monthSpentUsd: number } | null;
   staleQueueClosed: number;
+  /** Editörün zamanladığı ve zamanı gelen haberler (durum 'published' yapılır) */
+  scheduledPublished: number;
   discovered: number;
   sources: Array<Pick<SourceDiscoveryReport, 'id' | 'fetched' | 'enqueued' | 'outOfScope' | 'duplicates' | 'updates' | 'error'>>;
   processed: number;
@@ -155,6 +157,7 @@ export async function runDailyFeedAutomation(
     autoPublish,
     budget: null,
     staleQueueClosed: 0,
+    scheduledPublished: 0,
     discovered: 0,
     sources: [],
     processed: 0,
@@ -196,6 +199,13 @@ export async function runDailyFeedAutomation(
       data: { status: 'rejected', errorMessage: 'Süresi geçti (otomatik temizlik)', processedAt: new Date() }
     });
     result.staleQueueClosed = staleQueue.count;
+
+    // Zamanı gelen editör onaylı zamanlanmış haberler (zaten herkese açık; durum eşitlenir)
+    const due = await prisma.feedPost.updateMany({
+      where: { status: 'scheduled', deletedAt: null, publishedAt: { lte: new Date() } },
+      data: { status: 'published', editorialStage: 'publish' }
+    });
+    result.scheduledPublished = due.count;
 
     // Referans: son yayınlar (yayında tekrar edenler yalnızca RAPORLANIR, değiştirilmez)
     const publishedRows = await prisma.feedPost.findMany({
