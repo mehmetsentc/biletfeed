@@ -461,8 +461,11 @@ async function main() {
     const page = await ctx.newPage();
     await loginAndWait(page, s.admin.email);
     await gotoSettled(page, '/admin');
+    // Sunucu yönlendirmesinden sonra istemci URL'yi (ör. ?error=) değiştirebilir:
+    // API durumu sayfa bağlamından değil, aynı çerezleri paylaşan bağlam isteğiyle okunur.
+    await page.waitForLoadState('load').catch(() => undefined);
     const onAdmin = new URL(page.url()).pathname.startsWith('/admin');
-    const api = await page.evaluate(async () => (await fetch('/api/admin/me/access')).status);
+    const api = (await ctx.request.get(`${BASE}/api/admin/me/access`)).status();
     await ctx.close();
     return ok(onAdmin && api !== 401 && api !== 403, `admin paneli açıldı; admin API ${api}`, `url=${page.url()} api=${api}`);
   });
@@ -494,8 +497,11 @@ async function main() {
     const page = await ctx.newPage();
     await loginAndWait(page, s.u1.email);
     await gotoSettled(page, '/admin');
+    // Sunucu yönlendirmesinden sonra istemci URL'yi (ör. ?error=) değiştirebilir:
+    // API durumu sayfa bağlamından değil, aynı çerezleri paylaşan bağlam isteğiyle okunur.
+    await page.waitForLoadState('load').catch(() => undefined);
     const onAdmin = new URL(page.url()).pathname.startsWith('/admin');
-    const api = await page.evaluate(async () => (await fetch('/api/admin/me/access')).status);
+    const api = (await ctx.request.get(`${BASE}/api/admin/me/access`)).status();
     await ctx.close();
     return ok(!onAdmin && (api === 401 || api === 403), `normal kullanıcı /admin'den yönlendirildi, admin API ${api}`, `url=${page.url()} api=${api}`);
   });
@@ -632,14 +638,21 @@ async function main() {
   const firebaseChunkMarker = 'identitytoolkit.googleapis.com';
   async function routeFirebaseChunk(ctx: BrowserContext, mode: 'fail-once' | 'count', counter: { n: number; urls: Set<string> }) {
     await ctx.route(/\/_next\/static\/chunks\/.*\.js$/, async (route) => {
-      const resp = await route.fetch();
-      const body = await resp.text();
+      // Bağlam kapanırken bekleyen istekler: hata test sürecini düşürmemeli.
+      let resp;
+      let body: string;
+      try {
+        resp = await route.fetch();
+        body = await resp.text();
+      } catch {
+        return route.abort('failed').catch(() => undefined);
+      }
       if (body.includes(firebaseChunkMarker)) {
         counter.n += 1;
         counter.urls.add(route.request().url());
-        if (mode === 'fail-once' && counter.n === 1) return route.abort('failed');
+        if (mode === 'fail-once' && counter.n === 1) return route.abort('failed').catch(() => undefined);
       }
-      return route.fulfill({ response: resp, body });
+      return route.fulfill({ response: resp, body }).catch(() => undefined);
     });
   }
 
