@@ -30,6 +30,19 @@ describe('lazy-auth (GÖREV 08.1)', () => {
     expect(signOutMock).toHaveBeenCalledWith(auth);
   });
 
+  it('ilk auth çağrısı bekleyen dinleyicileri bir kez uyandırır (anonim SDK kapısı)', async () => {
+    const lazy = await import('@/lib/firebase/lazy-auth');
+    const cb = vi.fn();
+    lazy.onAuthRuntimeRequested(cb);
+    expect(cb).not.toHaveBeenCalled();
+    await lazy.ensureAuthReady();
+    await lazy.ensureAuthReady();
+    expect(cb).toHaveBeenCalledTimes(1);
+    const late = vi.fn();
+    lazy.onAuthRuntimeRequested(late);
+    expect(late).toHaveBeenCalledTimes(1);
+  });
+
   it('yükleme hatası kalıcı değildir: sonraki çağrı yeniden dener', async () => {
     let calls = 0;
     vi.doMock('@/lib/firebase/auth-runtime', () => {

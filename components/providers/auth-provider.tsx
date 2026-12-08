@@ -13,6 +13,7 @@ import type { User as FirebaseUser } from 'firebase/auth';
 import { isFirebaseConfigured } from '@/lib/firebase/config';
 import {
   loadAuthRuntime,
+  onAuthRuntimeRequested,
   ensureAuthReady,
   getFirebaseAuthAsync,
   firebaseSignOut,
@@ -31,6 +32,12 @@ import {
   SessionEstablishError
 } from '@/lib/auth/client-session';
 import { getFirebaseAuthErrorMessage } from '@/lib/firebase/auth-errors';
+import {
+  hasPersistedFirebaseUser,
+  hasServerSession,
+  isOAuthRedirectPending,
+  shouldLoadAuthSdkNow
+} from '@/lib/auth/auth-sdk-gate';
 import { clearAuthTransientStorage, clearExplicitLogoutMark, isExplicitLogoutActive, markExplicitLogout } from '@/lib/auth/logout-cleanup';
 import {
   clearGlobalLogoutMarker,
@@ -231,231 +238,278 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let unsubscribe: (() => void) | undefined;
     let cancelled = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let stopWaiting: (() => void) | undefined;
 
-    void Promise.all([
-      getFirebaseAuthAsync(),
-      import('@/lib/firebase/google-auth'),
-      import('@/lib/firebase/apple-auth')
-    ]).then(async ([auth, googleAuth, appleAuth]) => {
-      // Not: consumeOAuthRedirectResult artık burada doğrudan/koşulsuz
-      // çağrılmıyor. finishGoogleRedirectSignIn / finishAppleRedirectSignIn
-      // zaten bunu (oauth-redirect.ts'deki paylaşılan cache üzerinden)
-      // çağırıyor ve Capacitor'da (native) isCapacitor() kontrolüyle
-      // tamamen atlıyor. Burada doğrudan çağırmak, native'de ATT reddedilmiş
-      // olsa bile Firebase'in redirect-resolver iframe/çerez mekanizmasını
-      // tetikleyip App Store Guideline 5.1.1(iv) ihlaline yol açıyordu.
-      try {
-        const [googleError, appleError] = await Promise.all([
-          googleAuth.finishGoogleRedirectSignIn(auth),
-          appleAuth.finishAppleRedirectSignIn(auth)
-        ]);
-        const redirectError = googleError ?? appleError;
-        if (!cancelled && redirectError) {
-          setSessionError(redirectError);
-          if (googleError) {
-            const { storeGoogleAuthError } = await import(
-              '@/components/auth/google-auth-init'
-            );
-            storeGoogleAuthError(googleError);
-          }
-          if (appleError) {
-            const { storeAppleAuthError } = await import(
-              '@/components/auth/apple-auth-init'
-            );
-            storeAppleAuthError(appleError);
-          }
+    // GÖREV 08.2: anonim ziyaretçide SDK'yı indirme (bkz. lib/auth/auth-sdk-gate.ts).
+    // Herhangi bir auth çağrısı (giriş formu vb.) veya sekme görünür olduğunda
+    // sinyallerin değişmesi (başka sekmede giriş) SDK'yı yükler.
+    const sdkNeeded = new Promise<void>((resolve) => {
+      let done = false;
+      const go = () => {
+        if (done) return;
+        done = true;
+        stopWaiting?.();
+        resolve();
+      };
+      const check = () =>
+        shouldLoadAuthSdkNow({
+          isNative: !!(window as unknown as Record<string, unknown>)['Capacitor'],
+          isGateOrPanel: isGateAuthContext() || isPanelAuthContext(),
+          oauthRedirectPending: isOAuthRedirectPending(),
+          hasPersistedFirebaseUser,
+          hasServerSession
+        }).then((now) => {
+          if (now) go();
+          return now;
+        });
+      const offRequest = onAuthRuntimeRequested(go);
+      const onVisible = () => {
+        if (document.visibilityState === 'visible') void check();
+      };
+      document.addEventListener('visibilitychange', onVisible);
+      stopWaiting = () => {
+        offRequest();
+        document.removeEventListener('visibilitychange', onVisible);
+      };
+      void check().then((now) => {
+        if (!now && !done && !cancelled) {
+          // Anonim: kimlik durumu bilinir (kullanıcı yok), SDK bekletilir
+          setLoading(false);
         }
-      } catch (err) {
-        if (!cancelled) {
-          setSessionError(
-            getFirebaseAuthErrorMessage(err, 'Sosyal giriş başarısız oldu')
-          );
-        }
-      }
-    }).catch(() => {
-      // SDK chunk'ı yüklenemedi (ağ). Aşağıdaki abonelik yolu yeniden dener.
+      });
     });
 
-    void Promise.all([ensureAuthReady(), loadAuthRuntime()]).then(([readyAuth, rt]) => {
-      if (cancelled) return;
+    const startAuth = () => {
+      void Promise.all([
+        getFirebaseAuthAsync(),
+        import('@/lib/firebase/google-auth'),
+        import('@/lib/firebase/apple-auth')
+      ]).then(async ([auth, googleAuth, appleAuth]) => {
+        // Not: consumeOAuthRedirectResult artık burada doğrudan/koşulsuz
+        // çağrılmıyor. finishGoogleRedirectSignIn / finishAppleRedirectSignIn
+        // zaten bunu (oauth-redirect.ts'deki paylaşılan cache üzerinden)
+        // çağırıyor ve Capacitor'da (native) isCapacitor() kontrolüyle
+        // tamamen atlıyor. Burada doğrudan çağırmak, native'de ATT reddedilmiş
+        // olsa bile Firebase'in redirect-resolver iframe/çerez mekanizmasını
+        // tetikleyip App Store Guideline 5.1.1(iv) ihlaline yol açıyordu.
+        try {
+          const [googleError, appleError] = await Promise.all([
+            googleAuth.finishGoogleRedirectSignIn(auth),
+            appleAuth.finishAppleRedirectSignIn(auth)
+          ]);
+          const redirectError = googleError ?? appleError;
+          if (!cancelled && redirectError) {
+            setSessionError(redirectError);
+            if (googleError) {
+              const { storeGoogleAuthError } = await import(
+                '@/components/auth/google-auth-init'
+              );
+              storeGoogleAuthError(googleError);
+            }
+            if (appleError) {
+              const { storeAppleAuthError } = await import(
+                '@/components/auth/apple-auth-init'
+              );
+              storeAppleAuthError(appleError);
+            }
+          }
+        } catch (err) {
+          if (!cancelled) {
+            setSessionError(
+              getFirebaseAuthErrorMessage(err, 'Sosyal giriş başarısız oldu')
+            );
+          }
+        }
+      }).catch(() => {
+        // SDK chunk'ı yüklenemedi (ağ). Aşağıdaki abonelik yolu yeniden dener.
+      });
 
-      unsubscribe = rt.onAuthStateChanged(readyAuth, (fbUser) => {
-        void (async () => {
-          if (signingOutRef.current) {
-            if (!fbUser) {
+      void Promise.all([ensureAuthReady(), loadAuthRuntime()]).then(([readyAuth, rt]) => {
+        if (cancelled) return;
+
+        unsubscribe = rt.onAuthStateChanged(readyAuth, (fbUser) => {
+          void (async () => {
+            if (signingOutRef.current) {
+              if (!fbUser) {
+                authGenerationRef.current += 1;
+                setFirebaseUser(null);
+                setUser(null);
+                setSessionReady(false);
+                setSessionError(null);
+                setLoading(false);
+              }
+              return;
+            }
+
+            if (isExplicitLogoutActive() || isGlobalLogoutActive()) {
+              if (fbUser) {
+                try {
+                  await firebaseSignOut(readyAuth);
+                } catch {
+                  // ignore
+                }
+              }
+              await clearAllServerSessions();
               authGenerationRef.current += 1;
               setFirebaseUser(null);
               setUser(null);
               setSessionReady(false);
               setSessionError(null);
               setLoading(false);
+              return;
             }
-            return;
-          }
 
-          if (isExplicitLogoutActive() || isGlobalLogoutActive()) {
-            if (fbUser) {
-              try {
-                await firebaseSignOut(readyAuth);
-              } catch {
-                // ignore
+            // Kapı terminali: panel_session (kapı kodu) kaynak gerçektir.
+            // Ana site Firebase oturum kurma/silme akışı kapı çerezini bozmasın.
+            if (isGateAuthContext()) {
+              const gateSession = await fetchPanelSessionUser();
+              if (gateSession) {
+                authGenerationRef.current += 1;
+                setFirebaseUser(fbUser);
+                setUser(gateSession);
+                setSessionReady(true);
+                setSessionError(null);
+                setLoading(false);
+                return;
               }
-            }
-            await clearAllServerSessions();
-            authGenerationRef.current += 1;
-            setFirebaseUser(null);
-            setUser(null);
-            setSessionReady(false);
-            setSessionError(null);
-            setLoading(false);
-            return;
-          }
-
-          // Kapı terminali: panel_session (kapı kodu) kaynak gerçektir.
-          // Ana site Firebase oturum kurma/silme akışı kapı çerezini bozmasın.
-          if (isGateAuthContext()) {
-            const gateSession = await fetchPanelSessionUser();
-            if (gateSession) {
+              // Kapı host'ta oturum yoksa da establish/clear çalıştırma
               authGenerationRef.current += 1;
               setFirebaseUser(fbUser);
-              setUser(gateSession);
+              setLoading(false);
+              return;
+            }
+
+            const alignedUser = await alignFirebaseWithSessionCookie(
+              readyAuth,
+              fbUser
+            );
+
+            if (signingOutRef.current) {
+              if (!readyAuth.currentUser) {
+                authGenerationRef.current += 1;
+                setFirebaseUser(null);
+                setUser(null);
+                setSessionReady(false);
+                setSessionError(null);
+                setLoading(false);
+              }
+              return;
+            }
+
+            // align kaynak gerçek — eski fbUser referansına düşme (çıkış sonrası diriliş)
+            if (alignedUser && fbUser && alignedUser.uid !== fbUser.uid) {
+              return;
+            }
+
+            const activeUser = alignedUser;
+            const panelContext = isPanelAuthContext();
+            const sessionUser = panelContext
+              ? await fetchPanelSessionUser()
+              : await fetchSessionUser();
+            // Diğer yüzeyde kalan SSO çerezi
+            const anySessionUser =
+              sessionUser ??
+              (panelContext
+                ? await fetchSessionUser()
+                : await fetchPanelSessionUser());
+
+            if (signingOutRef.current) {
+              if (!readyAuth.currentUser) {
+                authGenerationRef.current += 1;
+                setFirebaseUser(null);
+                setUser(null);
+                setSessionReady(false);
+                setSessionError(null);
+                setLoading(false);
+              }
+              return;
+            }
+
+            if (!activeUser && anySessionUser) {
+              if (isExplicitLogoutActive()) {
+                await clearAllServerSessions();
+                authGenerationRef.current += 1;
+                setFirebaseUser(null);
+                setUser(null);
+                setSessionReady(false);
+                setSessionError(null);
+                setLoading(false);
+                return;
+              }
+
+              const synced = await alignFirebaseWithSessionCookie(readyAuth, null);
+              if (synced) return;
+              if (isExplicitLogoutActive()) {
+                await clearAllServerSessions();
+                setUser(null);
+                setSessionReady(false);
+                setSessionError(null);
+                setLoading(false);
+                return;
+              }
+              setUser(anySessionUser);
               setSessionReady(true);
               setSessionError(null);
               setLoading(false);
               return;
             }
-            // Kapı host'ta oturum yoksa da establish/clear çalıştırma
-            authGenerationRef.current += 1;
-            setFirebaseUser(fbUser);
-            setLoading(false);
-            return;
-          }
 
-          const alignedUser = await alignFirebaseWithSessionCookie(
-            readyAuth,
-            fbUser
+            if (activeUser) {
+              const generation = ++authGenerationRef.current;
+              const uid = activeUser.uid;
+
+              setFirebaseUser(activeUser);
+              setUser(buildFallbackUser(activeUser));
+              setSessionReady(false);
+              setSessionError(null);
+              setLoading(false);
+
+              void handleSignedInUser(activeUser, {
+                isSigningOut: () => signingOutRef.current
+              }).then(({ profile, sessionReady: ready, sessionError: err }) => {
+                if (signingOutRef.current) return;
+                const currentUid = readyAuth.currentUser?.uid;
+                if (isStaleAuth(generation, uid, currentUid)) return;
+                if (profile.uid !== uid) return;
+
+                setUser(profile);
+                setSessionReady(ready);
+                setSessionError(err ?? null);
+              });
+            } else {
+              authGenerationRef.current += 1;
+              setFirebaseUser(null);
+              setUser(null);
+              setSessionReady(false);
+              setSessionError(null);
+              setLoading(false);
+            }
+          })();
+        });
+      }).catch(() => {
+        // GÖREV 08.2: tembel Auth SDK chunk'ı yüklenemedi (ağ kesintisi / dağıtım
+        // değişimi). Yakalanmamış hata bırakma; yükleniyor durumunda takılı kalma.
+        // Sunucu oturumu (HMAC çerez) etkilenmez; kimlik durumu bilinene kadar
+        // kullanıcı anonim görünür. Sınırlı geri çekilmeli yeniden deneme yapılır;
+        // giriş/çıkış gibi kullanıcı eylemleri SDK'yı zaten yeniden yükler.
+        if (cancelled) return;
+        setLoading(false);
+        if (authInitAttempt < AUTH_INIT_MAX_RETRIES) {
+          retryTimer = setTimeout(
+            () => setAuthInitAttempt((n) => n + 1),
+            AUTH_INIT_RETRY_BASE_MS * 2 ** authInitAttempt
           );
-
-          if (signingOutRef.current) {
-            if (!readyAuth.currentUser) {
-              authGenerationRef.current += 1;
-              setFirebaseUser(null);
-              setUser(null);
-              setSessionReady(false);
-              setSessionError(null);
-              setLoading(false);
-            }
-            return;
-          }
-
-          // align kaynak gerçek — eski fbUser referansına düşme (çıkış sonrası diriliş)
-          if (alignedUser && fbUser && alignedUser.uid !== fbUser.uid) {
-            return;
-          }
-
-          const activeUser = alignedUser;
-          const panelContext = isPanelAuthContext();
-          const sessionUser = panelContext
-            ? await fetchPanelSessionUser()
-            : await fetchSessionUser();
-          // Diğer yüzeyde kalan SSO çerezi
-          const anySessionUser =
-            sessionUser ??
-            (panelContext
-              ? await fetchSessionUser()
-              : await fetchPanelSessionUser());
-
-          if (signingOutRef.current) {
-            if (!readyAuth.currentUser) {
-              authGenerationRef.current += 1;
-              setFirebaseUser(null);
-              setUser(null);
-              setSessionReady(false);
-              setSessionError(null);
-              setLoading(false);
-            }
-            return;
-          }
-
-          if (!activeUser && anySessionUser) {
-            if (isExplicitLogoutActive()) {
-              await clearAllServerSessions();
-              authGenerationRef.current += 1;
-              setFirebaseUser(null);
-              setUser(null);
-              setSessionReady(false);
-              setSessionError(null);
-              setLoading(false);
-              return;
-            }
-
-            const synced = await alignFirebaseWithSessionCookie(readyAuth, null);
-            if (synced) return;
-            if (isExplicitLogoutActive()) {
-              await clearAllServerSessions();
-              setUser(null);
-              setSessionReady(false);
-              setSessionError(null);
-              setLoading(false);
-              return;
-            }
-            setUser(anySessionUser);
-            setSessionReady(true);
-            setSessionError(null);
-            setLoading(false);
-            return;
-          }
-
-          if (activeUser) {
-            const generation = ++authGenerationRef.current;
-            const uid = activeUser.uid;
-
-            setFirebaseUser(activeUser);
-            setUser(buildFallbackUser(activeUser));
-            setSessionReady(false);
-            setSessionError(null);
-            setLoading(false);
-
-            void handleSignedInUser(activeUser, {
-              isSigningOut: () => signingOutRef.current
-            }).then(({ profile, sessionReady: ready, sessionError: err }) => {
-              if (signingOutRef.current) return;
-              const currentUid = readyAuth.currentUser?.uid;
-              if (isStaleAuth(generation, uid, currentUid)) return;
-              if (profile.uid !== uid) return;
-
-              setUser(profile);
-              setSessionReady(ready);
-              setSessionError(err ?? null);
-            });
-          } else {
-            authGenerationRef.current += 1;
-            setFirebaseUser(null);
-            setUser(null);
-            setSessionReady(false);
-            setSessionError(null);
-            setLoading(false);
-          }
-        })();
+        }
       });
-    }).catch(() => {
-      // GÖREV 08.2: tembel Auth SDK chunk'ı yüklenemedi (ağ kesintisi / dağıtım
-      // değişimi). Yakalanmamış hata bırakma; yükleniyor durumunda takılı kalma.
-      // Sunucu oturumu (HMAC çerez) etkilenmez; kimlik durumu bilinene kadar
-      // kullanıcı anonim görünür. Sınırlı geri çekilmeli yeniden deneme yapılır;
-      // giriş/çıkış gibi kullanıcı eylemleri SDK'yı zaten yeniden yükler.
-      if (cancelled) return;
-      setLoading(false);
-      if (authInitAttempt < AUTH_INIT_MAX_RETRIES) {
-        retryTimer = setTimeout(
-          () => setAuthInitAttempt((n) => n + 1),
-          AUTH_INIT_RETRY_BASE_MS * 2 ** authInitAttempt
-        );
-      }
+    };
+
+    void sdkNeeded.then(() => {
+      if (!cancelled) startAuth();
     });
 
     return () => {
       cancelled = true;
+      stopWaiting?.();
       if (retryTimer) clearTimeout(retryTimer);
       unsubscribe?.();
     };

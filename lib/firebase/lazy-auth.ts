@@ -11,8 +11,28 @@ import type * as Runtime from '@/lib/firebase/auth-runtime';
 type RuntimeModule = typeof Runtime;
 
 let runtimePromise: Promise<RuntimeModule> | null = null;
+let requested = false;
+const requestListeners = new Set<() => void>();
+
+/**
+ * GÖREV 08.2: SDK ilk kez talep edildiğinde (herhangi bir auth çağrısı) bildirim.
+ * AuthProvider anonim ziyaretçide SDK'yı bekletirken bununla uyanır.
+ */
+export function onAuthRuntimeRequested(cb: () => void): () => void {
+  if (requested) {
+    cb();
+    return () => undefined;
+  }
+  requestListeners.add(cb);
+  return () => requestListeners.delete(cb);
+}
 
 export function loadAuthRuntime(): Promise<RuntimeModule> {
+  if (!requested) {
+    requested = true;
+    for (const cb of [...requestListeners]) cb();
+    requestListeners.clear();
+  }
   if (!runtimePromise) {
     runtimePromise = import('@/lib/firebase/auth-runtime').catch((err) => {
       // Ağ hatasında bir sonraki çağrı yeniden denesin (kalıcı reddedilmiş Promise tutma).
