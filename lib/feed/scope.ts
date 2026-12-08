@@ -119,3 +119,20 @@ export const SCOPE_TO_FEED_SECTION: Record<ScopeCategory, string> = {
   video: 'videolar',
   'iptal-erteleme': 'son-dakika'
 };
+
+/**
+ * Bugün var olan varsayılan feed kategorilerine (DEFAULT_FEED_CATEGORIES) yedek eşleme.
+ * Bölüm kategorisi (ör. 'elektronik-muzik') admin tarafından açılmadıysa bunlar kullanılır.
+ */
+export const SCOPE_TO_DEFAULT_CATEGORY: Record<ScopeCategory, string> = {
+  konser: 'konser-haberleri',
+  festival: 'festival-haberleri',
+  elektronik: 'muzik-haberleri',
+  muzik: 'muzik-haberleri',
+  endustri: 'muzik-haberleri',
+  magazin: 'eglence-haberleri',
+  'gece-hayati': 'eglence-haberleri',
+  'kultur-sanat': 'eglence-haberleri',
+  video: 'eglence-haberleri',
+  'iptal-erteleme': 'etkinlik-duyurulari'
+};

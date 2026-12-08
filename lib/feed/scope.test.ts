@@ -31,3 +31,14 @@ describe('editoryal kapsam ön filtresi', () => {
     expect(scoreEditorialScope({ title: 'Festival kötü hava nedeniyle ertelendi' }).categories).toContain('iptal-erteleme');
   });
 });
+
+describe('kapsam → kategori eşlemesi', () => {
+  it('her kapsam kategorisinin hem bölüm hem varsayılan kategori karşılığı var', async () => {
+    const { SCOPE_TO_DEFAULT_CATEGORY, SCOPE_TO_FEED_SECTION } = await import('./scope');
+    const { DEFAULT_FEED_CATEGORIES } = await import('./constants');
+    const defaults = new Set<string>(DEFAULT_FEED_CATEGORIES.map((c) => c.slug));
+    for (const key of Object.keys(SCOPE_TO_FEED_SECTION)) {
+      expect(defaults.has(SCOPE_TO_DEFAULT_CATEGORY[key as keyof typeof SCOPE_TO_DEFAULT_CATEGORY])).toBe(true);
+    }
+  });
+});

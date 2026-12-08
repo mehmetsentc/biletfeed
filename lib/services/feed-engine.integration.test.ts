@@ -134,10 +134,16 @@ suite('feed haber motoru (gerçek PostgreSQL)', () => {
         }
       }
     });
+    const cat = await prisma.feedCategory.upsert({
+      where: { slug: 'konser-haberleri' },
+      create: { slug: 'konser-haberleri', name: 'Konser Haberleri' },
+      update: { isActive: true, deletedAt: null }
+    });
     const result = await processEditorialQueueItem(q.id);
     expect(result.postId).toBeTruthy();
     const post = await prisma.feedPost.findUniqueOrThrow({ where: { id: result.postId! } });
     expect(post.status).toBe('review');
+    expect(post.feedCategoryId).toBe(cat.id);
     expect(post.isFeatured).toBe(false);
     const meta = post.aiMetadata as Record<string, unknown>;
     expect(meta.sourceLicense).toBe('facts_only');

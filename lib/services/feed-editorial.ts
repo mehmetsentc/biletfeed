@@ -20,7 +20,7 @@ import {
   toRssSource,
   type NewsLicense
 } from '@/lib/feed/news-sources';
-import { scoreEditorialScope, SCOPE_TO_FEED_SECTION, type ScopeCategory, type ScopeResult } from '@/lib/feed/scope';
+import { scoreEditorialScope, SCOPE_TO_DEFAULT_CATEGORY, SCOPE_TO_FEED_SECTION, type ScopeCategory, type ScopeResult } from '@/lib/feed/scope';
 import { canonicalizeUrl, classifyStoryRelation, type StoryRef, type StoryRelation } from '@/lib/feed/dedupe';
 import { checkDraftAgainstSource } from '@/lib/feed/fact-check';
 import { bumpLedger, estimateCostMicroUsd, AiBudgetExceededError } from '@/lib/ai/usage';
@@ -336,11 +336,17 @@ export async function listEditorialQueue(limit = 50): Promise<EditorialQueueItem
 }
 
 /**
- * Kapsam kategorisine karşılık gelen feed bölümü (kategori) VARSA taslağa bağlanır.
+ * Kapsam kategorisine karşılık gelen feed bölümü (kategori) VARSA taslağa bağlanır;
+ * bölüm açılmadıysa mevcut varsayılan kategoriye (ör. konser-haberleri) düşer.
  * Kategori kaydı burada OLUŞTURULMAZ: bölümler admin tarafından tanımlanır.
  */
 async function resolveSectionCategoryId(categories: ScopeCategory[]): Promise<string | undefined> {
-  const slugs = [...new Set(categories.map((c) => SCOPE_TO_FEED_SECTION[c]).filter(Boolean))];
+  const slugs = [
+    ...new Set([
+      ...categories.map((c) => SCOPE_TO_FEED_SECTION[c]),
+      ...categories.map((c) => SCOPE_TO_DEFAULT_CATEGORY[c])
+    ].filter(Boolean))
+  ];
   if (slugs.length === 0) return undefined;
   const rows = await prisma.feedCategory.findMany({
     where: { slug: { in: slugs }, isActive: true, deletedAt: null },
