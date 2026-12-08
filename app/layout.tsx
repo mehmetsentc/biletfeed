@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { Inter } from 'next/font/google';
+import { LocalizedProvider } from '@/components/providers/localized-provider';
 import { GeistSans } from 'geist/font/sans';
 import { AppSpeedInsights } from '@/components/analytics/speed-insights';
 import { AppUpdateChecker } from '@/components/app-update-checker';
@@ -85,7 +86,9 @@ export default async function RootLayout({
         <JsonLd
           data={[buildOrganizationSchema(), buildWebsiteSchema()]}
         />
-        <Providers locale={locale}>{children}</Providers>
+        <LocalizedProvider locale={locale}>
+          <Providers>{children}</Providers>
+        </LocalizedProvider>
         <Suspense fallback={null}>
           <SiteTracker />
         </Suspense>
