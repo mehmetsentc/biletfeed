@@ -135,6 +135,8 @@ interface Candidate {
   slug: string;
   source: LocationEvidenceSource;
   district?: string;
+  /** Serbest metindeki eşleşme yalnızca bir ilçe adıydı (il adı değil) */
+  viaDistrictName?: boolean;
 }
 
 function candidatesFromEvidence(ev: LocationEvidence): { found: Candidate[]; regions: string[][] } {
@@ -167,7 +169,7 @@ function candidatesFromEvidence(ev: LocationEvidence): { found: Candidate[]; reg
   const regions: string[][] = [];
   for (const h of hits) {
     if (h.kind === 'region') regions.push([...(h.candidates ?? [])]);
-    else found.push({ slug: h.slug, source: ev.source, district: h.district });
+    else found.push({ slug: h.slug, source: ev.source, district: h.district, viaDistrictName: h.kind === 'district' });
   }
   return { found, regions };
 }
@@ -209,6 +211,26 @@ export function decideEventLocation(evidence: LocationEvidence[]): LocationDecis
   const strongSlugs = [...new Set(strong.map((c) => c.slug))];
 
   if (strongSlugs.length > 1) {
+    // Yapılandırılmış il alanı tek bir il diyor, diğer adaylar yalnızca adres
+    // metnindeki İLÇE ADI eşleşmesinden geliyorsa (ör. İzmir Konak'taki Çankaya
+    // mahallesi ↔ Ankara Çankaya ilçesi) yapılandırılmış alan geçerlidir; ilçe
+    // atanmaz. Adreste açıkça başka bir İL adı geçiyorsa çakışma korunur.
+    const structuredSlugs = [...new Set(strong.filter((c) => c.source === 'structured').map((c) => c.slug))];
+    if (structuredSlugs.length === 1) {
+      const sSlug = structuredSlugs[0]!;
+      const others = strong.filter((c) => c.slug !== sSlug);
+      if (others.every((c) => c.viaDistrictName)) {
+        return {
+          status: 'verified',
+          slug: sSlug,
+          name: nameOf(sSlug),
+          district: null,
+          source: 'structured',
+          candidates: [...new Set(others.map((c) => c.slug))],
+          reason: `structured kaynağından; adresteki ilçe adı başka ilde de var (${[...new Set(others.map((c) => c.district ?? c.slug))].join(', ')}) — ilçe atanmadı`
+        };
+      }
+    }
     return decision('conflict', `Güçlü kaynaklar farklı iller gösteriyor: ${strongSlugs.join(', ')}`, {
       candidates: strongSlugs
     });

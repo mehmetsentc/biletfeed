@@ -17,6 +17,7 @@ import { extractBiletinoProductStubs } from '@/lib/scraper/platforms/biletino';
 import { scrapePasso } from '@/lib/scraper/platforms/passo';
 import { mapWithConcurrency } from '@/lib/discovery/http';
 import type { ScrapedEventRaw, ScraperAdapter, ScraperResult } from '@/lib/scraper/types';
+import { izmirOpenDataAdapter } from '@/lib/discovery/adapters/izmir';
 import { PLATFORM_LABELS } from '@/lib/scraper/types';
 
 function result(
@@ -481,7 +482,13 @@ export const biletinoAdapter: ScraperAdapter = {
 };
 
 /** Aktif scraper kaynakları — Biletix kaldırıldı, Biletimo domain satışta */
+/**
+ * Çalıştırıcıya verilen adaptörler. Hangisinin gerçekten çalışacağına
+ * `sourceGate` karar verir (izin + kimlik bilgisi + teknik anahtar).
+ * Resmî/izinli kaynaklar önce çalışır.
+ */
 export const scraperAdapters: ScraperAdapter[] = [
+  izmirOpenDataAdapter,
   bubiletAdapter,
   passoAdapter,
   biletinoAdapter
