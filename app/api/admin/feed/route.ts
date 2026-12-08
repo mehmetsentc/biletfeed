@@ -112,6 +112,7 @@ export async function POST(request: NextRequest) {
     try {
       const post = await createManualAdminFeedPost({
         ...payload,
+        actorUid: guard.ctx.session.uid,
         coverImage: normalizedCover ?? (isMissingFeedCoverImage(payload.coverImage) ? '' : payload.coverImage)
       });
       return NextResponse.json({ success: true, id: post.id, slug: post.slug });
@@ -314,7 +315,8 @@ export async function POST(request: NextRequest) {
   }
 
   try {
-    await publishFeedPost(parsed.data.postId);
+    // Admin yayını = editoryal onay (kimlik kaydedilir)
+    await publishFeedPost(parsed.data.postId, { kind: 'admin', uid: guard.ctx.session.uid });
     return NextResponse.json({ success: true });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Yayınlanamadı';

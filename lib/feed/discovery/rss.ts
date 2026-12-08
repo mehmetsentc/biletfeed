@@ -72,6 +72,12 @@ function stripHtml(html: string): string {
 
 /** Tek bir RSS kaynağını çek */
 async function fetchRssFeed(source: RssSource): Promise<RssItem[]> {
+  const xml = await fetchRssXml(source);
+  return parseRssXml(xml);
+}
+
+/** Ham RSS: 10 sn zaman aşımı, 2 MB üst sınır (hatalı/dev yanıtlar reddedilir). */
+async function fetchRssXml(source: RssSource): Promise<string> {
   const response = await fetch(source.url, {
     headers: { 'User-Agent': 'BiletFeed-Bot/1.0 (news aggregator)' },
     signal: AbortSignal.timeout(10_000)
@@ -82,6 +88,27 @@ async function fetchRssFeed(source: RssSource): Promise<RssItem[]> {
   }
 
   const xml = await response.text();
+  if (xml.length > 2_000_000) throw new Error(`RSS yanıtı çok büyük: ${source.url}`);
+  if (!/<(rss|feed|rdf:RDF)[\s>]/i.test(xml)) throw new Error(`Geçersiz RSS yanıtı: ${source.url}`);
+  return xml;
+}
+
+/**
+ * GÖREV 07: tek kaynak, anahtar kelime filtresi YOK (kapsam ön filtresi
+ * `lib/feed/scope.ts` ile ayrıca uygulanır). Başlıksız/bağlantısız öğeler atlanır.
+ */
+export async function fetchRssSourceItems(source: RssSource, limit = 15): Promise<DiscoveredItem[]> {
+  const items = await fetchRssFeed(source);
+  return items.slice(0, limit).map((item) => ({
+    sourceUrl: item.link,
+    sourceTitle: item.title,
+    sourceSnippet: item.description || undefined,
+    sourceName: source.name
+  }));
+}
+
+/** Test için: ham XML ayrıştırıcı */
+export function parseRssForTest(xml: string): RssItem[] {
   return parseRssXml(xml);
 }
 

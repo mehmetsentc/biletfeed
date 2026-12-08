@@ -89,7 +89,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         if (normalized) data.coverImage = normalized;
       }
     }
-    const result = await updateAdminFeedPost(id, data);
+    const result = await updateAdminFeedPost(id, data, guard.ctx.session.uid);
     return NextResponse.json({ success: true, slug: result.slug });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Güncellenemedi';

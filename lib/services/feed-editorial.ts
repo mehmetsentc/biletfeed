@@ -9,10 +9,41 @@ import { editorMetaForStorage } from '@/lib/feed/editors';
 import { createFeedPostFromDraft } from '@/lib/services/feed';
 import type { EditorialQueueItem } from '@/lib/feed/types';
 import { discoverViaTavily } from '@/lib/feed/discovery/tavily';
-import { discoverViaRss } from '@/lib/feed/discovery/rss';
-import { TAVILY_QUERIES, RSS_SOURCES } from '@/lib/feed/discovery/sources';
+import { fetchRssSourceItems } from '@/lib/feed/discovery/rss';
+import {
+  canAutoDraft,
+  canFetch,
+  canManualDraft,
+  canUseSourceImage,
+  findSourceByName,
+  resolveSearchQuery,
+  toRssSource,
+  type NewsLicense
+} from '@/lib/feed/news-sources';
+import { scoreEditorialScope, type ScopeResult } from '@/lib/feed/scope';
+import { canonicalizeUrl, classifyStoryRelation, type StoryRef, type StoryRelation } from '@/lib/feed/dedupe';
+import { checkDraftAgainstSource } from '@/lib/feed/fact-check';
+import { bumpLedger, estimateCostMicroUsd, AiBudgetExceededError } from '@/lib/ai/usage';
+import { loadNewsSources, recordNewsSourceRun, type NewsSourceRuntime } from '@/lib/services/feed-sources';
+import { matchFeedEntities } from '@/lib/services/feed-entities';
+import { Prisma, type FeedPostType } from '@prisma/client';
 
-export async function enqueueDiscoveryItem(item: DiscoveredItem): Promise<{ id: string; duplicate: boolean }> {
+/** Kuyruk kaydında (aiAnalysis) tutulan keşif bağlamı */
+export type QueueDiscoveryMeta = {
+  sourceId: string;
+  license: NewsLicense;
+  canonicalUrl: string | null;
+  scope: Pick<ScopeResult, 'verdict' | 'score' | 'categories' | 'reason'>;
+  relation: StoryRelation;
+  /** true → yalnızca sinyal; otomatik AI taslağı üretilmez */
+  signalOnly: boolean;
+  eventId?: string | null;
+};
+
+export async function enqueueDiscoveryItem(
+  item: DiscoveredItem,
+  meta?: QueueDiscoveryMeta
+): Promise<{ id: string; duplicate: boolean }> {
   await ensureDbConnection();
   const contentHash = hashDiscoveryContent(item);
 
@@ -31,23 +62,83 @@ export async function enqueueDiscoveryItem(item: DiscoveredItem): Promise<{ id: 
       sourceName: item.sourceName,
       contentHash,
       status: 'pending',
-      stage: 'discovery'
+      stage: meta ? 'analysis' : 'discovery',
+      ...(meta ? { aiAnalysis: meta as unknown as Prisma.InputJsonValue } : {})
     }
   });
   return { id: row.id, duplicate: false };
 }
 
-export async function processEditorialQueueItem(queueId: string): Promise<{ postId?: string; skipped?: string }> {
+function readQueueMeta(value: Prisma.JsonValue): Partial<QueueDiscoveryMeta> & Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Partial<QueueDiscoveryMeta> & Record<string, unknown>)
+    : {};
+}
+
+const SCOPE_CONTENT_TYPE: Array<[string, FeedPostType]> = [
+  ['festival', 'festival_news'],
+  ['konser', 'concert_news'],
+  ['iptal-erteleme', 'concert_news'],
+  ['video', 'video_story'],
+  ['muzik', 'music_news'],
+  ['elektronik', 'music_news']
+];
+
+function contentTypeFromScope(categories: string[] | undefined): FeedPostType {
+  for (const [cat, type] of SCOPE_CONTENT_TYPE) if (categories?.includes(cat)) return type;
+  return 'entertainment_news';
+}
+
+/**
+ * Kuyruk öğesini taslağa çevirir.
+ *  - Kaynak izni: sinyal (unverified) öğeler yalnızca editör elle isterse (manual) taslağa döner
+ *    ve "yalnızca olgu, kaynak görseli yok" kuralıyla yazılır; not_permitted asla.
+ *  - Kapsam: ön filtre kapsam dışı → AI'a gitmeden reddedilir; belirsiz → kısa AI analizi.
+ *  - Taslak her zaman `review`; olgu/telif kontrolü sonucu taslağa yazılır.
+ */
+export async function processEditorialQueueItem(
+  queueId: string,
+  options: { manual?: boolean; actorUid?: string; sources?: NewsSourceRuntime[] } = {}
+): Promise<{ postId?: string; skipped?: string }> {
   await ensureDbConnection();
   const item = await prisma.feedEditorialQueue.findUnique({ where: { id: queueId } });
   if (!item || item.status !== 'pending') {
     return { skipped: 'Öğe bulunamadı veya işlenmiş' };
   }
 
+  const meta = readQueueMeta(item.aiAnalysis);
+  let license: NewsLicense = meta.license ?? 'unverified';
+  let sourceId = meta.sourceId ?? null;
+  if (!meta.license) {
+    const sources = options.sources ?? (await loadNewsSources());
+    const src = findSourceByName(sources, item.sourceName);
+    if (src) {
+      license = src.license;
+      sourceId = src.id;
+    }
+  }
+
+  if (!canManualDraft(license)) {
+    return { skipped: 'Kaynak izni yok (not_permitted) — taslak üretilmez' };
+  }
+  if (!canAutoDraft(license) && !options.manual) {
+    return { skipped: 'Sinyal kaynağı — taslak yalnızca editör isteğiyle üretilir' };
+  }
+
   await prisma.feedEditorialQueue.update({
     where: { id: queueId },
     data: { status: 'processing', stage: 'duplicate_check' }
   });
+
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let costMicroUsd = 0;
+  const addUsage = (model: string, usage: { inputTokens: number | null; outputTokens: number | null } | undefined, maxTokens: number, promptChars: number) => {
+    const u = usage ?? { inputTokens: null, outputTokens: null };
+    inputTokens += u.inputTokens ?? 0;
+    outputTokens += u.outputTokens ?? 0;
+    costMicroUsd += estimateCostMicroUsd(model, u, { promptChars, maxTokens }).micro;
+  };
 
   try {
     const discovery: DiscoveredItem = {
@@ -57,43 +148,70 @@ export async function processEditorialQueueItem(queueId: string): Promise<{ post
       sourceName: item.sourceName ?? undefined
     };
 
-    const analysis = await analyzeDiscoveryItem(discovery);
-    if (!analysis.isRelevant) {
+    // 1) Kapsam ön filtresi (ücretsiz)
+    const scope =
+      meta.scope ?? scoreEditorialScope({ title: item.sourceTitle, snippet: item.sourceSnippet });
+    if (license !== 'owned' && scope.verdict === 'out_of_scope') {
       await prisma.feedEditorialQueue.update({
         where: { id: queueId },
         data: {
           status: 'rejected',
           stage: 'analysis',
-          aiAnalysis: analysis,
           processedAt: new Date(),
-          errorMessage: analysis.reason
+          errorMessage: `Kapsam dışı: ${scope.reason}`,
+          aiAnalysis: { ...meta, scope } as Prisma.InputJsonValue
         }
       });
-      return { skipped: analysis.reason };
+      await bumpLedger('feed', { prefilterRejected: 1 });
+      return { skipped: scope.reason };
     }
 
-    if (analysis.isDuplicate) {
-      await prisma.feedEditorialQueue.update({
-        where: { id: queueId },
-        data: { status: 'duplicate', stage: 'duplicate_check', processedAt: new Date(), aiAnalysis: analysis }
-      });
-      return { skipped: 'Yinelenen içerik' };
+    // 2) Belirsizse kısa AI analizi; kapsamdaysa AI analizine gerek yok
+    let contentType: FeedPostType = contentTypeFromScope(scope.categories);
+    let aiReason: string | null = null;
+    if (license !== 'owned' && scope.verdict === 'uncertain') {
+      const analysis = await analyzeDiscoveryItem(discovery);
+      if (analysis.model) addUsage(analysis.model, analysis.usage, 400, item.sourceTitle.length + (item.sourceSnippet?.length ?? 0) + 2000);
+      aiReason = analysis.reason;
+      if (!analysis.isRelevant) {
+        await prisma.feedEditorialQueue.update({
+          where: { id: queueId },
+          data: {
+            status: 'rejected',
+            stage: 'analysis',
+            aiAnalysis: { ...meta, scope, ai: analysis, cost: { inputTokens, outputTokens, costMicroUsd } } as Prisma.InputJsonValue,
+            processedAt: new Date(),
+            errorMessage: analysis.reason
+          }
+        });
+        await bumpLedger('feed', { aiRejected: 1 });
+        return { skipped: analysis.reason };
+      }
+      contentType = analysis.contentType;
     }
 
     await prisma.feedEditorialQueue.update({
       where: { id: queueId },
-      data: { stage: 'rewrite', aiAnalysis: analysis }
+      data: { stage: 'rewrite' }
     });
 
-    const draft = await rewriteDiscoveryItem(discovery, analysis.contentType);
+    // 3) Olgu-temelli yeniden yazım
+    const draft = await rewriteDiscoveryItem(discovery, contentType);
+    addUsage(draft.meta.model, draft.meta.usage, 1500, 6000);
+
+    // 4) Olgu/telif kontrolü — sonuç taslağa yazılır; uyarılı taslak otomatik yayına gidemez
+    const factCheck = checkDraftAgainstSource(
+      { title: draft.title, summary: draft.summary, content: draft.content },
+      `${item.sourceTitle}\n${item.sourceSnippet ?? ''}`
+    );
 
     await prisma.feedEditorialQueue.update({
       where: { id: queueId },
       data: { stage: 'seo' }
     });
 
-    // Kapak: createFeedPostFromDraft içinde sourceUrl + eksik kapak → maybeAutoCoverOnIngest
-    // (OG fetch tek yol; cooldown ile çift istek yok). Başarısızsa boş kapak + review.
+    const allowSourceImage = canUseSourceImage(license);
+    const eventId = typeof meta.eventId === 'string' ? meta.eventId : undefined;
     const post = await createFeedPostFromDraft({
       title: draft.title,
       headline: draft.headline,
@@ -115,14 +233,42 @@ export async function processEditorialQueueItem(queueId: string): Promise<{ post
       aiModel: draft.meta.model,
       aiMetadata: {
         ...editorMetaForStorage(draft.meta),
-        isFeaturedSuggested: draft.isFeatured
+        isFeaturedSuggested: draft.isFeatured,
+        sourceId,
+        sourceLicense: license,
+        factCheck,
+        scope: { verdict: scope.verdict, categories: scope.categories },
+        relation: meta.relation ?? { kind: 'new' },
+        cost: { inputTokens, outputTokens, costMicroUsd },
+        ...(aiReason ? { aiScopeReason: aiReason } : {}),
+        ...(options.manual ? { manualDraftBy: options.actorUid ?? null } : {})
       },
       readingTimeMinutes: draft.readingTimeMinutes,
       artistName: draft.artistName,
-      // Kapaksız içerik asla otomatik yayınlanmaz / öne çıkarılmaz
-      // isFeatured AI önerisi sunucu kapak kapısı olmadan uygulanmaz
-      status: 'review'
+      eventId,
+      status: 'review',
+      // İzni doğrulanmamış kaynağın görseli hiç çekilmez; yalnızca BiletFeed marka kapağı
+      coverPolicy: allowSourceImage ? 'source_then_branded' : 'branded_only'
     });
+
+    // Kapak hakkı: kaynak og:image'ı yalnızca izinli sınıflarda kullanılabilir
+    const created = await prisma.feedPost.findUnique({ where: { id: post.id }, select: { aiMetadata: true } });
+    const createdMeta = readQueueMeta(created?.aiMetadata ?? {});
+    const coverRights =
+      createdMeta.coverSource === 'branded'
+        ? 'branded'
+        : createdMeta.coverSource === 'source_og'
+          ? license === 'owned'
+            ? 'own'
+            : 'licensed_source'
+          : 'unverified';
+    await prisma.feedPost.update({
+      where: { id: post.id },
+      data: { aiMetadata: { ...createdMeta, coverRights } as Prisma.InputJsonValue }
+    });
+
+    // 5) Sanatçı / etkinlik eşleşmesi (yalnızca kesin eşleşmeler bağlanır)
+    await matchFeedEntities(post.id).catch(() => undefined);
 
     await prisma.feedEditorialQueue.update({
       where: { id: queueId },
@@ -130,17 +276,24 @@ export async function processEditorialQueueItem(queueId: string): Promise<{ post
         status: 'completed',
         stage: 'review',
         postId: post.id,
-        processedAt: new Date()
+        processedAt: new Date(),
+        aiAnalysis: { ...meta, sourceId, license, scope, cost: { inputTokens, outputTokens, costMicroUsd } } as Prisma.InputJsonValue
       }
     });
+    await bumpLedger('feed', { drafts: 1 });
 
     return { postId: post.id };
   } catch (err) {
     const message = err instanceof Error ? err.message : 'İşlem başarısız';
+    // Bütçe dolduysa öğe kaybolmasın: beklemeye geri döner
+    const budget = err instanceof AiBudgetExceededError;
     await prisma.feedEditorialQueue.update({
       where: { id: queueId },
-      data: { status: 'failed', errorMessage: message, processedAt: new Date() }
+      data: budget
+        ? { status: 'pending', stage: 'analysis', errorMessage: message }
+        : { status: 'failed', errorMessage: message, processedAt: new Date() }
     });
+    if (!budget) await bumpLedger('feed', { pipelineFailed: 1 });
     throw err;
   }
 }
@@ -181,76 +334,215 @@ export async function listEditorialQueue(limit = 50): Promise<EditorialQueueItem
   }));
 }
 
-export async function discoverFromPublishedEvents(limit = 5): Promise<number> {
-  await ensureDbConnection();
+export type DiscoveryMode = 'fetch_only' | 'dry_run' | 'enqueue';
+
+export type SourceDiscoveryReport = {
+  id: string;
+  name: string;
+  license: NewsLicense;
+  fetched: number;
+  inScope: number;
+  uncertain: number;
+  outOfScope: number;
+  duplicates: number;
+  updates: number;
+  enqueued: number;
+  signalOnly: boolean;
+  error: string | null;
+  sample: Array<{ title: string; url: string; verdict: string; relation: string }>;
+};
+
+type RawDiscovery = DiscoveredItem & { eventId?: string };
+
+async function fetchInternalEvents(limit: number): Promise<RawDiscovery[]> {
   const events = await prisma.event.findMany({
-    where: {
-      status: 'published',
-      deletedAt: null,
-      startDate: { gte: new Date() }
-    },
-    select: {
-      id: true,
-      title: true,
-      shortDescription: true,
-      description: true,
-      slug: true,
-      coverImage: true
-    },
+    where: { status: 'published', deletedAt: null, startDate: { gte: new Date() } },
+    select: { id: true, title: true, shortDescription: true, description: true, slug: true },
     orderBy: { createdAt: 'desc' },
     take: limit
   });
+  return events.map((event) => ({
+    sourceUrl: `https://biletfeed.com/etkinlik/${event.slug}`,
+    sourceTitle: event.title,
+    sourceSnippet: event.shortDescription ?? event.description.slice(0, 600),
+    sourceName: 'BiletFeed',
+    eventId: event.id
+  }));
+}
 
-  let enqueued = 0;
-  for (const event of events) {
-    const result = await enqueueDiscoveryItem({
-      sourceUrl: `https://biletfeed.com/etkinlik/${event.slug}`,
-      sourceTitle: event.title,
-      sourceSnippet: event.shortDescription ?? event.description.slice(0, 280),
-      sourceName: 'BiletFeed'
-    });
-    if (!result.duplicate) enqueued += 1;
-  }
-  return enqueued;
+async function fetchSourceItems(source: NewsSourceRuntime, limit: number): Promise<RawDiscovery[]> {
+  if (source.kind === 'internal') return fetchInternalEvents(limit);
+  if (source.kind === 'rss') return fetchRssSourceItems(toRssSource(source), limit);
+  const query = resolveSearchQuery(source);
+  if (!query) return [];
+  const res = await discoverViaTavily([query]);
+  if (res.items.length === 0 && res.errors.length > 0) throw new Error(res.errors[0]);
+  return res.items.slice(0, limit);
+}
+
+async function loadExistingStoryRefs(): Promise<StoryRef[]> {
+  const since = new Date(Date.now() - 30 * 86_400_000);
+  const [queue, posts] = await Promise.all([
+    prisma.feedEditorialQueue.findMany({
+      where: { createdAt: { gte: since } },
+      select: { id: true, sourceUrl: true, sourceTitle: true, createdAt: true },
+      orderBy: { createdAt: 'desc' },
+      take: 800
+    }),
+    prisma.feedPost.findMany({
+      where: { deletedAt: null, createdAt: { gte: since }, status: { notIn: ['rejected', 'archived'] } },
+      select: { id: true, title: true, artistName: true, sourceUrl: true, eventId: true, createdAt: true, publishedAt: true },
+      orderBy: { createdAt: 'desc' },
+      take: 500
+    })
+  ]);
+  return [
+    ...posts.map((p) => ({
+      id: `post:${p.id}`,
+      title: p.title,
+      artistName: p.artistName,
+      date: p.publishedAt ?? p.createdAt,
+      canonicalUrl: canonicalizeUrl(p.sourceUrl),
+      eventId: p.eventId
+    })),
+    ...queue.map((q) => ({
+      id: `queue:${q.id}`,
+      title: q.sourceTitle,
+      date: q.createdAt,
+      canonicalUrl: canonicalizeUrl(q.sourceUrl)
+    }))
+  ];
 }
 
 /**
- * Tavily + RSS kaynaklarından harici haber keşfi.
- * Bulunan öğeleri editorial kuyruğuna ekler.
+ * Kaynak kaydına göre keşif.
+ *  - fetch_only: yalnızca çeker ve sınıflandırır; HİÇBİR veritabanı yazması yapmaz.
+ *  - dry_run:    fetch_only + tekrar/güncelleme analizi (mevcut kayıtlar OKUNUR); yazma yok.
+ *  - enqueue:    uygun öğeleri kuyruğa yazar ve kaynağın son çalışma durumunu kaydeder.
+ * `sourceIds` verilirse (admin testi) pasif kaynaklar da fetch_only/dry_run ile denenebilir;
+ * not_permitted kaynaklar hiçbir modda çekilmez.
  */
-export async function discoverFromExternalSources(): Promise<{
-  tavilyCount: number;
-  rssCount: number;
-  enqueued: number;
-  errors: string[];
-}> {
-  const allErrors: string[] = [];
+export async function discoverFromNewsSources(options: {
+  mode: DiscoveryMode;
+  sourceIds?: string[];
+  perSourceLimit?: number;
+  deadlineAt?: number;
+}): Promise<{ mode: DiscoveryMode; reports: SourceDiscoveryReport[]; enqueued: number }> {
+  await ensureDbConnection();
+  const sources = await loadNewsSources();
+  const limit = Math.min(Math.max(options.perSourceLimit ?? 15, 1), 30);
+  const selected = sources.filter((s) => {
+    if (s.license === 'not_permitted') return false;
+    if (options.sourceIds) return options.sourceIds.includes(s.id) && (options.mode !== 'enqueue' || canFetch(s));
+    return canFetch(s);
+  });
+  const existing = options.mode === 'fetch_only' ? [] : await loadExistingStoryRefs();
+  const reports: SourceDiscoveryReport[] = [];
+  let totalEnqueued = 0;
 
-  // Tavily araması
-  const tavily = await discoverViaTavily(TAVILY_QUERIES);
-  allErrors.push(...tavily.errors);
-
-  // RSS feed'leri
-  const rss = await discoverViaRss(RSS_SOURCES);
-  allErrors.push(...rss.errors);
-
-  // Tüm öğeleri kuyruğa ekle (duplicate kontrolü enqueueDiscoveryItem içinde)
-  const allItems: DiscoveredItem[] = [...tavily.items, ...rss.items];
-  let enqueued = 0;
-  for (const item of allItems) {
+  for (const source of selected) {
+    if (options.deadlineAt && Date.now() > options.deadlineAt) break;
+    const report: SourceDiscoveryReport = {
+      id: source.id,
+      name: source.name,
+      license: source.license,
+      fetched: 0,
+      inScope: 0,
+      uncertain: 0,
+      outOfScope: 0,
+      duplicates: 0,
+      updates: 0,
+      enqueued: 0,
+      signalOnly: !canAutoDraft(source.license),
+      error: null,
+      sample: []
+    };
+    let items: RawDiscovery[] = [];
     try {
-      const result = await enqueueDiscoveryItem(item);
-      if (!result.duplicate) enqueued += 1;
+      items = await fetchSourceItems(source, limit);
+      report.fetched = items.length;
     } catch (err) {
-      allErrors.push(`Kuyruk hatası: ${err instanceof Error ? err.message : String(err)}`);
+      report.error = err instanceof Error ? err.message : String(err);
+      if (options.mode === 'enqueue') await recordNewsSourceRun(source, { ok: false, fetched: 0, error: report.error });
+      reports.push(report);
+      continue;
     }
+
+    for (const item of items) {
+      const scope =
+        source.license === 'owned'
+          ? ({ verdict: 'in_scope', score: 10, categories: ['konser'], reason: 'BiletFeed etkinliği', excludedBy: [] } as ScopeResult)
+          : scoreEditorialScope({ title: item.sourceTitle, snippet: item.sourceSnippet });
+      if (scope.verdict === 'in_scope') report.inScope += 1;
+      else if (scope.verdict === 'uncertain') report.uncertain += 1;
+      else report.outOfScope += 1;
+
+      const canonicalUrl = canonicalizeUrl(item.sourceUrl);
+      const relation: StoryRelation =
+        options.mode === 'fetch_only'
+          ? { kind: 'new' }
+          : classifyStoryRelation(
+              { id: 'candidate', title: item.sourceTitle, snippet: item.sourceSnippet, date: new Date(), canonicalUrl, eventId: item.eventId ?? null },
+              existing
+            );
+      if (relation.kind === 'duplicate') report.duplicates += 1;
+      if (relation.kind === 'update') report.updates += 1;
+
+      if (report.sample.length < 8) {
+        report.sample.push({ title: item.sourceTitle.slice(0, 160), url: item.sourceUrl, verdict: scope.verdict, relation: relation.kind });
+      }
+
+      if (options.mode !== 'enqueue') continue;
+      if (scope.verdict === 'out_of_scope' || relation.kind === 'duplicate') continue;
+      try {
+        const res = await enqueueDiscoveryItem(item, {
+          sourceId: source.id,
+          license: source.license,
+          canonicalUrl,
+          scope: { verdict: scope.verdict, score: scope.score, categories: scope.categories, reason: scope.reason },
+          relation: relation.kind === 'update' ? { ...relation, of: relation.of } : relation,
+          signalOnly: !canAutoDraft(source.license),
+          eventId: item.eventId ?? null
+        });
+        if (!res.duplicate) {
+          report.enqueued += 1;
+          // Aynı çalıştırmada aynı haberin ikinci kez kuyruğa girmesini önle
+          existing.unshift({ id: `queue:${res.id}`, title: item.sourceTitle, date: new Date(), canonicalUrl, eventId: item.eventId ?? null });
+        } else {
+          report.duplicates += 1;
+        }
+      } catch (err) {
+        report.error = `Kuyruk hatası: ${err instanceof Error ? err.message : String(err)}`;
+      }
+    }
+
+    if (options.mode === 'enqueue') {
+      totalEnqueued += report.enqueued;
+      await recordNewsSourceRun(source, { ok: true, fetched: report.fetched });
+      await bumpLedger('feed', {
+        discovered: report.enqueued,
+        prefilterRejected: report.outOfScope,
+        duplicates: report.duplicates
+      });
+    }
+    reports.push(report);
   }
 
+  return { mode: options.mode, reports, enqueued: totalEnqueued };
+}
+
+/** Geriye uyum: yalnızca BiletFeed etkinliklerinden keşif (kuyruğa yazar). */
+export async function discoverFromPublishedEvents(limit = 5): Promise<number> {
+  const res = await discoverFromNewsSources({ mode: 'enqueue', sourceIds: ['biletfeed-events'], perSourceLimit: limit });
+  return res.enqueued;
+}
+
+/** Otomatik işlenebilir bekleyen öğeler (sinyal öğeleri hariç). */
+export function autoDraftablePendingWhere(since?: Date): Prisma.FeedEditorialQueueWhereInput {
   return {
-    tavilyCount: tavily.items.length,
-    rssCount: rss.items.length,
-    enqueued,
-    errors: allErrors
+    status: 'pending',
+    ...(since ? { createdAt: { gte: since } } : {}),
+    NOT: { aiAnalysis: { path: ['signalOnly'], equals: true } }
   };
 }
 
@@ -259,43 +551,34 @@ export async function runEditorialPipeline(
   includeExternal = false
 ): Promise<{
   discovered: number;
-  externalDiscovered?: { tavilyCount: number; rssCount: number; enqueued: number };
+  reports: SourceDiscoveryReport[];
   processed: number;
   errors: string[];
 }> {
   const errors: string[] = [];
+  const disc = await discoverFromNewsSources({
+    mode: 'enqueue',
+    ...(includeExternal ? {} : { sourceIds: ['biletfeed-events'] }),
+    perSourceLimit: includeExternal ? 15 : batchSize
+  });
+  for (const r of disc.reports) if (r.error) errors.push(`${r.name}: ${r.error}`);
 
-  // Dahili: BiletFeed etkinliklerinden keşif
-  const discovered = await discoverFromPublishedEvents(batchSize);
-
-  // Harici: Tavily + RSS (isteğe bağlı — günlük cron'da true gönderilir)
-  let externalDiscovered: { tavilyCount: number; rssCount: number; enqueued: number } | undefined;
-  if (includeExternal) {
-    const ext = await discoverFromExternalSources();
-    externalDiscovered = {
-      tavilyCount: ext.tavilyCount,
-      rssCount: ext.rssCount,
-      enqueued: ext.enqueued
-    };
-    errors.push(...ext.errors);
-  }
-
-  // Bekleyen öğeleri işle
   const pending = await prisma.feedEditorialQueue.findMany({
-    where: { status: 'pending' },
-    orderBy: { createdAt: 'asc' },
+    where: autoDraftablePendingWhere(),
+    orderBy: { createdAt: 'desc' },
     take: batchSize
   });
 
   let processed = 0;
   for (const item of pending) {
     try {
-      await processEditorialQueueItem(item.id);
-      processed += 1;
+      const r = await processEditorialQueueItem(item.id);
+      if (r.postId) processed += 1;
     } catch (err) {
       errors.push(err instanceof Error ? err.message : String(err));
+      if (err instanceof AiBudgetExceededError) break;
     }
   }
 
-  return { discovered, externalDiscovered, processed, errors };
+  return { discovered: disc.enqueued, reports: disc.reports, processed, errors };
 }

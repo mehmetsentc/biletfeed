@@ -22,6 +22,8 @@ import { sanitizeFeedTags } from '@/lib/feed/tags';
 import { scoreFeedContentQuality } from '@/lib/feed/quality';
 import { fetchOgImage } from '@/lib/feed/discovery/og-image';
 import { generateAndUploadBrandedFeedCover } from '@/lib/feed/branded-cover';
+import { assertPublishAllowed, type PublishActor } from '@/lib/feed/publish-policy';
+import { publishCandidateFromMeta } from '@/lib/feed/post-meta';
 import { normalizeCoverImageUrl } from '@/lib/images/normalize-remote-image';
 import { isFirebaseStorageUploadConfigured } from '@/lib/firebase/admin-storage';
 
@@ -55,7 +57,8 @@ function isFeedDbUnavailable(error: unknown): boolean {
 /** Yayınlanmış VE gerçek kapak görseli olan haberler — herkese açık sorgularda
  * temel filtre. Görselsiz/placeholder haberler otomatik olarak yayından
  * gizlenir; admin görsel ekleyince otomatik olarak tekrar görünür olur. */
-function publishedWithImageWhere(): Prisma.FeedPostWhereInput {
+/** Herkese açık (indekslenebilir) haber koşulu — sayfa, liste ve sitemap aynı kapıyı kullanır. */
+export function publishedWithImageWhere(): Prisma.FeedPostWhereInput {
   return {
     status: 'published',
     deletedAt: null,
@@ -596,7 +599,9 @@ export async function pullCoverFromSource(
       aiMetadata: {
         ...meta,
         lastCoverFetchAt: new Date().toISOString(),
-        lastCoverFetchOk: true
+        lastCoverFetchOk: true,
+        // Kaynak sayfasının og:image'ı — kullanım hakkı kaynak sınıfına bağlıdır
+        coverSource: 'source_og'
       } as Prisma.InputJsonValue
     }
   });
@@ -660,7 +665,8 @@ export async function generateBrandedCoverForPost(
         lastCoverFetchAt: new Date().toISOString(),
         lastCoverFetchOk: true,
         brandedCoverAt: new Date().toISOString(),
-        coverSource: 'branded'
+        coverSource: 'branded',
+        coverRights: 'branded'
       } as Prisma.InputJsonValue
     }
   });
@@ -928,6 +934,12 @@ export async function createFeedPostFromDraft(input: {
   artistName?: string;
   feedCategoryId?: string;
   status?: FeedPostStatus;
+  /**
+   * Kapak yoksa: 'source_then_branded' (varsayılan, admin akışları) kaynağın
+   * og:image'ını dener; 'branded_only' üçüncü taraf görselini HİÇ çekmez
+   * (izni doğrulanmamış kaynaklar), yalnızca BiletFeed marka kapağı üretir.
+   */
+  coverPolicy?: 'source_then_branded' | 'branded_only';
 }): Promise<{ id: string; slug: string }> {
   await ensureDbConnection();
   const slug = await uniqueSlug(input.title, async (s) => {
@@ -971,29 +983,47 @@ export async function createFeedPostFromDraft(input: {
     select: { id: true, slug: true }
   });
 
-  if (input.sourceUrl?.trim() && isMissingFeedCoverImage(input.coverImage)) {
-    await maybeAutoCoverOnIngest(post.id);
+  if (isMissingFeedCoverImage(input.coverImage)) {
+    if (input.coverPolicy === 'branded_only') {
+      await generateBrandedCoverForPost(post.id, { force: false }).catch(() => null);
+    } else if (input.sourceUrl?.trim()) {
+      await maybeAutoCoverOnIngest(post.id);
+    }
   }
 
   return post;
 }
 
-export async function publishFeedPost(postId: string): Promise<void> {
+/**
+ * Yayın. Editoryal onay atlanamaz: `actor` admin ise yayın onaydır ve kimlik
+ * kaydedilir; otomasyon ise `assertPublishAllowed` (opt-in + production +
+ * kaynak sınıfı + olgu kontrolü + kapak hakkı) kapısından geçmelidir.
+ */
+export async function publishFeedPost(postId: string, actor: PublishActor): Promise<void> {
   await ensureDbConnection();
   const existing = await prisma.feedPost.findFirst({
     where: { id: postId, deletedAt: null },
-    select: { coverImage: true, isFeatured: true }
+    select: { coverImage: true, isFeatured: true, aiMetadata: true, aiProvider: true }
   });
   if (!existing) throw new Error('Haber bulunamadı');
   if (isMissingFeedCoverImage(existing.coverImage)) {
     throw new Error(FEED_COVER_REQUIRED_MESSAGE);
   }
+  const meta = readAiMetadata(existing.aiMetadata);
+  assertPublishAllowed(actor, publishCandidateFromMeta(meta, Boolean(existing.aiProvider)));
+  const now = new Date();
   await prisma.feedPost.update({
     where: { id: postId },
     data: {
       status: 'published',
       editorialStage: 'publish',
-      publishedAt: new Date()
+      publishedAt: now,
+      aiMetadata: {
+        ...meta,
+        ...(actor.kind === 'admin'
+          ? { approvedBy: actor.uid, approvedAt: now.toISOString(), ...(actor.note ? { approvalNote: actor.note } : {}) }
+          : { autoPublishedAt: now.toISOString() })
+      } as Prisma.InputJsonValue
     }
   });
 }
@@ -1211,6 +1241,8 @@ export async function createManualAdminFeedPost(input: {
   aiModel?: string;
   aiMetadata?: Record<string, unknown>;
   readingTimeMinutes?: number;
+  /** Yayın isteniyorsa onaylayan admin */
+  actorUid?: string;
 }): Promise<{ id: string; slug: string }> {
   const missingCover = isMissingFeedCoverImage(input.coverImage);
   if (missingCover && (input.status === 'published' || input.isFeatured)) {
@@ -1227,7 +1259,8 @@ export async function createManualAdminFeedPost(input: {
     coverImage: missingCover ? '' : input.coverImage,
     tags: input.tags,
     feedCategoryId: input.feedCategoryId ?? undefined,
-    status: input.status ?? 'review',
+    // Yayın yalnızca publishFeedPost kapısından (onay kaydıyla) geçer
+    status: input.status === 'published' ? 'review' : (input.status ?? 'review'),
     readingTimeMinutes,
     seo: input.seo,
     aiProvider: input.aiProvider,
@@ -1247,7 +1280,7 @@ export async function createManualAdminFeedPost(input: {
   }
 
   if (input.status === 'published') {
-    await publishFeedPost(post.id);
+    await publishFeedPost(post.id, { kind: 'admin', uid: input.actorUid ?? '' });
   }
 
   return post;
@@ -1272,7 +1305,8 @@ export async function updateAdminFeedPost(
     aiModel?: string | null;
     aiMetadata?: Record<string, unknown>;
     readingTimeMinutes?: number;
-  }
+  },
+  actorUid?: string
 ): Promise<{ slug: string }> {
   await ensureDbConnection();
   const existing = await prisma.feedPost.findFirst({ where: { id, deletedAt: null } });
@@ -1295,6 +1329,24 @@ export async function updateAdminFeedPost(
   const readingTimeMinutes = input.readingTimeMinutes ?? estimateReadingMinutes(content);
 
   const shouldPublish = input.status === 'published' && existing.status !== 'published';
+  if (shouldPublish && !actorUid) {
+    throw new Error('Yayın için onaylayan admin kimliği gerekli');
+  }
+  const baseMeta = readAiMetadata(
+    (input.aiMetadata as Prisma.JsonValue | undefined) ?? existing.aiMetadata
+  );
+  const textChanged =
+    (input.title !== undefined && input.title !== existing.title) ||
+    (input.content !== undefined && input.content !== existing.content);
+  const nowIso = new Date().toISOString();
+  const nextMeta: Record<string, unknown> | null =
+    shouldPublish
+      ? { ...baseMeta, approvedBy: actorUid, approvedAt: nowIso }
+      : existing.status === 'published' && textChanged
+        ? { ...baseMeta, lastUpdateAt: nowIso, lastUpdateBy: actorUid ?? null }
+        : input.aiMetadata !== undefined
+          ? baseMeta
+          : null;
 
   const data: Prisma.FeedPostUncheckedUpdateInput = {
     ...(input.title !== undefined ? { title: input.title } : {}),
@@ -1312,9 +1364,7 @@ export async function updateAdminFeedPost(
     ...(input.seo !== undefined ? { seo: input.seo as Prisma.InputJsonValue } : {}),
     ...(input.aiProvider !== undefined ? { aiProvider: input.aiProvider } : {}),
     ...(input.aiModel !== undefined ? { aiModel: input.aiModel } : {}),
-    ...(input.aiMetadata !== undefined
-      ? { aiMetadata: input.aiMetadata as Prisma.InputJsonValue }
-      : {}),
+    ...(nextMeta ? { aiMetadata: nextMeta as Prisma.InputJsonValue } : {}),
     readingTimeMinutes,
     ...(shouldPublish
       ? { publishedAt: new Date(), editorialStage: 'publish' as const }

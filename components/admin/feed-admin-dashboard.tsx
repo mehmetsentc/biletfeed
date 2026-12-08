@@ -452,7 +452,7 @@ export function FeedAdminDashboard() {
   async function runDailyAutomation() {
     if (
       !window.confirm(
-        'Günlük otomasyon şimdi çalıştırılsın mı? Yeni haberler keşfedilir, AI editör tekrar eden ve görselsiz haberleri eler, en yeni uygun haberler günlük kotaya (10) kadar yayınlanır.'
+        'Günlük otomasyon şimdi çalıştırılsın mı? Etkin kaynaklardan keşif yapılır, AI editör bütçe içinde taslak üretir ve tekrarları eler. Taslaklar editör onayını bekler; otomatik yayın yalnızca açıkça açıldıysa uygulanır.'
       )
     ) {
       return;
@@ -468,16 +468,18 @@ export function FeedAdminDashboard() {
       const data = (await res.json()) as {
         error?: string;
         enabled?: boolean;
+        skippedReason?: string | null;
+        autoPublish?: { enabled: boolean; reason: string };
+        budget?: { ok: boolean; reason: string | null } | null;
         staleQueueClosed?: number;
-        staleDraftsDeleted?: number;
         discovered?: number;
         processed?: number;
         published?: number;
         quota?: number;
-        queueDuplicates?: number;
         duplicatesRejected?: number;
         aiDuplicatesRejected?: number;
-        publishedDuplicatesArchived?: number;
+        publishedDuplicatesDetected?: number;
+        awaitingReview?: number;
         skippedNoImage?: number;
         errors?: string[];
       };
@@ -485,17 +487,20 @@ export function FeedAdminDashboard() {
         setAutoPublishSummary(`Hata: ${data.error ?? `HTTP ${res.status}`}`);
         return;
       }
-      if (data.enabled === false) {
-        setAutoPublishSummary('Günlük otomasyon kapalı (FEED_DAILY_AUTOPUBLISH=off).');
+      if (data.skippedReason) {
+        setAutoPublishSummary(`Çalıştırılmadı: ${data.skippedReason}`);
         return;
       }
-      const dupes =
-        (data.queueDuplicates ?? 0) + (data.duplicatesRejected ?? 0) + (data.aiDuplicatesRejected ?? 0);
+      const dupes = (data.duplicatesRejected ?? 0) + (data.aiDuplicatesRejected ?? 0);
       setAutoPublishSummary(
-        `${(data.staleQueueClosed ?? 0) + (data.staleDraftsDeleted ?? 0)} eski bekleyen temizlendi · ` +
-          `${data.discovered ?? 0} yeni kaynak · ${data.processed ?? 0} AI taslak · ${dupes} tekrar elendi · ` +
-          `${data.publishedDuplicatesArchived ?? 0} yayındaki tekrar arşivlendi · ${data.skippedNoImage ?? 0} görselsiz atlandı · ` +
-          `${data.published ?? 0}/${data.quota ?? 10} yayınlandı` +
+        `${data.staleQueueClosed ?? 0} eski kuyruk kapatıldı · ` +
+          `${data.discovered ?? 0} yeni öğe · ${data.processed ?? 0} AI taslak · ${dupes} tekrar elendi · ` +
+          `${data.awaitingReview ?? 0} taslak editör onayı bekliyor · ` +
+          (data.autoPublish?.enabled
+            ? `${data.published ?? 0}/${data.quota ?? 10} otomatik yayınlandı`
+            : `otomatik yayın kapalı`) +
+          (data.budget && !data.budget.ok ? ` · AI durduruldu: ${data.budget.reason}` : '') +
+          (data.publishedDuplicatesDetected ? ` · yayında ${data.publishedDuplicatesDetected} olası tekrar (değiştirilmedi)` : '') +
           (data.errors?.length ? ` · ${data.errors.length} uyarı` : '')
       );
     } finally {
@@ -507,7 +512,7 @@ export function FeedAdminDashboard() {
   async function autoPublishRecent() {
     if (
       !window.confirm(
-        'Son 30 günün bekleyen kuyruğu AI ile taslağa çevrilecek ve kapağı olan tüm incelemedeki haberler YAYINLANACAK. Devam edilsin mi?'
+        'Son 30 günün bekleyen (izinli kaynaklardan) kuyruğu AI ile taslağa çevrilecek. Taslaklar yalnızca otomatik yayın açıkça açıksa ve tüm kapılardan geçerse yayınlanır; aksi halde editör onayını bekler. Devam edilsin mi?'
       )
     ) {
       return;
