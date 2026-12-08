@@ -31,7 +31,7 @@ import {
   sortEvents,
   type EventSortOption
 } from '@/lib/events/sort-events';
-import { isUpcomingEvent } from '@/lib/events/upcoming';
+import { isPubliclyListable } from '@/lib/events/upcoming';
 import { trackClientSearch } from '@/lib/analytics/track-client-search';
 
 type CategoryItem = {
@@ -209,7 +209,7 @@ function filterEvents(
   userCitySlug: string | null = null
 ): MockEvent[] {
   return events.filter((event) => {
-    if (!isUpcomingEvent(event)) return false;
+    if (!isPubliclyListable(event)) return false;
 
     if (onlineOnly && !event.isOnline && event.categorySlug !== 'online') {
       return false;

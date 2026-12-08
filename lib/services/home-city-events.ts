@@ -6,7 +6,7 @@ import {
   getTrendingEvents,
   getCategories
 } from '@/lib/services/events';
-import { isUpcomingEvent } from '@/lib/events/upcoming';
+import { isPubliclyListable } from '@/lib/events/upcoming';
 import { excludeSoldOutHomeEvents } from '@/lib/events/sold-out';
 
 export type HomeCategorySection = {
@@ -44,7 +44,7 @@ function sortByStartDate(events: MockEvent[]): MockEvent[] {
 
 function filterUpcomingInCity(events: MockEvent[], citySlug: string): MockEvent[] {
   return sortByStartDate(
-    events.filter((event) => event.citySlug === citySlug && isUpcomingEvent(event))
+    events.filter((event) => event.citySlug === citySlug && isPubliclyListable(event))
   );
 }
 
@@ -71,12 +71,12 @@ function buildCategorySections(
 function buildBestSellers(cityEvents: MockEvent[], trending: MockEvent[]): MockEvent[] {
   const now = new Date();
   const fromCity = sortByStartDate(
-    cityEvents.filter((e) => e.isTrending && isUpcomingEvent(e, now))
+    cityEvents.filter((e) => e.isTrending && isPubliclyListable(e, now))
   );
   if (fromCity.length >= 3) return fromCity.slice(0, 12);
 
   const fromTrending = sortByStartDate(
-    trending.filter((e) => isUpcomingEvent(e, now) && e.isTrending)
+    trending.filter((e) => isPubliclyListable(e, now) && e.isTrending)
   );
   return (fromTrending.length > 0 ? fromTrending : cityEvents).slice(0, 12);
 }

@@ -14,6 +14,8 @@ import { EventPreviewBanner } from '@/components/events/event-preview-banner';
 import { Badge } from '@/components/ui/badge';
 import { filterPublicEventTags } from '@/lib/events/public-tags';
 import { isUpcomingEvent } from '@/lib/events/upcoming';
+import { isListable } from '@/lib/discovery/event-timing';
+import { EventSourceAttribution } from '@/components/events/event-source-attribution';
 import { getSafeExternalTicketUrl, isExternalListing } from '@/lib/events/ticket-url';
 import { JsonLd } from '@/lib/seo/json-ld';
 import { createEventMetadata } from '@/lib/seo/metadata';
@@ -64,7 +66,12 @@ export default async function EventDetailPage({ params }: EventDetailPageProps) 
   const { event, isPreview, previewKind } = viewerResult;
   const seriesSessions = await getEventSeriesSessionsBySlug(slug);
   const purchasable =
-    !isPreview && event.status === 'published' && isUpcomingEvent(event);
+    !isPreview &&
+    event.status === 'published' &&
+    (event.listingType === 'external'
+      ? // Devam eden sergi/festival: başlamış ama bitmemiş dış etkinlik eyleme açık
+        isListable(new Date(event.startDate), new Date(event.endDate))
+      : isUpcomingEvent(event));
   const organizer = await getOrganizerBySlug(event.organizerSlug);
   const [followedOrganizerIds, favoriteEventIds] = session
     ? await Promise.all([
@@ -181,6 +188,8 @@ export default async function EventDetailPage({ params }: EventDetailPageProps) 
               )}
 
               <EventRulesSection eventId={event.id} />
+
+              {externalListing && <EventSourceAttribution platform={event.externalPlatform} />}
             </div>
 
             <aside className="hidden xl:block">

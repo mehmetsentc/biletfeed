@@ -1,5 +1,7 @@
 'use client';
 
+import { resolveEventCta } from '@/lib/events/cta';
+import { isPriceUnknown, PRICE_UNKNOWN_LABEL } from '@/lib/data/mock-events';
 import { isEventEnded } from '@/lib/events/event-ended';
 import Link from 'next/link';
 import { ExternalLink, ShieldCheck, Ticket } from 'lucide-react';
@@ -32,10 +34,13 @@ export function EventPurchaseCard({
   const ended = isEventEnded(event);
   const ticketUrl = getEventTicketUrl(event);
   const accent = external ? theme.accent : brandTheme.orange;
-  const ctaLabel = external ? theme.ctaLabel : t.events.buyTicket;
+  const cta = resolveEventCta(event);
+  const ctaLabel = external ? cta.label : t.events.buyTicket;
 
   const priceText =
-    event.isFree || event.price === 0
+    isPriceUnknown(event)
+      ? PRICE_UNKNOWN_LABEL
+      : event.isFree || event.price === 0
       ? t.events.free
       : `${event.price.toLocaleString('tr-TR')} ₺`;
 
@@ -69,7 +74,7 @@ export function EventPurchaseCard({
         </div>
 
         <div className={variant === 'embedded' ? 'space-y-4 px-1' : 'space-y-4 p-5'}>
-          {purchasable && !ended ? (
+          {purchasable && !ended && cta.href ? (
             <Button
               size="lg"
               className="h-14 w-full gap-2 rounded-xl text-base font-bold hover:opacity-95"
@@ -77,7 +82,7 @@ export function EventPurchaseCard({
               asChild
             >
               {external ? (
-                <a href={ticketUrl} target="_blank" rel="noopener noreferrer">
+                <a href={ticketUrl} target="_blank" rel="noopener noreferrer nofollow">
                   <ExternalLink className="size-5" />
                   {ctaLabel}
                 </a>
@@ -94,15 +99,20 @@ export function EventPurchaseCard({
               disabled
               className="h-14 w-full rounded-xl text-base font-bold"
             >
-              {ended ? 'Etkinlik sona erdi' : 'Bilet satışı henüz açık değil'}
+              {ended ? 'Etkinlik sona erdi' : !cta.href ? cta.label : 'Bilet satışı henüz açık değil'}
             </Button>
+          )}
+          {!ended && cta.notice && (external || !cta.href) && (
+            <p className="text-xs text-muted-foreground" data-testid="event-cta-notice">{cta.notice}</p>
           )}
 
           <ul className="space-y-2 text-sm text-muted-foreground">
             {external ? (
               <li className="flex items-start gap-2">
                 <ExternalLink className="mt-0.5 size-4 shrink-0" />
-                Ödeme ve bilet teslimi {theme.label} üzerinden tamamlanır.
+                {cta.kind === 'buy' || cta.kind === 'reservation'
+                  ? `İşlem ${theme.label} üzerinden tamamlanır; BiletFeed ödeme almaz.`
+                  : `Bilgiler ${theme.label} kaynağından derlenmiştir.`}
               </li>
             ) : (
               <>

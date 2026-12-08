@@ -1,5 +1,7 @@
 'use client';
 
+import { resolveEventCta } from '@/lib/events/cta';
+import { isPriceUnknown, PRICE_UNKNOWN_LABEL } from '@/lib/data/mock-events';
 import Link from 'next/link';
 import { ExternalLink, Ticket } from 'lucide-react';
 import { useTranslations } from '@/components/providers';
@@ -29,9 +31,12 @@ export function EventMobileTicketBar({
   const external = isExternalListing(event);
   const ticketUrl = getEventTicketUrl(event);
   const theme = getEventPlatformTheme(event);
+  const cta = resolveEventCta(event);
 
   const priceText =
-    event.isFree || event.price === 0
+    isPriceUnknown(event)
+      ? PRICE_UNKNOWN_LABEL
+      : event.isFree || event.price === 0
       ? t.events.free
       : `${event.price.toLocaleString('tr-TR')} ₺`;
 
@@ -52,7 +57,7 @@ export function EventMobileTicketBar({
           </p>
           <p className="truncate text-lg font-bold">{priceText}</p>
         </div>
-        {purchasable ? (
+        {purchasable && cta.href ? (
           <Button
             size="lg"
             className="h-12 shrink-0 gap-2 rounded-xl px-5 text-sm font-bold hover:opacity-95"
@@ -60,9 +65,9 @@ export function EventMobileTicketBar({
             asChild
           >
             {external ? (
-              <a href={ticketUrl} target="_blank" rel="noopener noreferrer">
+              <a href={ticketUrl} target="_blank" rel="noopener noreferrer nofollow">
                 <ExternalLink className="size-5" />
-                {theme.ctaLabel}
+                {cta.label}
               </a>
             ) : (
               <Link href={ticketUrl}>
@@ -77,7 +82,7 @@ export function EventMobileTicketBar({
             disabled
             className="h-12 shrink-0 rounded-xl px-5 text-sm font-bold"
           >
-            {t.events.salesClosed}
+            {!cta.href ? cta.label : t.events.salesClosed}
           </Button>
         )}
       </div>

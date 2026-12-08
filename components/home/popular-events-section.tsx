@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { useTranslations } from '@/components/providers';
 import { cn } from '@/lib/utils';
 import type { MockEvent } from '@/lib/data/mock-events';
-import { isUpcomingEvent } from '@/lib/events/upcoming';
+import { isPubliclyListable } from '@/lib/events/upcoming';
 
 type FilterId = 'all' | 'today' | 'tomorrow' | 'weekend' | 'free';
 
@@ -41,7 +41,7 @@ function sortByStartDate(events: MockEvent[]): MockEvent[] {
 function filterEvents(events: MockEvent[], filter: FilterId): MockEvent[] {
   const now = new Date();
   const upcoming = sortByStartDate(
-    events.filter((event) => isUpcomingEvent(event, now))
+    events.filter((event) => isPubliclyListable(event, now))
   );
   const tomorrow = new Date(now);
   tomorrow.setDate(now.getDate() + 1);

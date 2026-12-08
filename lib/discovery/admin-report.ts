@@ -1,3 +1,4 @@
+import { notEndedWhere } from '@/lib/discovery/event-timing';
 import type { EventStatus, ExternalPlatform, Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db/prisma';
 import { TURKEY_PROVINCES, type TurkeyRegion } from '@/lib/discovery/provinces';
@@ -107,7 +108,7 @@ export async function getSourceControlCenter(now = new Date()): Promise<SourceCo
 
   const upcomingByPlatform = await prisma.event.groupBy({
     by: ['externalPlatform'],
-    where: { listingType: 'external', status: 'published', deletedAt: null, startDate: { gte: now } },
+    where: { listingType: 'external', status: 'published', deletedAt: null, ...notEndedWhere(now) },
     _count: { _all: true }
   });
   const upcomingMap = new Map(upcomingByPlatform.map((g) => [g.externalPlatform, g._count._all]));
@@ -121,7 +122,7 @@ export async function getSourceControlCenter(now = new Date()): Promise<SourceCo
         listingType: 'external',
         status: 'published',
         deletedAt: null,
-        startDate: { gte: now },
+        AND: [notEndedWhere(now)],
         OR: [{ lastScrapedAt: null }, { lastScrapedAt: { lt: new Date(now.getTime() - 3 * 86400_000) } }]
       }
     })

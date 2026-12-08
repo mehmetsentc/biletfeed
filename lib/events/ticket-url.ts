@@ -2,6 +2,7 @@ import type { MockEvent } from '@/lib/data/mock-events';
 import { PLATFORM_LABELS } from '@/lib/scraper/types';
 import type { ExternalPlatform } from '@prisma/client';
 import { checkExternalTicketUrl } from '@/lib/discovery/safe-url';
+import { resolveEventCta } from '@/lib/events/cta';
 
 /**
  * Harici etkinliğin doğrulanmış satış bağlantısı (GÖREV 06.2): yalnız https,
@@ -16,11 +17,8 @@ export function getSafeExternalTicketUrl(
 }
 
 export function getEventTicketUrl(event: MockEvent): string {
-  if (event.listingType === 'external') {
-    // Harici etkinlik: güvenli satış linki yoksa etkinlik sayfasında kal (ödeme yok)
-    return getSafeExternalTicketUrl(event) ?? `/etkinlik/${event.slug}`;
-  }
-  return `/etkinlik/${event.slug}/bilet`;
+  // Hedef yoksa (ücretsiz/bilgi amaçlı, satılabilir bilet yok) etkinlik sayfasında kal
+  return resolveEventCta(event).href ?? `/etkinlik/${event.slug}`;
 }
 
 export function isExternalListing(event: MockEvent): boolean {
@@ -34,16 +32,11 @@ export function getExternalPlatformLabel(
   return PLATFORM_LABELS[platform as ExternalPlatform] || platform;
 }
 
+/** GÖREV 06.3: etiket CTA çözümleyicisinden (Bilet Al / Ücretsiz Etkinlik / Rezervasyon Yap / …) */
 export function getTicketButtonLabel(event: MockEvent): string {
-  if (isExternalListing(event)) {
-    return 'Resmi Bilet Sitesine Git';
-  }
-  return 'Bilet Satın Al';
+  return resolveEventCta(event).label;
 }
 
 export function getTicketButtonShortLabel(event: MockEvent): string {
-  if (isExternalListing(event)) {
-    return 'Resmi Site';
-  }
-  return 'Bilet Al';
+  return resolveEventCta(event).label;
 }

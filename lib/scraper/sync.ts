@@ -39,6 +39,7 @@ import {
   matchEvents,
   type MatchResult
 } from '@/lib/discovery/dedupe-match';
+import { notEndedWhere } from '@/lib/discovery/event-timing';
 import { getSourceByPlatform, publishGate, runSources, type SourceRunReport } from '@/lib/discovery/sources';
 import { acquireScrapeRun } from '@/lib/discovery/run-lock';
 import { isDatabaseWriteBlocked } from '@/lib/runtime/deployment-env';
@@ -252,7 +253,7 @@ async function promoteUpcomingExternalEvents() {
       listingType: 'external',
       status: 'published',
       deletedAt: null,
-      startDate: { gte: now }
+      ...notEndedWhere(now)
     },
     orderBy: [{ lastScrapedAt: 'desc' }, { startDate: 'asc' }],
     take: 40,
@@ -732,8 +733,8 @@ async function applyFreshness(
   }
 
   const published = await prisma.event.findMany({
-    where: { listingType: 'external', status: 'published', deletedAt: null, startDate: { gte: now } },
-    select: { id: true, title: true, externalPlatform: true, externalEventId: true, externalUrl: true, lastScrapedAt: true, startDate: true }
+    where: { listingType: 'external', status: 'published', deletedAt: null, ...notEndedWhere(now) },
+    select: { id: true, title: true, externalPlatform: true, externalEventId: true, externalUrl: true, lastScrapedAt: true, startDate: true, endDate: true }
   });
 
   // Çok kaynaklı etkinlikler: diğer kaynaklardaki son görülme

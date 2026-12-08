@@ -1,5 +1,7 @@
 'use client';
 
+import { resolveEventCta } from '@/lib/events/cta';
+import { isPriceUnknown, PRICE_UNKNOWN_LABEL } from '@/lib/data/mock-events';
 import { isEventEnded } from '@/lib/events/event-ended';
 import Link from 'next/link';
 import { ExternalLink, Ticket } from 'lucide-react';
@@ -23,24 +25,27 @@ export function EventTicketSidebar({
   purchasable = true
 }: EventTicketSidebarProps) {
   const priceText =
-    event.isFree || event.price === 0
+    isPriceUnknown(event)
+      ? PRICE_UNKNOWN_LABEL
+      : event.isFree || event.price === 0
       ? 'Ücretsiz'
       : `${event.price.toLocaleString('tr-TR')} ₺'den başlayan`;
 
   const ticketUrl = getEventTicketUrl(event);
   const external = isExternalListing(event);
   const ended = isEventEnded(event);
+  const cta = resolveEventCta(event);
 
   return (
     <aside className="sticky top-24 space-y-6">
-      {purchasable && !ended ? (
+      {purchasable && !ended && cta.href ? (
         <Button
           size="lg"
           className="h-14 w-full gap-2 rounded-lg bg-primary text-base font-bold text-primary-foreground hover:bg-primary/90"
           asChild
         >
           {external ? (
-            <a href={ticketUrl} target="_blank" rel="noopener noreferrer">
+            <a href={ticketUrl} target="_blank" rel="noopener noreferrer nofollow">
               <ExternalLink className="size-5" />
               {getTicketButtonLabel(event)}
             </a>
@@ -58,14 +63,12 @@ export function EventTicketSidebar({
           className="h-14 w-full gap-2 rounded-lg text-base font-bold"
         >
           <Ticket className="size-5" />
-          {ended ? 'Etkinlik sona erdi' : 'Bilet satışı henüz açık değil'}
+          {ended ? 'Etkinlik sona erdi' : !cta.href ? cta.label : 'Bilet satışı henüz açık değil'}
         </Button>
       )}
 
-      {external && (
-        <p className="text-xs text-muted-foreground">
-          Bilet satın alma işlemi ilgili platform sitesinde tamamlanır.
-        </p>
+      {!ended && cta.notice && (external || !cta.href) && (
+        <p className="text-xs text-muted-foreground">{cta.notice}</p>
       )}
 
       <div>

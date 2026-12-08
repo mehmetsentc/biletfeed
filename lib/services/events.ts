@@ -1,3 +1,6 @@
+import { isListable, notEndedWhere } from '@/lib/discovery/event-timing';
+import { getSourceByPlatform, publishGate, SOURCE_REGISTRY } from '@/lib/discovery/sources';
+import type { ExternalPlatform } from '@prisma/client';
 import { prisma, isDatabaseConfigured, ensureDbConnection } from '@/lib/db/prisma';
 import type { Prisma, EventStatus } from '@prisma/client';
 import {
@@ -36,10 +39,38 @@ export const publishedFilter = {
   deletedAt: null
 };
 
+/** Dış platform kamuya açılabilir mi (kaynak yayın kapısı) */
+export function isExternalPlatformPublishable(platform: ExternalPlatform | string | null | undefined): boolean {
+  if (!platform) return false;
+  return publishGate(getSourceByPlatform(platform as ExternalPlatform)).runnable;
+}
+
 export function buildUpcomingFilter(now = new Date()) {
   return {
     ...publishedFilter,
     ...buildUpcomingStartFilter(now)
+  };
+}
+
+/** Yayın kapısı açık dış platformlar (kod içi kaynak kaydından; env izin değildir) */
+export function publishableExternalPlatforms(): ExternalPlatform[] {
+  return SOURCE_REGISTRY.filter((d) => d.platform && publishGate(d).runnable).map((d) => d.platform as ExternalPlatform);
+}
+
+/**
+ * Kamu listeleri (GÖREV 06.3): dahili yaklaşan etkinlikler + yayın kapısı açık
+ * kaynaklardan bitmemiş (devam eden dahil) dış etkinlikler. Onaylı kaynak yoksa
+ * sorgu eskisiyle aynıdır (yalnız dahili).
+ */
+export function buildPublicListingFilter(now = new Date()): Prisma.EventWhereInput {
+  const platforms = publishableExternalPlatforms();
+  if (platforms.length === 0) return buildInternalPublicFilter(now);
+  return {
+    ...publishedFilter,
+    OR: [
+      { listingType: 'internal', ...buildUpcomingStartFilter(now) },
+      { listingType: 'external', externalPlatform: { in: platforms }, ...notEndedWhere(now) }
+    ]
   };
 }
 
@@ -70,16 +101,22 @@ async function fetchPublishedEvents(
   const now = new Date();
   const baseWhere =
     options?.upcomingOnly !== false
-      ? buildInternalPublicFilter(now)
+      ? buildPublicListingFilter(now)
       : internalPublishedFilter;
   const take = options?.take ?? 120;
   const events = await prisma.event.findMany({
-    where: { ...baseWhere, ...where },
+    where: { AND: [baseWhere, where ?? {}] },
     include: eventInclude,
     orderBy: { startDate: 'asc' },
     take
   });
-  return events.map(toMockEvent).filter((event) => isUpcomingEvent(event, now));
+  return events
+    .map(toMockEvent)
+    .filter((event) =>
+      event.listingType === 'external'
+        ? isListable(new Date(event.startDate), new Date(event.endDate), now)
+        : isUpcomingEvent(event, now)
+    );
 }
 
 export async function getAllEvents(): Promise<MockEvent[]> {
@@ -298,6 +335,17 @@ export async function getEventBySlugForViewer(
       isPreview: false,
       previewKind: null
     };
+  }
+
+  // GÖREV 06.3: dış kaynaklı etkinlik yalnız kaynağın yayın kapısı (izin +
+  // yayın izni + kullanıcı onayı) açıksa ve etkinlik bitmemişse kamuya görünür.
+  if (
+    event.status === 'published' &&
+    event.listingType === 'external' &&
+    isExternalPlatformPublishable(event.externalPlatform) &&
+    isListable(event.startDate, event.endDate)
+  ) {
+    return { event: toMockEvent(event), isPreview: false, previewKind: null };
   }
 
   if (

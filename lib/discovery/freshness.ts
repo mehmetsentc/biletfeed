@@ -26,6 +26,8 @@ export interface FreshnessCandidate {
   externalEventId?: string | null;
   lastScrapedAt: Date | null;
   startDate: Date;
+  /** Bitiş (yoksa başlangıç). Devam eden uzun etkinlikler de güncellik denetimine girer. */
+  endDate?: Date | null;
   /** Diğer kaynaklarda (event_external_sources) en son görülme */
   otherSourceLastSeenAt?: Date | null;
 }
@@ -115,8 +117,10 @@ export function planStaleExternalEvents(
   const byPlatform = new Map<string, FreshnessCandidate[]>();
   for (const e of published) {
     if (!e.externalPlatform) continue;
-    // Geçmiş etkinlikler tarih filtresiyle zaten gizlenir; dokunma
-    if (e.startDate.getTime() < now.getTime()) continue;
+    // Bitmiş etkinlikler tarih filtresiyle zaten gizlenir; dokunma.
+    // Başlamış ama bitmemiş (devam eden sergi/festival) etkinlik denetime girer.
+    const end = e.endDate && e.endDate.getTime() >= e.startDate.getTime() ? e.endDate : e.startDate;
+    if (end.getTime() < now.getTime()) continue;
     const list = byPlatform.get(e.externalPlatform) ?? [];
     list.push(e);
     byPlatform.set(e.externalPlatform, list);

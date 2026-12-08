@@ -135,6 +135,7 @@ export function toMockEvent(event: EventWithRelations): MockEvent {
     favoriteCount: parseFavoriteCount(event.stats),
     listingType: (event.listingType as MockEvent['listingType']) || 'internal',
     isSoldOut: isEventPubliclySoldOut(event),
+    hasSellableTickets: event.ticketTypes.some((t) => t.status == null || t.status === 'active'),
     externalPlatform: event.externalPlatform ?? undefined,
     externalUrl: event.externalUrl ?? undefined,
     status: event.status as MockEvent['status'],

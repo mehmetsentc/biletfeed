@@ -46,6 +46,8 @@ export interface MockEvent {
   listingType?: 'internal' | 'external';
   /** Kamuya satılacak bilet kalmadı (ana sayfada gizlenir) */
   isSoldOut?: boolean;
+  /** Dahili etkinlikte aktif (satılabilir) bilet tipi var mı — yoksa "Bilet Al" gösterilmez */
+  hasSellableTickets?: boolean;
   externalPlatform?: string;
   externalUrl?: string;
   /** Dahili etkinliklerde onay akışı durumu — profil/önizleme için */
@@ -122,7 +124,15 @@ export function formatEventTimeRange(event: MockEvent): string {
   return formatTurkeyTimeRange(event.startDate, event.endDate);
 }
 
+/** Dış kaynakta fiyat belirtilmemiş (ücretsiz DEĞİL; uydurulmaz) */
+export function isPriceUnknown(event: Pick<MockEvent, 'isFree' | 'tags'>): boolean {
+  return !event.isFree && (event.tags ?? []).includes('fiyat-bilinmiyor');
+}
+
+export const PRICE_UNKNOWN_LABEL = 'Fiyat kaynakta';
+
 export function formatPrice(event: MockEvent): string {
+  if (isPriceUnknown(event)) return PRICE_UNKNOWN_LABEL;
   if (event.isFree || event.price === 0) return 'Ücretsiz';
   return `${event.price} ₺`;
 }
