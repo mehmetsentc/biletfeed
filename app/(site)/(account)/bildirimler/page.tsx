@@ -8,6 +8,7 @@ import { createPageMetadata } from '@/lib/seo/metadata';
 export const dynamic = 'force-dynamic';
 
 export const metadata = createPageMetadata({
+    noIndex: true,
   title: 'Bildirimler',
   path: '/bildirimler'
 });

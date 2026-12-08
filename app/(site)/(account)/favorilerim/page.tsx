@@ -9,6 +9,7 @@ import { redirect } from 'next/navigation';
 import { createPageMetadata } from '@/lib/seo/metadata';
 
 export const metadata = createPageMetadata({
+    noIndex: true,
   title: 'Favorilerim',
   path: '/favorilerim'
 });

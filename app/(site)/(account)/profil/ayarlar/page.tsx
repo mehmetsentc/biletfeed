@@ -3,6 +3,7 @@ import { SettingsPageClient } from '@/components/account/settings-page-client';
 import { createPageMetadata } from '@/lib/seo/metadata';
 
 export const metadata = createPageMetadata({
+    noIndex: true,
   title: 'Ayarlar',
   path: '/profil/ayarlar'
 });
