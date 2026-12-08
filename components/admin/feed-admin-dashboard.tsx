@@ -74,6 +74,28 @@ type AdminPost = {
   isFeatured: boolean;
   qualityLow?: boolean;
   qualityScore?: number;
+  editorial?: {
+    aiAssisted: boolean;
+    license: string;
+    coverRights: string | null;
+    factCheckOk: boolean | null;
+    factIssues: string[];
+    relation: string | null;
+    matchedArtistCount: number;
+    suggestedEventIds: string[];
+    approvedBy: string | null;
+    approvedAt: string | null;
+    rejectedBy: string | null;
+  };
+};
+
+const LICENSE_CHIP: Record<string, string> = {
+  owned: 'Kendi verimiz',
+  licensed: 'Lisanslı',
+  press_release: 'Basın bülteni',
+  facts_only: 'Yalnızca olgu',
+  unverified: 'İzin doğrulanmadı',
+  not_permitted: 'İzin yok'
 };
 
 type AiDraft = {
@@ -106,6 +128,7 @@ export function FeedAdminDashboard() {
   const [stats, setStats] = useState<FeedStats | null>(null);
   const [posts, setPosts] = useState<AdminPost[]>([]);
   const [queue, setQueue] = useState<EditorialQueueItem[]>([]);
+  const [altTitles, setAltTitles] = useState<Record<string, string[]>>({});
   const [loading, setLoading] = useState(true);
   const [periodDays, setPeriodDays] = useState<FeedAdminStatsPeriodDays>(30);
   const [actionId, setActionId] = useState<string | null>(null);
@@ -192,6 +215,60 @@ export function FeedAdminDashboard() {
       await load(showMissingOnly, periodDays);
     } finally {
       setActionId(null);
+    }
+  }
+
+  async function editorialAction(body: Record<string, unknown>, key: string): Promise<Record<string, unknown> | null> {
+    setActionId(key);
+    setActionError(null);
+    try {
+      const res = await fetch('/api/admin/feed', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = (await res.json()) as Record<string, unknown> & { error?: string };
+      if (!res.ok) {
+        setActionError(data.error ?? 'İşlem başarısız');
+        return null;
+      }
+      return data;
+    } finally {
+      setActionId(null);
+    }
+  }
+
+  async function rejectPost(postId: string) {
+    const reason = window.prompt('Red gerekçesi (en az 5 karakter):');
+    if (!reason || reason.trim().length < 5) return;
+    if (await editorialAction({ action: 'reject', postId, reason: reason.trim() }, postId)) {
+      await load(showMissingOnly, periodDays);
+    }
+  }
+
+  async function schedulePost(postId: string) {
+    const raw = window.prompt('Yayın zamanı (YYYY-AA-GG SS:DD, Türkiye saati):');
+    if (!raw) return;
+    const m = raw.trim().match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})$/);
+    if (!m) {
+      setActionError('Biçim: 2026-12-24 20:00');
+      return;
+    }
+    const publishAt = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:00+03:00`;
+    if (await editorialAction({ action: 'schedule', postId, publishAt }, postId)) {
+      await load(showMissingOnly, periodDays);
+    }
+  }
+
+  async function suggestTitles(postId: string) {
+    const data = await editorialAction({ action: 'alt-titles', postId }, postId);
+    const titles = (data?.titles as string[] | undefined) ?? [];
+    setAltTitles((prev) => ({ ...prev, [postId]: titles }));
+  }
+
+  async function draftFromQueue(queueId: string) {
+    if (await editorialAction({ action: 'draft-from-queue', queueId }, queueId)) {
+      await load(showMissingOnly, periodDays);
     }
   }
 
@@ -607,12 +684,17 @@ export function FeedAdminDashboard() {
         <p className="text-sm text-muted-foreground">
           Manuel haber oluşturun veya mevcut içerikleri düzenleyin
         </p>
+        <div className="flex flex-wrap gap-2">
+        <Button asChild variant="outline">
+          <Link href={adminHref('/feed/kaynaklar')}>Kaynaklar ve AI maliyeti</Link>
+        </Button>
         <Button asChild>
           <Link href={adminHref('/feed/yeni')}>
             <Plus className="mr-2 size-4" />
             Yeni Haber
           </Link>
         </Button>
+        </div>
       </div>
 
       {actionError && (
@@ -908,6 +990,17 @@ export function FeedAdminDashboard() {
                       AI İşle
                     </Button>
                   )}
+                  {item.status === 'pending' && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={actionId === item.id}
+                      title="Yalnızca kaynaktaki olgulardan taslak üretir; yayınlamaz (editör onayı gerekir)"
+                      onClick={() => void draftFromQueue(item.id)}
+                    >
+                      Olgu-temelli taslak
+                    </Button>
+                  )}
                 </div>
               </div>
             </div>
@@ -1064,6 +1157,62 @@ export function FeedAdminDashboard() {
                     </td>
                     <td className="px-4 py-3">
                       <p className="font-medium">{post.title}</p>
+                      {post.editorial && (
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5" data-testid="feed-editorial-chips">
+                          {post.editorial.aiAssisted && (
+                            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px]">AI destekli</span>
+                          )}
+                          <span
+                            className={cn(
+                              'rounded-full px-2 py-0.5 text-[11px] font-semibold',
+                              ['owned', 'licensed'].includes(post.editorial.license)
+                                ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200'
+                                : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200'
+                            )}
+                          >
+                            {LICENSE_CHIP[post.editorial.license] ?? post.editorial.license}
+                          </span>
+                          {post.editorial.factCheckOk === false && (
+                            <span
+                              className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-800 dark:bg-red-950 dark:text-red-200"
+                              title={post.editorial.factIssues.join('\n')}
+                            >
+                              Olgu kontrolü: {post.editorial.factIssues.length} uyarı
+                            </span>
+                          )}
+                          {post.editorial.coverRights && post.editorial.coverRights !== 'branded' && post.editorial.coverRights !== 'owned' && (
+                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                              Kapak hakkı: {post.editorial.coverRights}
+                            </span>
+                          )}
+                          {post.editorial.relation && (
+                            <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] text-sky-900 dark:bg-sky-950 dark:text-sky-200">
+                              {post.editorial.relation}
+                            </span>
+                          )}
+                          {post.editorial.matchedArtistCount > 0 && (
+                            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px]">
+                              {post.editorial.matchedArtistCount} sanatçı bağlı
+                            </span>
+                          )}
+                          {post.editorial.suggestedEventIds.length > 0 && (
+                            <span className="rounded-full bg-muted px-2 py-0.5 text-[11px]">
+                              {post.editorial.suggestedEventIds.length} etkinlik önerisi
+                            </span>
+                          )}
+                          {post.editorial.approvedBy && (
+                            <span className="rounded-full bg-[#D9F61A] px-2 py-0.5 text-[11px] font-semibold text-black">Editör onaylı</span>
+                          )}
+                        </div>
+                      )}
+                      {altTitles[post.id] && (
+                        <ul className="mt-1 list-disc pl-4 text-xs text-muted-foreground" data-testid="feed-alt-titles">
+                          {altTitles[post.id].length === 0 && <li>Kaynağa uygun alternatif başlık üretilemedi.</li>}
+                          {altTitles[post.id].map((t) => (
+                            <li key={t}>{t}</li>
+                          ))}
+                        </ul>
+                      )}
                       <div className="mt-0.5 flex flex-wrap items-center gap-2">
                         <p className="text-xs text-muted-foreground">{post.contentType}</p>
                         {missingCover && (
@@ -1169,7 +1318,22 @@ export function FeedAdminDashboard() {
                             }
                             onClick={() => void publishPost(post.id)}
                           >
-                            Yayınla
+                            Onayla ve yayınla
+                          </Button>
+                        )}
+                        {(post.status === 'review' || post.status === 'scheduled') && (
+                          <>
+                            <Button size="sm" variant="outline" disabled={actionId === post.id || missingCover} onClick={() => void schedulePost(post.id)}>
+                              Zamanla
+                            </Button>
+                            <Button size="sm" variant="outline" disabled={actionId === post.id} onClick={() => void rejectPost(post.id)}>
+                              Reddet
+                            </Button>
+                          </>
+                        )}
+                        {post.status !== 'archived' && post.status !== 'rejected' && (
+                          <Button size="sm" variant="ghost" disabled={actionId === post.id} onClick={() => void suggestTitles(post.id)}>
+                            Alternatif başlık
                           </Button>
                         )}
                         {post.status === 'published' && (
