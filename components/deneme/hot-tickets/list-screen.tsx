@@ -207,7 +207,7 @@ export function ListScreen({
       style={{
         background:
           platform === 'web' || platform === 'tv'
-            ? 'radial-gradient(1200px 600px at 10% -10%, #F8FFD9 0%, #ffffff 45%, #fafafa 100%)'
+            ? 'radial-gradient(1200px 600px at 10% -10%, #FBFEE8 0%, #ffffff 45%, #fafafa 100%)'
             : '#ffffff'
       }}
     >

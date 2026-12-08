@@ -1,6 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { brandAssetUrl, brandLogos } from '@/lib/config/brand-theme';
 import { siteConfig } from '@/lib/config/site';
+import { brandColors } from '@/lib/config/design-tokens';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
@@ -11,8 +12,8 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: '/',
     scope: '/',
     display: 'standalone',
-    background_color: '#000000',
-    theme_color: '#DFFF00',
+    background_color: brandColors.black,
+    theme_color: brandColors.neonLime,
     lang: 'tr',
     dir: 'ltr',
     orientation: 'portrait-primary',

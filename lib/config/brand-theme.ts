@@ -1,6 +1,6 @@
 import { designTokens } from '@/lib/config/design-tokens';
 
-/** BiletFeed marka renkleri — logo referans (#DFFF00 neon lime, TEK aksan rengi) */
+/** BiletFeed marka renkleri — logo referans (#D9F61A Neon Lime, TEK aksan rengi; bkz. design-tokens.brandColors) */
 export const brandTheme = {
   orange: designTokens.color.primary,
   orangeLight: designTokens.color.primaryLight,
@@ -36,7 +36,7 @@ export const brandLogos = {
   favicon: '/brand/favicon.png'
 } as const;
 
-export const brandAssetsVersion = '22';
+export const brandAssetsVersion = '23';
 
 export function brandAssetUrl(path: string): string {
   return `${path}?v=${brandAssetsVersion}`;

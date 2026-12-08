@@ -76,7 +76,7 @@ export function TicketDesignPreview({
           <p className="text-xs font-bold uppercase tracking-widest text-[var(--bf-accent-ink)]">Önizleme — henüz yayında değil</p>
           <h1 className="mt-2 text-2xl font-bold text-zinc-900">Bilet &amp; Davetiye Tasarımı</h1>
           <p className="mt-2 text-sm text-zinc-600">
-            BiletFeed marka renkleri (#FF8A00) ve logo. Onayınızdan sonra deploy edilecek.
+            BiletFeed marka renkleri (Neon Lime #D9F61A, siyah, beyaz) ve logo. Onayınızdan sonra deploy edilecek.
           </p>
         </header>
 

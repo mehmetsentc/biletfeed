@@ -1,5 +1,6 @@
 import type { MockEvent } from '@/lib/data/mock-events';
 import { getExternalPlatformLabel, isExternalListing } from '@/lib/events/ticket-url';
+import { brandColors, neonAlpha } from '@/lib/config/design-tokens';
 
 export type PlatformTheme = {
   label: string;
@@ -57,9 +58,9 @@ const EXTERNAL_THEMES: Record<string, PlatformTheme> = {
 
 const INTERNAL_THEME: PlatformTheme = {
   label: 'BiletFeed',
-  accent: '#DFFF00',
-  accentForeground: '#050505',
-  accentSoft: 'rgba(223, 255, 0, 0.12)',
+  accent: brandColors.neonLime,
+  accentForeground: brandColors.black,
+  accentSoft: neonAlpha(0.12),
   ctaLabel: 'Bilet Al'
 };
 
@@ -73,9 +74,9 @@ export function getEventPlatformTheme(event: MockEvent): PlatformTheme {
   const label = getExternalPlatformLabel(event.externalPlatform) ?? 'Resmi site';
   return {
     label,
-    accent: '#DFFF00',
-    accentForeground: '#050505',
-    accentSoft: 'rgba(223, 255, 0, 0.12)',
+    accent: brandColors.neonLime,
+    accentForeground: brandColors.black,
+    accentSoft: neonAlpha(0.12),
     ctaLabel: `${label}'da Bilet Al`
   };
 }

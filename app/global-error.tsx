@@ -2,6 +2,7 @@
 
 import { useEffect } from 'react';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
+import { brandColors } from '@/lib/config/design-tokens';
 
 interface Props {
   error: Error & { digest?: string };
@@ -60,8 +61,8 @@ export default function GlobalError({ error, reset }: Props) {
             gap: '0.5rem',
             padding: '0.6rem 1.4rem',
             borderRadius: 9999,
-            backgroundColor: '#dfff00',
-            color: '#050505',
+            backgroundColor: brandColors.neonLime,
+            color: brandColors.black,
             fontWeight: 600,
             border: 'none',
             cursor: 'pointer',

@@ -116,7 +116,7 @@ export function HotTicketsApp() {
       ) : null}
 
       {activeEvent ? (
-        <div className="absolute inset-0 z-30" style={{ backgroundColor: '#050505' }}>
+        <div className="absolute inset-0 z-30" style={{ backgroundColor: '#000000' }}>
           <DetailScreen
             event={activeEvent}
             dayEvents={dayEvents}

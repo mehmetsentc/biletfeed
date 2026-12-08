@@ -14,9 +14,10 @@ import {
   type EventJoyNavItem
 } from '@/lib/eventjoy/navigation';
 import { cn } from '@/lib/utils';
+import { brandColors } from '@/lib/config/design-tokens';
 
-/** @deprecated primary / brand-orange kullanın */
-export const EVENTJOY_ORANGE = '#FF8A00';
+/** @deprecated primary token'ını kullanın (eski turuncu #FF8A00 kaldırıldı) */
+export const EVENTJOY_ORANGE = brandColors.neonLime;
 /** @deprecated Use EVENTJOY_ORANGE */
 export const EVENTJOY_RED = EVENTJOY_ORANGE;
 
