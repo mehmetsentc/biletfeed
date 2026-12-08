@@ -209,8 +209,15 @@ function decodedStream(res: IncomingMessage): Readable {
 function requestOnce(url: URL, opts: PinnedFetchOptions, deadline: number, maxBytes: number): Promise<PinnedResponse> {
   const transport = opts.transport ?? https.request;
   const resolver = opts.resolver ?? systemResolver;
+  // IP literalinde Node `lookup` çağırmaz ve doğrudan bağlanır: literal, istek
+  // GÖNDERİLMEDEN burada doğrulanır ve sabitlenir (kör SSRF'yi önler).
+  const literalHost = normalizeHost(url.hostname);
+  const literalFamily = isIP(literalHost);
+  if (literalFamily && isBlockedAddress(literalHost)) {
+    return Promise.reject(new SsrfBlockedError(`İç ağ / ayrılmış adres reddedildi: ${literalHost}`));
+  }
   return new Promise<PinnedResponse>((resolve, reject) => {
-    let pinned: ResolvedAddress | null = null;
+    let pinned: ResolvedAddress | null = literalFamily ? { address: literalHost, family: literalFamily } : null;
     let settled = false;
     const fail = (err: unknown) => {
       if (settled) return;

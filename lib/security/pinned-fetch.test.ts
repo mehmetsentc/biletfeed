@@ -131,6 +131,31 @@ describe('pinnedFetch — DNS rebinding, yönlendirme, izin listesi, sınırlar'
     }
   });
 
+  it('alternatif IPv4 gösterimleri (ondalık, onaltılık, sekizlik, kısaltılmış) ve IPv4-eşlemeli IPv6 literal reddedilir; bağlantı kurulmaz', async () => {
+    const captured: Captured[] = [];
+    const transport = fakeTransport({}, captured);
+    const never: Resolver = async () => { throw new Error('çözümleyici çağrılmamalı'); };
+    for (const raw of [
+      'https://2130706433/', 'https://0x7f000001/', 'https://0x7f.0.0.1/', 'https://0177.0.0.1/', 'https://127.1/',
+      'https://[::ffff:127.0.0.1]/', 'https://[::ffff:a9fe:a9fe]/', 'https://169.254.169.254/', 'https://[fd00:ec2::254]/'
+    ]) {
+      await expect(pinnedFetch(raw, { resolver: never, transport })).rejects.toBeInstanceOf(SsrfBlockedError);
+    }
+    expect(captured).toHaveLength(0);
+  });
+
+  it('zaman aşımı: yanıt gelmezse istek iptal edilir', async () => {
+    const hanging = ((url: URL, options: Record<string, unknown>) => {
+      const req = new EventEmitter() as EventEmitter & { end: () => void; destroy: (e?: Error) => void };
+      req.end = () => {};
+      req.destroy = (e?: Error) => { queueMicrotask(() => req.emit('error', e ?? new Error('destroyed'))); };
+      return req;
+    }) as unknown as NonNullable<Parameters<typeof pinnedFetch>[1]>['transport'];
+    await expect(
+      pinnedFetch('https://ok.test/slow', { resolver: staticResolver({ 'ok.test': [PUBLIC_V4] }), transport: hanging, timeoutMs: 50 })
+    ).rejects.toThrow();
+  });
+
   it('kaynak bazlı izin listesi: başka ana bilgisayara yönlendirme reddedilir, alt alan adı kabul', async () => {
     const allowedHosts = hostAllowlistFor('https://www.kaynak.test/rss');
     expect(isHostAllowed('kaynak.test', allowedHosts)).toBe(true);
