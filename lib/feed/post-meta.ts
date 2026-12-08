@@ -112,7 +112,13 @@ export const SERVER_ONLY_META_KEYS = [
   'coverSource',
   'factCheck',
   'lastUpdateAt',
-  'lastUpdateBy'
+  'lastUpdateBy',
+  // GÖREV 07.2 — editoryal kurtarma ve denetim izi (yalnızca sunucu yazar)
+  'lastEditedAt',
+  'lastEditedBy',
+  'editorialReview',
+  'editorialHistory',
+  'recovery'
 ] as const;
 
 export function mergeClientMeta(
