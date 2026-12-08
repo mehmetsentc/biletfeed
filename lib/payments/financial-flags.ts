@@ -50,6 +50,20 @@ export function iyzicoSignatureMode(env: Env = process.env): 'log' | 'enforce' {
   return (env.IYZICO_SIGNATURE_MODE ?? '').trim().toLowerCase() === 'enforce' ? 'enforce' : 'log';
 }
 
+/**
+ * GÖREV 03 — mutabakat cron modu: `dry_run` (varsayılan), `reconciliation`
+ * (bulgu yazar, para hareketi yok) veya `off`. Başka değer → dry_run.
+ */
+export function reconciliationCronMode(env: Env = process.env): 'dry_run' | 'reconciliation' | 'off' {
+  const v = (env.RECON_CRON_MODE ?? '').trim().toLowerCase();
+  return v === 'reconciliation' || v === 'off' ? v : 'dry_run';
+}
+
+/** GÖREV 03 — bulgu bazlı doğrulanmış düzeltme (REPAIR) — varsayılan KAPALI */
+export function isReconciliationRepairEnabled(env: Env = process.env): boolean {
+  return on(env.RECONCILIATION_REPAIR_ENABLED);
+}
+
 /** Açık finansal yolların özeti (sağlık/rapor; değer değil yalnızca durum) */
 export function financialFlagsSummary(env: Env = process.env) {
   return {
@@ -58,6 +72,8 @@ export function financialFlagsSummary(env: Env = process.env) {
     autoRefund: isAutoRefundEnabled(env),
     refundV2: isIyzicoRefundV2Enabled(env),
     multiItemRefund: isMultiItemRefundEnabled(env),
-    signatureMode: iyzicoSignatureMode(env)
+    signatureMode: iyzicoSignatureMode(env),
+    reconCronMode: reconciliationCronMode(env),
+    reconRepair: isReconciliationRepairEnabled(env)
   };
 }

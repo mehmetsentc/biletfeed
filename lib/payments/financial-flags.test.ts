@@ -12,7 +12,9 @@ describe('financial-flags', () => {
       autoRefund: false,
       refundV2: false,
       multiItemRefund: false,
-      signatureMode: 'log'
+      signatureMode: 'log',
+      reconCronMode: 'dry_run',
+      reconRepair: false
     });
   });
 
