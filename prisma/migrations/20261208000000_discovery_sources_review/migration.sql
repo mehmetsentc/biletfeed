@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS "event_external_sources" (
     CONSTRAINT "event_external_sources_pkey" PRIMARY KEY ("id")
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS "event_external_sources_source_id_external_event_id_session_key_key"
+CREATE UNIQUE INDEX IF NOT EXISTS "event_external_sources_source_id_external_event_id_session__key"
     ON "event_external_sources"("source_id", "external_event_id", "session_key");
 CREATE INDEX IF NOT EXISTS "event_external_sources_event_id_idx" ON "event_external_sources"("event_id");
 CREATE INDEX IF NOT EXISTS "event_external_sources_last_seen_at_idx" ON "event_external_sources"("last_seen_at");
