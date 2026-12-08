@@ -39,7 +39,7 @@ import {
   matchEvents,
   type MatchResult
 } from '@/lib/discovery/dedupe-match';
-import { getSourceByPlatform, runSources, type SourceRunReport } from '@/lib/discovery/sources';
+import { getSourceByPlatform, publishGate, runSources, type SourceRunReport } from '@/lib/discovery/sources';
 import { acquireScrapeRun } from '@/lib/discovery/run-lock';
 import { isDatabaseWriteBlocked } from '@/lib/runtime/deployment-env';
 
@@ -66,6 +66,8 @@ export interface DiscoveryRunReport {
   plan: Record<ImportAction, number>;
   review: Partial<Record<ReviewReason, number>>;
   reviewWritten: number;
+  /** Import modunda kullanıcı yayın onayı / izin olmadığı için yazılmayan kayıt sayısı */
+  approvalBlocked?: number;
   freshness?: { mode: FreshnessMode; staleCandidates: number; drafted: number; plan: FreshnessPlan['platforms'] };
 }
 
@@ -327,8 +329,24 @@ async function resolveUniqueSlug(
 }
 
 /** Kaynağın içerik lisansı yoksa açıklama/görsel kopyalanmaz (yalnız bağlantı + temel bilgiler) */
+/** Metin (açıklama) kullanımı: kaynağın veri kullanım izni varsa */
 function isContentLicensed(raw: ScrapedEventRaw): boolean {
   return getSourceByPlatform(raw.platform)?.permission === 'granted';
+}
+
+/** Görsel kullanımı ayrı hak: yalnız açıkça `granted` ise (GÖREV 06.3) */
+function isImageLicensed(raw: ScrapedEventRaw): boolean {
+  const def = getSourceByPlatform(raw.platform);
+  return def?.permission === 'granted' && def.legal.imageRights === 'granted';
+}
+
+/**
+ * Kullanıcıya gösterilen link: doğrulanmış satış/rezervasyon linki. Yeni
+ * kaynaklar `ticketUrl`'i açıkça verir (null = link yok); eski platform
+ * adaptörlerinde kaynak sayfası satış sayfasıdır.
+ */
+function eventLinkOf(raw: ScrapedEventRaw): string | null {
+  return raw.ticketUrl !== undefined ? raw.ticketUrl : raw.externalUrl || null;
 }
 
 function sourceIdOf(raw: ScrapedEventRaw): string {
@@ -486,7 +504,7 @@ async function executeEventImport(
     ? raw.shortDescription || normalizedDescription.slice(0, 160)
     : factual.slice(0, 160);
   const description = usableDescription ? normalizedDescription : factual;
-  const cover = licensed
+  const cover = isImageLicensed(raw)
     ? await resolveCoverImage(raw)
     : { coverImage: '/brand/favicon.png', tags: [...(raw.tags || []), 'kaynak-gorseli-kullanilmadi'] };
   const tags = [...new Set(cover.tags)];
@@ -502,14 +520,14 @@ async function executeEventImport(
         description,
         shortDescription,
         coverImage: cover.coverImage,
-        gallery: licensed ? raw.gallery || [] : [],
+        gallery: isImageLicensed(raw) ? raw.gallery || [] : [],
         startDate: raw.startDate,
         endDate: raw.endDate,
         basePrice: raw.price,
         isFree: raw.isFree,
         tags,
         externalPlatform: raw.platform,
-        externalUrl: raw.externalUrl,
+        externalUrl: eventLinkOf(raw),
         externalEventId: raw.externalId,
         lastScrapedAt: now,
         cityId,
@@ -539,7 +557,7 @@ async function executeEventImport(
       categoryId,
       venueId,
       coverImage: cover.coverImage,
-      gallery: licensed ? raw.gallery || [] : [],
+      gallery: isImageLicensed(raw) ? raw.gallery || [] : [],
       startDate: raw.startDate,
       endDate: raw.endDate,
       // AI aktifse pending → AI review → published; değilse direkt published.
@@ -555,14 +573,15 @@ async function executeEventImport(
       tags,
       listingType: 'external',
       externalPlatform: raw.platform,
-      externalUrl: raw.externalUrl,
+      externalUrl: eventLinkOf(raw),
       externalEventId: raw.externalId,
       dedupeHash: plan.dedupeHash,
       lastScrapedAt: now
     }
   });
 
-  await prisma.ticketType.create({
+  // Satış/rezervasyon linki yoksa (ör. ücretsiz belediye sergisi) bilet tipi açılmaz
+  if (eventLinkOf(raw)) await prisma.ticketType.create({
     data: {
       eventId: event.id,
       name: 'Harici Platform Bileti',
@@ -929,6 +948,13 @@ export async function runEventScrapeJob(existingRunId?: string, options: { signa
           });
         }
         if (importMode === 'import' && organizer) {
+          // Hukuki izin + yayın yetkisi + kullanıcı onayı yoksa yazılmaz (GÖREV 06.3)
+          const gate = publishGate(getSourceByPlatform(raw.platform));
+          if (!gate.runnable) {
+            report.approvalBlocked = (report.approvalBlocked ?? 0) + 1;
+            stats.totalSkipped += 1;
+            continue;
+          }
           await executeEventImport(raw, plan, organizer.id, stats);
         }
       }

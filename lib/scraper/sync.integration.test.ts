@@ -23,8 +23,8 @@ const adapterState = vi.hoisted(() => ({
 vi.mock('@/lib/scraper/platforms', () => ({
   scraperAdapters: [
     {
-      platform: 'BUBILET',
-      label: 'Bubilet (sahte)',
+      platform: 'IZMIR_ACIK_VERI',
+      label: 'İzmir açık veri (sahte)',
       scrapeNewEvents: async () => {
         adapterState.calls += 1;
         return adapterState.result!();
@@ -52,10 +52,11 @@ function future(days: number, hourUtc: number): Date {
 
 function raw(over: Partial<ScrapedEventRaw> & { externalId: string; title: string; startDate: Date }): ScrapedEventRaw {
   return {
-    platform: 'BUBILET',
-    externalUrl: `https://www.bubilet.com.tr/izmir/etkinlik/${over.externalId}`,
-    description: 'KAYNAK METNİ — telifli olabilir, kopyalanmamalı',
-    coverImage: 'https://cdn.bubilet.com.tr/afis.jpg',
+    platform: 'IZMIR_ACIK_VERI',
+    externalUrl: `https://kultursanat.izmir.bel.tr/Etkinlikler/${over.externalId}`,
+    ticketUrl: `https://www.biletix.com/etkinlik/${over.externalId}`,
+    description: 'AÇIK VERİ METNİ — CC BY 4.0 kapsamında atıfla kullanılabilir, en az kırk karakter uzunluğunda.',
+    coverImage: 'https://kultursanat.izmir.bel.tr/afis.jpg',
     citySlug: 'izmir',
     cityName: 'İzmir',
     venue: `${tag} Sahne`,
@@ -72,7 +73,7 @@ function raw(over: Partial<ScrapedEventRaw> & { externalId: string; title: strin
 
 function result(events: ScrapedEventRaw[], complete = true): ScraperResult {
   return {
-    platform: 'BUBILET',
+    platform: 'IZMIR_ACIK_VERI',
     events,
     errors: [],
     completeness: {
@@ -92,6 +93,7 @@ function result(events: ScrapedEventRaw[], complete = true): ScraperResult {
 suite('runEventScrapeJob (gerçek PostgreSQL, sahte kaynak)', () => {
   let db: PrismaClient;
   let runJob: typeof import('./sync').runEventScrapeJob;
+  let approval: { approved: boolean };
   const financialCounts = async () => ({
     orders: await db.order.count(),
     orderItems: await db.orderItem.count(),
@@ -109,12 +111,16 @@ suite('runEventScrapeJob (gerçek PostgreSQL, sahte kaynak)', () => {
   beforeAll(async () => {
     if (/neon\.tech|biletfeed\.com/i.test(url!)) throw new Error('Yalnızca yerel veritabanı');
     vi.stubEnv('VERCEL_ENV', '');
-    vi.stubEnv('DISCOVERY_SOURCES_ENABLED', 'bubilet');
+    vi.stubEnv('DISCOVERY_SOURCES_ENABLED', 'izmir-acik-veri');
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     db = new PrismaClient({ datasourceUrl: url });
     await db.scrapeRun.updateMany({ where: { status: 'running' }, data: { status: 'failed', finishedAt: new Date() } });
     runJob = (await import('./sync')).runEventScrapeJob;
+    // Pilot kaynağın kullanıcı yayın onayı testte açılır (kodda kapalı)
+    const { getSourceById } = await import('@/lib/discovery/sources');
+    approval = getSourceById('izmir-acik-veri')!.userApproval as { approved: boolean };
+    approval.approved = true;
     financialBefore = await financialCounts();
   });
 
@@ -209,8 +215,11 @@ suite('runEventScrapeJob (gerçek PostgreSQL, sahte kaynak)', () => {
     expect(evs).toHaveLength(2);
     for (const e of evs) {
       expect(e.listingType).toBe('external');
-      expect(e.description).not.toContain('KAYNAK METNİ');
-      expect(e.coverImage).not.toBe('https://cdn.bubilet.com.tr/afis.jpg');
+      // Açık lisanslı metin kullanılabilir; görsel hakkı doğrulanmadığından afiş kopyalanmaz
+      expect(e.description).toContain('AÇIK VERİ METNİ');
+      expect(e.coverImage).not.toBe('https://kultursanat.izmir.bel.tr/afis.jpg');
+      expect(e.tags).toContain('kaynak-gorseli-kullanilmadi');
+      expect(e.externalUrl).toMatch(/^https:\/\/www\.biletix\.com\//);
     }
     expect(new Set(evs.map((e) => e.dedupeHash)).size).toBe(2);
     expect(await db.eventExternalSource.count({ where: { externalEventId: { startsWith: tag } } })).toBe(2);
@@ -274,6 +283,55 @@ suite('runEventScrapeJob (gerçek PostgreSQL, sahte kaynak)', () => {
     const evs = await db.event.findMany({ where: { venue: { name: `${tag} Sahne` }, listingType: 'external' } });
     expect(evs.length).toBeGreaterThan(0);
     expect(evs.every((e) => e.status === 'published')).toBe(true);
+  });
+
+  it('ücretsiz + linksiz etkinlik: bilet tipi açılmaz, link uydurulmaz; devam eden sergi kabul edilir', async () => {
+    vi.stubEnv('DISCOVERY_IMPORT_MODE', 'import');
+    const started = new Date(Date.now() - 60 * DAY);
+    adapterState.result = () =>
+      result([
+        raw({
+          externalId: `${tag}-sergi`,
+          title: `${tag} Uzun Sergi`,
+          startDate: started,
+          endDate: new Date(Date.now() + 30 * DAY),
+          ticketUrl: null,
+          isFree: true,
+          price: 0,
+          tags: ['ucretsiz']
+        })
+      ]);
+    const r = await runJob();
+    expect(r.stats.totalCreated).toBe(1);
+    const ev = await db.event.findFirst({ where: { externalEventId: `${tag}-sergi` }, include: { ticketTypes: true } });
+    expect(ev).not.toBeNull();
+    expect(ev!.externalUrl).toBeNull();
+    expect(ev!.isFree).toBe(true);
+    expect(ev!.ticketTypes).toHaveLength(0);
+    expect(ev!.startDate.getTime()).toBeLessThan(Date.now());
+  });
+
+  it('kullanıcı yayın onayı yoksa import modunda bile yazılmaz', async () => {
+    vi.stubEnv('DISCOVERY_IMPORT_MODE', 'import');
+    approval.approved = false;
+    try {
+      adapterState.result = () => result([raw({ externalId: `${tag}-onaysiz`, title: `${tag} Onaysız`, startDate: future(25, 17) })]);
+      const r = await runJob();
+      const run = await db.scrapeRun.findUnique({ where: { id: r.runId } });
+      expect((run!.platformStats as Record<string, any>)._discovery.approvalBlocked).toBe(1);
+      expect(await db.event.count({ where: { externalEventId: `${tag}-onaysiz` } })).toBe(0);
+    } finally {
+      approval.approved = true;
+    }
+  });
+
+  it('izinsiz kaynak env listesinde olsa da çalışmaz', async () => {
+    vi.stubEnv('DISCOVERY_IMPORT_MODE', 'fetch_only');
+    vi.stubEnv('DISCOVERY_SOURCES_ENABLED', 'izmir-acik-veri,bubilet,passo,biletino');
+    const { getSourceById, sourceGate } = await import('@/lib/discovery/sources');
+    expect(sourceGate(getSourceById('bubilet')!).runnable).toBe(false);
+    expect(sourceGate(getSourceById('izmir-acik-veri')!).runnable).toBe(true);
+    vi.stubEnv('DISCOVERY_SOURCES_ENABLED', 'izmir-acik-veri');
   });
 
   it('finansal tablolara (sipariş, kalem, bilet tipi, iade, mutabakat) dokunulmadı', async () => {
