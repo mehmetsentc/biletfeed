@@ -1,5 +1,31 @@
 # Değişiklik Günlüğü
 
+## 2026-12-08 — GÖREV 03, dal `claude/dazzling-gates-ob9pb1` (production'a ALINMADI)
+
+### Veritabanı (additive migration `20261209000000_provider_reconciliation`, production'da çalıştırılmadı)
+- `provider_recon_runs`, `provider_recon_checkpoints`, `provider_transactions`, `provider_recon_findings`, `provider_recon_locks`. Mevcut tablolara dokunulmaz, FK yok.
+
+### Ödeme mutabakatı
+- iyzico raporlama (gün/sayfa listesi + ödeme detayı) ile yerel tahsilat/iade defteri karşılaştırması; 18 bulgu türü (siparişsiz ödeme, eksik tahsilat, kayıp callback, iptal siparişte tahsilat, biletsiz ödeme, mükerrer ödeme, tutar/para birimi farkı, doğrulanamayan ödeme, panelden iade, yerelde olup sağlayıcıda olmayan iade, iade tutarı farkı, belirsiz iade…).
+- Modlar: `dry_run` (varsayılan), `reconciliation` (kuyruk), bulgu bazlı REPAIR (kapalı). Para hareketi yok.
+- Günlük cron `/api/cron/provider-reconciliation` (06:40 İstanbul), manuel çalıştırma (günlük, tarih aralığı, sipariş, ödeme no, iade).
+
+### Admin
+- İade işlemleri sayfasındaki finans paneli "Finansal kontrol merkezi" olarak genişletildi: metrikler, filtreler, mutabakat bulguları ve çalıştırmaları. Negatif küçük tutarlarda işaret kaybı giderildi.
+
+## 2026-12-08 — GÖREV 02.1, dal `claude/gorev-02-finansal-butunluk` (production'a ALINMADI — release BLOCKED)
+
+### Ödeme
+- **Hata düzeltmesi:** iyzico ödeme kırılımları resmi `itemTransactions` alanından okunuyor (kod var olmayan `paymentItems` alanını okuyordu → v1 iade isteği `paymentTransactionId` taşımıyordu).
+- iyzico CheckoutForm ve iade yanıt imzası doğrulaması (HMAC-SHA256, resmi alan sırası); varsayılan `log`.
+- Tutarlar kuruş (tam sayı); tahsilat ve kırılım bazlı iade tavanı; kırılım bazlı iade kaydı (`payment_refund_items`), ilk belirsiz/başarısız kırılımda durma, kısmi başarı `manual_review`.
+- Aynı ödeme kimliği ikinci siparişe bağlanmaz (manuel inceleme + denetim kaydı).
+- Başarılı iade/tahsilat kapatma için sağlayıcı referansı zorunlu; admin notu tek başına yetmez.
+- Doğrulanmamış yollar bayrakla kapalı: çok kırılımlı iade, Refund V2, biletsiz tahsilat iadesi, otomatik iade; kart iadesi acil durdurma anahtarı.
+
+### Veritabanı
+- Migration `20261208000000_payment_captures_and_refunds` içeriği değişti (henüz hiçbir ortama uygulanmadı): `amount_minor`, `items`, `payment_refund_items`, `lock_timeout`.
+
 ## 2026-12-07 — GÖREV 02, dal `claude/gorev-02-finansal-butunluk` (production'a ALINMADI)
 
 ### Veritabanı (additive migration, production'da çalıştırılmadı)

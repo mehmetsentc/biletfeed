@@ -13,13 +13,20 @@
 - [x] **GÖREV 01.1** — Production readiness doğrulaması (production, 2026-12-07)
 - [x] **GÖREV 01.2** — Güvenlik denetimi, ortam izolasyonu, release gate (production, 2026-12-07)
 - [x] **GÖREV 01.3** — Release kontrolleri + production deploy `83f6044` (7 günlük gözlem 2026-12-14'e kadar açık)
-- [ ] **GÖREV 02** — Finansal bütünlük: tahsilat defteri, güvenli iade, mutabakat cron'u, admin kuyruğu (dal `claude/gorev-02-finansal-butunluk`; kod hazır, **production + migration onayı bekliyor**)
-  - [ ] Migration `20261208000000_payment_captures_and_refunds` içeriği/rollback planı kullanıcıya sunuldu → onay
-  - [ ] iyzico sandbox ile uçtan uca: ödeme, v1/v2 iade, zaman aşımı, tekrar gönderim davranışı (idempotency) doğrulaması
-  - [ ] `IYZICO_REFUND_API=v2` yalnızca sandbox doğrulamasından sonra
-  - [ ] `AUTO_REFUND_ENABLED` yalnızca sandbox + üretimde gözlem sonrası, ayrı onayla
+- [ ] **GÖREV 02 / 02.1** — Finansal bütünlük (dal `claude/gorev-02-finansal-butunluk`, `f20fa9a`; kod hazır, **release BLOCKED**)
+  - [ ] **Engel:** Neon geri yükleme/PITR ve yedek politikası doğrulaması (Neon MCP yetkisi veya kullanıcı panel ekran görüntüsü/eşdeğer güvenli yöntem)
+  - [ ] Değişen migration içeriği (`20261208000000`, kuruş + kırılım tabloları) kullanıcı tarafından yeniden değerlendirilsin → onay
+  - [ ] iyzico sandbox: ödeme (`itemTransactions`, imza), v1 tek/çok kırılım iadesi, kısmi iade, zaman aşımı, aynı `conversationId` ile tekrar gönderim
+  - [ ] Sandbox sonrası sırayla: `IYZICO_SIGNATURE_MODE=enforce`, `IYZICO_MULTI_ITEM_REFUND_ENABLED`, `IYZICO_REFUND_API=v2`+`IYZICO_REFUND_V2_VERIFIED`, `CAPTURE_REFUND_ENABLED`; `AUTO_REFUND_ENABLED` en son ve ayrı onayla
+  - [ ] Yayın sonrası izleme: readiness, P2024, P1017, 5xx, callback hataları, `captured`/`refund_required`/`manual_review` sayıları, `unknown` iadeler, ödendi-biletsiz, cron süreleri
   - [ ] Neon erişimi gelince salt okunur üretim denetimi (ödendi-biletsiz, iptal-tahsil, çift tahsilat; yalnızca toplam sayılar)
-- [ ] **GÖREV 03** — iyzico ödeme mutabakat sistemi
+- [ ] **GÖREV 03** — iyzico mutabakatı + finansal kontrol merkezi (dal `claude/dazzling-gates-ob9pb1`, GÖREV 02'ye zincirli; kod hazır, production ayrı onay)
+  - [ ] GÖREV 02 yayınından sonra; migration `20261209000000_provider_reconciliation` onayı
+  - [ ] Sandbox: raporlama API'si saat dilimi, `transactionStatus`/`paymentStatus`/`refundStatus` kod anlamları, sayfa boyutu, hız sınırı, iade `transactionId` = detay `refundTxId` eşitliği
+  - [ ] İlk production modu `dry_run` (varsayılan); birkaç gün temiz çıktıdan sonra `RECON_CRON_MODE=reconciliation`; `RECONCILIATION_REPAIR_ENABLED` ayrı onay
+  - [ ] Geçmiş farklar otomatik düzeltilmez; bulgu kuyruğundan tek tek incelenir
+  - [ ] Muhasebe sayfasındaki eski "Mutabakat (eşleşen)" etiketini (tahmini komisyon kaydı) yeniden adlandır
+  - [ ] SDK `reportingTransactionDetails` paymentId eşlemiyor: siparişsiz ödeme için paymentId ile detay sorgusu gerekirse resmi API istemcisi değerlendir
 - [ ] **GÖREV 04** — Baseline migration ve şema güvenliği
 - [ ] **GÖREV 05** — Marka kimliği ve merkezi design system standardizasyonu (P2, aşağıda)
 - [ ] **GÖREV 06** — Harici etkinlik toplama, güncelleme ve doğrulama

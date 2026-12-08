@@ -1,6 +1,6 @@
 # BiletFeed — Güncel Durum
 
-**Son güncelleme:** 2026-12-07 — GÖREV 01/01.1/01.2 **production'da** (`83f6044`, GÖREV 01.3). GÖREV 02 (finansal bütünlük) dal `claude/gorev-02-finansal-butunluk` üzerinde, **production'a ALINMADI** (ayrı onay + migration onayı gerekir).
+**Son güncelleme:** 2026-12-08 — GÖREV 01/01.1/01.2 **production'da** (`83f6044`, `dpl_DsJFRuDgxmx2PvQ8Hnap7Z4NiPsE`). GÖREV 02 + 02.1 (finansal bütünlük) dal `claude/gorev-02-finansal-butunluk` (`f20fa9a`): **production yayını BLOCKED** (Neon geri yükleme/PITR doğrulanamadı). GÖREV 03 (iyzico mutabakatı + finansal kontrol merkezi) dal `claude/dazzling-gates-ob9pb1` (GÖREV 02 dalından zincirli), production'a ALINMADI (ayrı onay).
 
 Durum etiketleri: **ÇALIŞIYOR (doğrulandı)** · **UYGULANDI, DOĞRULANMADI** · **KISMİ** · **PLANLI** · **EKSİK** · **BOZUK**
 
@@ -21,6 +21,42 @@ Durum etiketleri: **ÇALIŞIYOR (doğrulandı)** · **UYGULANDI, DOĞRULANMADI**
 | Feed görüntülenme sayım yöntemi | **2026-12-07 ~23:36 UTC** itibarıyla ziyaretçi sekmesi başına (POST ucu). Bu tarihten önceki ve sonraki sayılar karşılaştırılamaz |
 | Önceden var olan uyarılar | Upstash "url/token missing" (eski deployment'ta da var; `lib/redis.ts` eski `redis` export'u, rate limit bellek içine düşüyor) — ROADMAP P3. Loglarda bölge `iad1`, `vercel.json` `fra1` — doğrulanacak (ROADMAP P2) |
 | Durum | **GÖREV 01 kod teslimi TAMAMLANDI.** 7 günlük gözlem süresi AÇIK (2026-12-14'e kadar). Otomatik/sürekli izleme YOK; kontrol elle yapılmalı (Vercel runtime errors: P1017, P2024, 5xx) |
+
+## GÖREV 02.1 — Finansal release kapısı (2026-12-08): **BLOCKED**
+| Kontrol | Sonuç |
+|---|---|
+| Migration geçmişi | 83f6044 production build logu: "38 migrations found… No pending migrations" → başarısız/yarım migration YOK. Repoda 39 (GÖREV 03 dalında 40); bekleyen yalnızca `20261208000000_payment_captures_and_refunds` (GÖREV 03 dalında ek olarak `20261209000000_provider_reconciliation`) |
+| Prod ↔ repo drift | Build logu dışında doğrudan şema karşılaştırması yapılamadı (Neon erişimi yok) |
+| Geri yükleme (Neon PITR/backup) | **DOĞRULANAMADI** — Neon MCP yetkilendirmesi yok. Kullanıcı kuralı gereği **production deployment BLOCKED**; merge yapılmadı |
+| Migration içeriği | DEĞİŞTİ (onay yeniden değerlendirilmeli): kuruş (`amount_minor`), `payment_captures.items`, yeni `payment_refund_items`; tek transaction, `lock_timeout=5s`, `statement_timeout=60s` |
+| DDL kilidi | FK'ler `orders` üzerinde kısa SHARE ROW EXCLUSIVE alır; 5 sn içinde alınamazsa migration temiz biçimde iptal olur (nesne oluşmaz), build başarısız olur, production eski sürümde kalır. Kurtarma: `prisma migrate resolve --rolled-back 20261208000000_payment_captures_and_refunds` + yeniden deploy (yerelde denendi, 872 ms) |
+| Eski kod ↔ yeni şema | Yalnızca yeni tablolar; 83f6044 bu tabloları okumaz → uyumlu |
+| Otomatik iade | PASİF (`AUTO_REFUND_ENABLED` tanımsız; ayrıca production + `CAPTURE_REFUND_ENABLED` gerekir) |
+| Testler | tsc ✔, birim 283 ✔, entegrasyon 49 ✔, build ✔ (GÖREV 02 dalı) |
+
+**02.1 kod değişiklikleri (dalda):** iyzico kırılım alanı hatası düzeltildi (`paymentItems` → resmi `itemTransactions`; production'daki v1 iade isteği `paymentTransactionId` taşımıyordu), yanıt imzası doğrulaması (log modu), kuruş bazlı hesap, tahsilat + kırılım bazlı iade tavanı, ödeme kimliği çakışması → manuel inceleme, "başarılı" kapatmada sağlayıcı kanıtı zorunlu, doğrulanmamış yollar bayrakla kapalı (tablo aşağıda).
+
+| Finansal yol | Durum (varsayılan) |
+|---|---|
+| Admin sipariş iadesi / organizatör iade talebi onayı (tek kırılımlı iyzico v1) | AÇIK — mevcut yetkili akış korunur; acil durdurma `IYZICO_CARD_REFUND_DISABLED=true` |
+| Çok kırılımlı iade | KAPALI (`IYZICO_MULTI_ITEM_REFUND_ENABLED`) → istek gönderilmez, banka/EFT veya panel |
+| iyzico Refund V2 | KAPALI (`IYZICO_REFUND_API=v2` + `IYZICO_REFUND_V2_VERIFIED=true` gerekir) |
+| Biletsiz tahsilat iadesi (admin "İade et") | KAPALI (`CAPTURE_REFUND_ENABLED`) |
+| Otomatik iade (cron) | KAPALI |
+| Yanıt imzası | `log` (uyuşmazlık kaydedilir); `enforce` sandbox sonrası |
+| Mutabakat REPAIR | KAPALI (`RECONCILIATION_REPAIR_ENABLED`) |
+
+## GÖREV 03 — iyzico mutabakatı + finansal kontrol merkezi (dalda, production'a ALINMADI)
+| Konu | Durum |
+|---|---|
+| Tablolar (`20261209000000_provider_reconciliation`): çalıştırma, checkpoint, gözlenen işlem, bulgu, kilit | UYGULANDI; yalnızca yeni tablo, mevcut tablolara FK yok; yerelde uygulandı, Prisma şemasıyla drift yok. **Production'da çalıştırılmadı** |
+| Motor: Europe/Istanbul iş günü, sayfa checkpoint, kesintiden devam, artan sayfa sayısı, eşzamanlılık kilidi, süre bütçesi, idempotent bulgular | UYGULANDI, yerel gerçek PostgreSQL + **sahte** raporlama kaynağıyla doğrulandı (sandbox değil) |
+| Modlar | `dry_run` (varsayılan cron modu), `reconciliation` (bulgu kuyruğu), REPAIR (bulgu bazlı, kapalı), otomatik iade YOK |
+| Cron `/api/cron/provider-reconciliation` (06:40 İstanbul) | `vercel.json`'a eklendi; yalnızca production'da çalışır; `RECON_CRON_MODE` tanımsız → `dry_run` |
+| Finansal kontrol merkezi (İade işlemleri sayfasındaki mevcut panel genişletildi) | UYGULANDI; metrikler gerçek veriden, filtreler; görsel tarayıcı kontrolü YAPILMADI (admin oturumu yok) |
+| iyzico raporlama API davranışı (saat dilimi, durum kodları, hız sınırı) | **DOĞRULANMADI** — resmi doküman saat dilimi/rate limit/durum kodu anlamı vermiyor; varsayımlar KB 02'de |
+| Testler | birim 294 ✔ (11 yeni), entegrasyon 77 ✔ (28 yeni), build ✔ |
+| Production veri denetimi | **YAPILMADI** — Neon erişimi yok |
 
 ## GÖREV 02 — Finansal bütünlük (dalda, production'a ALINMADI)
 Amaç: tahsil edilmiş hiçbir ödeme sahipsiz kalmasın. Mimari ve durum makinesi: [`docs/kb/02-odeme-sistemi.md`](docs/kb/02-odeme-sistemi.md#görev-02--finansal-bütünlük).
@@ -119,10 +155,13 @@ Ayrıntı: [`CHANGELOG.md`](CHANGELOG.md).
 - `gate-open-reminders`: e-posta bildirimi kapalı kullanıcılar aynı etkinlik için 2 uygulama içi bildirim alabilir (20 dk pencere / 10 dk cron); `email_deliveries.order_id` index'i yok.
 - Her sayfada oturumsuz ziyaretçi için 2 adet 401 (`/api/auth/me`, `panel-me`) — API sözleşmesi değişmeden düzeltilemedi.
 - **24 saat hatırlatması kapsama boşluğu (main'de de var):** cron 07:00 ve 15:00 UTC'de, 23–25 saat penceresiyle çalışıyor → yalnızca ertesi gün 06–08 ve 14–16 UTC'de başlayan etkinlikler hatırlatma (e-posta + uygulama içi) alıyor. Ayrıca bildirim sipariş başına (aynı etkinlikte 2 siparişi olan kullanıcı 2 bildirim alır) ve `take` (200/100) üstü sessizce atlanır; yarıda kesilen çalıştırmanın kalanı telafi edilmez. ROADMAP P1.
+- **iyzico v1 iade production'da kırılım numarası olmadan gönderiliyor** (kod `paymentItems` okuyor, resmi alan `itemTransactions`): mevcut admin/organizatör iadeleri iyzico tarafından reddedilebilir veya eksik iade yapılabilir. GÖREV 02.1 dalında düzeltildi, yayımlanmadı. Yayına kadar iadeler iyzico panelinden kontrol edilmeli.
+- **GÖREV 01 gözlemi açık (2026-12-14'e kadar);** sürekli/otomatik izleme yok, kontroller elle yapılmalı.
 - **Ödeme — production'da hâlâ açık (GÖREV 02 dalında düzeltildi, yayımlanmadı):** ödeme alınıp bilet üretilemezse para sahipsiz kalır; iptal edilmiş sipariş tahsil edilir ve kullanıcının aynı etkinlikte başka ödenmiş siparişi varsa ödeme sessizce yutulur; aynı siparişe ikinci tahsilat yutulur; ikinci kısmi iade tavanı aşabilir; iade zaman aşımında bilet tekrar iade edilebilir hale gelir; v1 iade yalnızca ilk kalemi iade eder; kaybolan callback'te ödenmiş sipariş iptal edilebilir. **Canlı satış bu nedenle GÖREV 02 yayınına kadar güvenli kabul edilmemelidir.**
 - **Preview ortamında IYZICO ve PARASUT değişkenleri tanımlı** ve Preview production DB'sini kullanıyor. GÖREV 01.2 kod korumaları (canlı işlem reddi + salt okunur DB + e-posta/push kapalı) artık main'de; 83f6044'ten önceki commit'lerden üretilen Preview'lar korumasızdır. Kalıcı çözüm: Preview'a izole DB + sandbox anahtarları (ROADMAP P1, Neon erişimi BLOCKED).
 - **Bağımlılık açıkları:** kritik 0 (GÖREV 01.2). 17 advisory (high/moderate/low) ana sürüm yükseltmesi gerektiriyor ve production'da istek yoluyla erişilebilir değil; ROADMAP P1.
 - **Feed görüntülenme sayısı** artık ziyaretçi sekmesi başına bir kez; önceki sayaç yalnızca ISR yeniden üretiminde artıyordu → yayın sonrası sayılarda sıçrama beklenir (ürün davranışı değişikliği, kullanıcı onayı gerekir). Rate limit bellek içi (instance başına); başlık sahteleyen istemci sayacı/`trendingScore`'u şişirebilir. `feed_views.user_id` hiç doldurulmuyor (main'de de) → kişiselleştirmedeki "görülmüş" sıralaması fiilen çalışmıyor.
 - **DB readiness ucu var** (`/api/health/ready`) ama henüz bir uptime izleyicisine bağlı değil.
 - **Preview salt okunur:** Preview'da giriş, sepet, favori gibi yazma gerektiren akışlar bilinçli olarak hata verir (izole DB bağlanana kadar).
-- Doğrulanamayanlar: Firebase konsol ayarları, Neon (MCP yetkilendirmesi bekliyor), iyzico panel ayarları, admin içi akışlar (giriş yapılmadı).
+- **Mevcut `payment_reconciliations` tablosu sağlayıcıyla karşılaştırma yapmaz** (fulfillment anındaki tahmini komisyon kaydı); muhasebe sayfasındaki "Mutabakat (eşleşen)" etiketi yanıltıcıdır. Gerçek sağlayıcı mutabakatı GÖREV 03 ile geliyor (yayımlanmadı).
+- Doğrulanamayanlar: Firebase konsol ayarları, Neon (MCP yetkilendirmesi bekliyor; PITR/backup dahil), iyzico sandbox ve panel ayarları, admin içi akışlar (giriş yapılmadı).

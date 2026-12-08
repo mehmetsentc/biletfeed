@@ -2,6 +2,18 @@
 
 Kalıcı teknik ve ürün kararları. Yeni karar en üste eklenir. Çelişkide en güncel, kullanıcı onaylı karar geçerlidir.
 
+## 2026-12-08 — GÖREV 02.1 / 03: finansal release ve mutabakat
+- **Finansal kayıtlar uygulama rollback'inde silinmez** (kullanıcı kararı). Uygulama geri alınabilir; `payment_captures`, `payment_refunds`, `payment_refund_items`, mutabakat tabloları ve denetim kayıtları kalır. Prisma migration geçmişi elle silinmez. Düzeltme yalnızca ileri yönlü, yıkıcı olmayan migration ile. Yarım migration için Prisma'nın resmi `migrate resolve` kurtarması. Production'da `migrate reset`, `db push --force-reset`, yıkıcı SQL yok.
+- **Release kapısı:** Neon geri yükleme imkânı (PITR/yedek) doğrulanamıyorsa finansal migration içeren production deployment BLOCKED.
+- **Migration kilit politikası:** finansal migration'lar tek transaction + `lock_timeout=5s`; kilit alınamazsa beklemek yerine iptal (build başarısız, production eski sürümde kalır).
+- **Para kuruş (tam sayı) ile hesaplanır.** Yeni tablolarda `amount_minor INTEGER`; mevcut Float alanlar okunurken bir kez kuruşa çevrilir. Float toplama yapılmaz.
+- **İade sınırı** = min(sipariş kalanı, tahsilat kalanı); ayrıca kırılım başına kalan kapasite. Çok kırılımlı iade sırayla, ilk belirsiz/başarısızda durur; kısmen başarılı iade `failed` olarak kapatılamaz.
+- **Kanıt kuralı:** "başarılı ödeme/iade" veya "çözüldü" durumu yalnızca sağlayıcı işlem kanıtı ya da yetkili finansal belge referansıyla kabul edilir; admin notu tek başına yetmez.
+- **Doğrulanmamış PSP yolları varsayılan kapalı** (tek yer: `lib/payments/financial-flags.ts`). Mevcut yetkili manuel iade akışı açık kalır.
+- **Sağlayıcı mutabakatı ayrı tablolarda.** Mevcut `payment_reconciliations` (tahmini komisyon) ile birleştirilmez. Mutabakat asla para hareketi yapmaz ve geçmiş farkları kendiliğinden düzeltmez; ilk production modu `dry_run`.
+- **Mutabakat kilidi satır kilididir** (`provider_recon_locks`); PgBouncer işlem havuzunda oturum advisory lock kullanılmaz.
+- **iyzico raporlama varsayımları** (resmi dokümanda yok, sandbox'ta doğrulanacak): gün Europe/Istanbul; başarılı durum kodu `1`/`SUCCESS` dışında hiçbir kod başarılı sayılmaz.
+
 ## 2026-12-07 — GÖREV 02: finansal bütünlük
 - **Tahsilat defteri esastır.** PSP'nin doğruladığı her ödeme, bilet üretiminden ÖNCE `payment_captures`'a yazılır. Bilet üretilemezse ödeme bu kayıtta görünür kalır; sessizce kaybolamaz. Durumlar: `captured → fulfilled | refund_required | manual_review → refunded | resolved`.
 - **İade defteri.** Her iade girişimi `payment_refunds`'ta tekil bir kayıttır (`pending → processing → succeeded | failed | unknown`, `manual_review`). Tutar, kayıt aşamasında sipariş satır kilidi altında hesaplanır (yakalanan tutar − başarılı/açık iadeler); kilit PSP çağrısından önce bırakılır.

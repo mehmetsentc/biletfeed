@@ -91,6 +91,12 @@
 | SSL | Neon `sslmode=require` zorunlu; URL'de olduğu varsayılıyor, BLOCKED (değer okunmadı) |
 | Neon compute autosuspend, aktif bağlantı, yavaş sorgu | BLOCKED (Neon MCP yetkilendirilmedi) |
 
+- **Rollback planı (GÖREV 02/03 → production; 2026-12-08, kullanıcı kararı):**
+  - Birincil rollback hedefi: GÖREV 01 sürümü `83f6044` / `dpl_DsJFRuDgxmx2PvQ8Hnap7Z4NiPsE` (af01792'ye doğrudan dönülmez).
+  - **Finansal veriler silinmez:** `payment_captures`, `payment_refunds`, `payment_refund_items`, `provider_*` mutabakat tabloları, enum'lar, audit kayıtları ve `_prisma_migrations` satırları rollback'te KORUNUR. Tablo/enum DROP, migration geçmişini elle silme, `migrate reset`, `db push --force-reset` YOK. Düzeltme yalnızca ileri yönlü, veri kaybı olmayan migration ile.
+  - 83f6044 yeni tabloları okumaz/yazmaz → şema ile uyumlu; ancak rollback sonrası yeni kayıtlar işlenmez: (1) açık `pending/processing` iadeler `markStaleRefunds` olmadan kalır → finans ekibi iyzico panelinden kontrol eder, kayıtlar sonra yeni sürümle kanıtla kapatılır; (2) `captured`/`refund_required` tahsilatlar beklemede kalır (para kaybolmaz, defterde görünür); (3) GÖREV 03 cron'u eski kodda yoktur (`vercel.json` eski deployment'ınki geçerli) → kendiliğinden durur; (4) callback ucu eski sürümde de aynı token tabanlı doğrulamayı kullanır → uyumlu.
+  - Başarısız/yarım migration: kilit alınamazsa transaction geri alınır, build başarısız olur, production eski sürümde kalır. Kurtarma Prisma v6 resmi yöntemi: `prisma migrate resolve --rolled-back <migration>` sonra yeniden deploy (https://www.prisma.io/docs/orm/v6/prisma-migrate/workflows/patching-and-hotfixing). Uygulanmış migration geri alınmaz.
+  - Ön koşul: Neon PITR/geri yükleme penceresi doğrulanmadan finansal migration içeren deploy yapılmaz (şu an BLOCKED).
 - **Rollback planı (GÖREV 01 → production):**
   - Şu anki production: `dpl_8JLwdRHpQseHy1Dxt3MJZkRYD3Qu` (commit `af01792`, rollback candidate; 2026-12-07 GÖREV 01.2'de yeniden doğrulandı). Aday: dalın merge commit'i (yeni migration yok → şema geri alma gerekmez).
   - **Rollback yalnızca kodu geri alır:** deploy sonrası oluşan siparişler, ödemeler, biletler, faturalar, gönderilen e-posta/push ve DB satırları geri alınmaz. Rollback kararı sonrası bu kayıtlar ayrıca (salt okunur sorgularla) incelenir.

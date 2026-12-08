@@ -402,10 +402,21 @@ unknown | manual_review ──(admin PSP panelinden doğrular + not)──► su
 3. Takılı iadeler: `processing` > 10 dk → `unknown`; `pending` > 10 dk → `failed`.
 4. Otomatik iade: yalnızca `isAutoRefundEnabled()` (production + `AUTO_REFUND_ENABLED=true`), çalıştırma başına en çok 5, yalnızca `refund_required`. **Varsayılan kapalı.**
 
-### iyzico iade (doğrulanmamış noktalar)
-- SDK yüzeyi (iyzipay 2.0.71 kaynağından): `refund.create` v1 (`/payment/refund`, `paymentTransactionId`), `refundV2.create` (`/v2/payment/refund`, `paymentId`), `checkoutForm.retrieve`, `payment.retrieve`.
-- **Resmi doküman bu ortamdan erişilemedi:** iade idempotency'si, iade durumu sorgulama ucu ve kısmi iade kuralları doğrulanmadı. Bu yüzden `conversationId` (= iade kaydı id'si) yalnızca eşleştirme içindir ve belirsiz sonuç manuel incelemeye gider.
-- v1 yalnızca tek kalemli ödemede gönderilir; çok kalemlide `MULTI_ITEM_V1_UNSUPPORTED` (istek gönderilmez → banka iadesi veya doğrulanmış v2). `IYZICO_REFUND_API=v2` sandbox doğrulamasından önce production'da açılmaz.
+### iyzico — resmi dokümandan doğrulanan bilgiler (docs.iyzico.com, 2026-12-08)
+- **Refund v1** `POST /payment/refund`: `paymentTransactionId` + `price` zorunlu; isteğe bağlı `conversationId`, `ip`, `locale`, `currency`, `reason` (`OTHER`, `FRAUD`, `BUYER_REQUEST`, `DOUBLE_PAYMENT`), `description`. `price` kırılımın `paidPrice`'ını ve kalan iade edilebilir tutarını aşamaz; aynı kırılıma birden fazla kısmi iade yapılabilir. Yanıt: `status, conversationId, paymentId, paymentTransactionId, price, currency, authCode, hostReference, refundHostReference, retryable, signature`.
+- **Refund v2** `POST /v2/payment/refund`: `paymentId` ile; kırılımı iyzico seçer; tam/kısmi. Yanıt v1 ile aynı (paymentTransactionId hariç).
+- **Cancel** `POST /payment/cancel`: yalnızca aynı gün, kısmi yok. İade 365 gün içinde.
+- **İmza:** HMAC-SHA256 (secretKey), hex; alanlar `:` ile birleştirilir (SDK `calculateHmacSHA256Signature`); fiyatlar ardıl sıfırsız (`50.00`→`50`). CheckoutForm sırası: `paymentStatus, paymentId, currency, basketId, conversationId, paidPrice, price, token`. İade sırası: `paymentId, price, currency, conversationId`.
+- **Ödeme kırılımları** CheckoutForm/ödeme yanıtında `itemTransactions[]` alanındadır (SDK test verisi ile de doğrulandı). **Production kodu `paymentItems` okuyordu** → v1 iade isteği kırılım numarası taşımıyordu (GÖREV 02.1'de düzeltildi, yayımlanmadı).
+- **Raporlama:** `GET /v2/reporting/payment/transactions` (`transactionDate=YYYY-MM-DD`, `page≥1`; yanıt `transactions[]`, `currentPage`, `totalPageCount`; işlem: `transactionType` PAYMENT/REFUND, `transactionDate "YYYY-MM-DD HH:mm:ss"`, `transactionId`, `paymentTxId`, `paymentId`, `conversationId`, `price`, `paidPrice`, `transactionCurrency`, `transactionStatus`, `afterSettlement`, `basketId`). `GET /v2/reporting/payment/details` (`paymentId` veya `paymentConversationId`; `payments[]` → `paymentStatus`, `paymentRefundStatus`, `itemTransactions[].refunds[]` → `refundTxId`, `refundConversationId`, `refundPrice`, `refundStatus`).
+- **Dokümanda OLMAYANLAR (varsayım yapılmaz / sandbox'ta doğrulanacak):** `conversationId` ile idempotency garantisi; raporlama saat dilimi; hız sınırı; sayfa boyutu; `transactionStatus`/`paymentStatus`/`refundStatus` sayısal kodlarının anlamı; mutabakat dosyalarının teslim yöntemi.
+- **SDK (iyzipay 2.0.71):** `refund.create`, `refundV2.create`, `checkoutForm.retrieve`, `reportingTransactions.retrieve`, `reportingTransactionDetails.retrieve` (yalnızca `paymentConversationId` eşlenir; `paymentId` gönderilmez).
+
+### iyzico iade davranışı (kod)
+- `conversationId` = iade kaydı id'si: eşleştirme ve mutabakat referansı; tekrar gönderimin güvenli olduğu varsayılmaz → belirsiz sonuç `unknown`, yeniden gönderilmez.
+- Kırılım biliniyorsa (`payment_refund_items`) her kırılım ayrı v1 isteği; bilinmiyorsa (eski sipariş) tek kırılımlı ödemede kırılım sağlayıcıdan sorgulanır; çok kırılımlıda istek gönderilmez (`MULTI_ITEM_V1_UNSUPPORTED`) — bayrak `IYZICO_MULTI_ITEM_REFUND_ENABLED` sandbox sonrası.
+- Sonuç sınıflandırması: istisna/zaman aşımı → `unknown`; `failure`+`errorCode` → `failed`; imza tutmazsa (enforce) veya yanıt tutarı istenenden farklıysa → `unknown`.
+- Bayraklar (`lib/payments/financial-flags.ts`): `IYZICO_CARD_REFUND_DISABLED`, `CAPTURE_REFUND_ENABLED`, `AUTO_REFUND_ENABLED`, `IYZICO_REFUND_API`+`IYZICO_REFUND_V2_VERIFIED`, `IYZICO_MULTI_ITEM_REFUND_ENABLED`, `IYZICO_SIGNATURE_MODE`, `RECON_CRON_MODE`, `RECONCILIATION_REPAIR_ENABLED`. Hepsinin varsayılanı güvenli taraftadır.
 
 ### Admin runbook (İade işlemleri → Finansal inceleme)
 | Kayıt | Ne yapılır |
@@ -413,13 +424,40 @@ unknown | manual_review ──(admin PSP panelinden doğrular + not)──► su
 | Tahsilat "Bilet bekliyor" | Genelde PSP tekrarı veya cron çözer. Uzun süre kalırsa "Yeniden dene" |
 | Tahsilat "İade gerekli" | Stok/koltuk yok. Müşteriyle iletişim → "İade et" (gerçek kart iadesi; açık onay ister) veya alternatif çözüm sonrası "Not ile kapat" |
 | Tahsilat "Manuel inceleme" | Tutar farkı / aynı siparişe ikinci tahsilat. iyzico panelinde ödemeyi kontrol edin; gerekiyorsa "İade et" (ek onay) veya "Not ile kapat" |
-| İade "Sonuç belirsiz" | **Yeniden iade göndermeyin.** iyzico panelinde iade var mı bakın → "Sonucu işle": `basarili` (stok iade edilir, sipariş güncellenir) veya `basarisiz` (biletler geri açılır). PSP referansını nota yazın |
+| İade "Sonuç belirsiz" | **Yeniden iade göndermeyin.** iyzico panelinde iade var mı bakın → "Sonucu işle": `basarili` (iyzico iade işlem numarası **zorunlu**; stok iade edilir, sipariş güncellenir) veya `basarisiz` (biletler geri açılır; kısmen başarılı kırılım varsa reddedilir) |
 | İade "Başarısız" | PSP reddetti; sipariş detayından banka/EFT iadesi başlatılabilir |
 | "Ödendi, bilet yok" listesi | Eski (defter öncesi) kayıtlar dahil; otomatik işlem yok, sipariş detayından inceleyin |
 Tüm işlemler `orders.refund` izni gerektirir ve `accounting_audit_logs`'a yazılır.
 
 ### Testler
-`lib/payments/financial.integration.test.ts` (25 senaryo, gerçek PostgreSQL + sahte PSP; `npm run test:integration`), `lib/payments/providers/iyzico-refund.test.ts` (7 birim testi).
+`lib/payments/financial.integration.test.ts` (31 senaryo, gerçek PostgreSQL + sahte PSP; `npm run test:integration`), `lib/payments/providers/iyzico-refund.test.ts` (13), `iyzico-signature.test.ts` (imza SDK yardımcısıyla karşılaştırılır), `lib/payments/money.test.ts`, `financial-flags.test.ts`.
+
+## GÖREV 03 — Sağlayıcı mutabakatı (iyzico ↔ yerel defter)
+
+> Dal `claude/dazzling-gates-ob9pb1` (GÖREV 02'ye zincirli). Production'a alınmadı; migration `20261209000000_provider_reconciliation`.
+
+| Dosya | Görev |
+|---|---|
+| `lib/payments/provider-recon/source.ts` | iyzico raporlama okuması (SDK), zaman aşımı/yeniden deneme/asgari bekleme; kart/IP alanları okunmaz |
+| `lib/payments/provider-recon/time.ts` | Europe/Istanbul iş günü, gün aralığı |
+| `lib/payments/provider-recon/engine.ts` | `runProviderReconciliation` — kapsamlar: `daily` (son 3 gün + yarım kalmış günler), `range` (≤31 gün), `order`, `payment`, `refund` |
+| `lib/payments/provider-recon/findings.ts` | Bulgu durumu (kanıtlı çözüm) ve REPAIR |
+| `app/api/cron/provider-reconciliation` | Günlük cron (06:40 İstanbul), `RECON_CRON_MODE` |
+| `app/api/admin/finance/reconciliation/**` | Manuel çalıştırma, bulgu işlemleri |
+
+**Akış:** gün için sayfalar çekilir (checkpoint: son başarılı sayfa) → gözlemler `provider_transactions`'a (tekil `provider+type+transactionId`) → ödeme grupları (`paymentId`) tahsilat/siparişle, iade işlemleri `conversationId` (= iade kaydı id'si) ile eşleştirilir → yerel tahsilat/iade o gün sağlayıcıda yoksa bulgu yazmadan önce detay sorgusu (`paymentConversationId` = sipariş id) ile teyit edilir → bulgular parmak iziyle (`provider:type:anahtar`) idempotent yazılır.
+
+**Başarı tanımı:** bütün günlerin bütün sayfaları işlendi VE ertelenmiş teyit yok → `succeeded`; aksi halde `partial` (sonraki çalıştırma aynı çalıştırmayı checkpoint'ten sürdürür; günlük çalıştırma eski yarım günleri de alır).
+
+**Bulgu türleri ve önem:** `provider_payment_without_order`, `lost_callback`, `capture_on_cancelled_order`, `paid_without_tickets`, `duplicate_capture`, `duplicate_payment_link`, `amount_mismatch`, `currency_mismatch`, `local_payment_not_at_provider`, `tickets_unverified_payment`, `refund_at_provider_not_local` (panelden iade/iptal), `refund_local_not_at_provider`, `refund_unknown_confirmed_at_provider`, `refund_failed_locally_at_provider` → kritik; `refund_amount_mismatch`, `refund_unknown_not_at_provider`, `provider_status_unrecognized` → uyarı; `capture_missing` (defter öncesi eski sipariş) → bilgi.
+
+**Modlar:** `dry_run` — bulgu/gözlem yazılmaz (production'da yalnızca çalıştırma geçmişi; Preview'da hiçbir şey). `reconciliation` — kuyruk; sipariş/bilet/iade DEĞİŞMEZ. REPAIR (`RECONCILIATION_REPAIR_ENABLED`) — yalnızca admin'in seçtiği bulgu, işlem anında sağlayıcıdan yeniden doğrulanarak: `confirm_refund_from_provider` (belirsiz iade, tutar tam eşleşirse kanıtla başarılı), `replay_capture_from_provider` (kaybolmuş callback → normal tahsilat akışı). Hiçbir yol iade/iptal isteği göndermez.
+
+**Tekrarlanmayan iş:** taze bekleyen siparişlerin PSP sorgusu `expire-orders` cron'undadır; mutabakat yalnızca süresi 2 saatten fazla geçmiş olanları raporlar.
+
+**Bilinen sınırlamalar:** SDK detay sorgusunda `paymentId` göndermez → siparişe bağlanamayan ödeme için tekil `payment` kapsamı `PAYMENT_NOT_LINKED` döner (günlük liste yine yakalar). Raporlama saat dilimi ve durum kodları doğrulanmadı.
+
+**Testler:** `lib/payments/provider-recon/engine.integration.test.ts` (28, gerçek PostgreSQL + sahte kaynak), `recon-unit.test.ts` (11). Sahte kaynak resmi doküman örneklerinden üretilmiştir; **sandbox doğrulaması değildir**.
 
 ## Hızlı referans: "X nerede?"
 

@@ -215,6 +215,7 @@ Sayfa sayısı: 24 `page.tsx` + `layout.tsx` + `admin-shell.tsx`.
 
 ### 2.11 `/iade-islemleri`
 - `app/admin/iade-islemleri/page.tsx` → `components/admin/admin-refund-ops-panel.tsx`.
+- Üstte **Finansal kontrol merkezi** (GÖREV 03, dalda): `components/admin/admin-finance-queue-panel.tsx` + `admin-finance-control-center.tsx`, veri `GET /api/admin/finance?…filtreler`. Metrikler: doğrulanmış tahsilat, başarılı iade, net müşteri tahsilatı (kâr/ödeme/banka neti değil), bekleyen/belirsiz iade, iade gerektiren sipariş, biletsiz ödeme, açık mutabakat farkları, başarılı mutabakat sayısı ve son zamanı. Filtreler: tarih (İstanbul), etkinlik, organizatör, sipariş/tahsilat/iade/mutabakat durumu, sağlayıcı, işlem no. Bulgu işlemleri ve manuel mutabakat çalıştırma `accounting.manage`; okuma `orders.refund`; REPAIR ek olarak `orders.refund` + `RECONCILIATION_REPAIR_ENABLED`.
 - Bölüm 1 — Organizatör iade talepleri (`GET /api/admin/refund-requests?status=pending`): **Onayla** (isteğe bağlı IBAN girişi) / **Reddet** → `POST /api/admin/refund-requests` → `reviewOrganizerRefundRequest` → onayda `processOrderRefund({fallbackBankRefund:true})` (`lib/services/bank-refund.ts:159-172`).
 - Bölüm 2 — Banka EFT iade kuyruğu (`GET /api/admin/bank-refunds`): **Gönderildi** (`pending→sent`), **Tamamla** (EFT ref sorulur, `→completed`) → `PATCH /api/admin/bank-refunds` (`components/admin/admin-refund-ops-panel.tsx:63-81`). API `cancelled` durumunu da kabul eder ama UI'da buton yok.
 
