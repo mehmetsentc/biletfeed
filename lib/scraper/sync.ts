@@ -1,5 +1,5 @@
 import { createHash } from 'crypto';
-import type { ScrapeRunStatus } from '@prisma/client';
+import type { Prisma, ScrapeRunStatus } from '@prisma/client';
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { dedupeEventsWithAi } from '@/lib/scraper/ai/dedupe-events';
 import { isScraperAiReady } from '@/lib/scraper/ai/config';
@@ -15,6 +15,9 @@ import {
 import { scraperAdapters } from '@/lib/scraper/platforms';
 import type { ScrapedEventRaw, ScraperResult } from '@/lib/scraper/types';
 import { normalizeScraperText } from '@/lib/scraper/detail-page';
+import { summarizeValidation, validateScrapedEvent, type ValidationSummary } from '@/lib/discovery/validate';
+import { getFreshnessMode, planStaleExternalEvents, type FreshnessMode, type FreshnessPlan } from '@/lib/discovery/freshness';
+import { getProvinceBySlug, NON_PROVINCE_LOCATIONS } from '@/lib/discovery/provinces';
 
 const AGGREGATOR_ORG_SLUG = 'biletfeed-aggregator';
 const AGGREGATOR_USER_EMAIL = 'aggregator@biletfeed.local';
@@ -27,6 +30,11 @@ interface SyncStats {
   totalDeduped: number;
   errors: string[];
   platformStats: Record<string, { fetched: number; errors: number }>;
+  /** GÖREV 06 — doğrulama ve güncellik raporu (platformStats._discovery olarak saklanır) */
+  discovery?: {
+    validation: ValidationSummary;
+    freshness?: { mode: FreshnessMode; unpublished: number; plan: FreshnessPlan['platforms'] };
+  };
 }
 
 async function ensureAggregatorOrganizer() {
@@ -88,7 +96,8 @@ const CITY_SLUG_TO_NAME: Record<string, string> = {
 async function resolveCityId(citySlug: string, cityName: string) {
   const slug = citySlug.toLowerCase();
   // Önce slug'dan doğru ismi al; yoksa scraper'ın verdiği ismi kullan
-  const resolvedName = CITY_SLUG_TO_NAME[slug] || cityName;
+  const resolvedName =
+    getProvinceBySlug(slug)?.name || NON_PROVINCE_LOCATIONS[slug] || CITY_SLUG_TO_NAME[slug] || cityName;
   const isIntl = ['kibris','baku','londra','berlin','stuttgart','muenchen','paris','dubai'].includes(slug);
 
   let city = await prisma.city.findUnique({ where: { slug } });
@@ -344,7 +353,7 @@ async function upsertScrapedEvent(
       where: { id: existingExternal.id },
       data: {
         title: raw.title,
-        description: raw.description,
+        description,
         shortDescription,
         coverImage,
         gallery: raw.gallery || [],
@@ -377,7 +386,7 @@ async function upsertScrapedEvent(
     data: {
       slug: finalSlug,
       title: raw.title,
-      description: raw.description,
+      description,
       shortDescription,
       organizerId,
       cityId,
@@ -436,6 +445,34 @@ function mergeScraperResult(stats: SyncStats, scraperResult: ScraperResult) {
   stats.errors.push(...scraperResult.errors);
 }
 
+async function applyFreshness(stats: SyncStats) {
+  const mode = getFreshnessMode();
+  if (mode === 'off') return { mode, unpublished: 0, plan: {} };
+
+  const now = new Date();
+  const published = await prisma.event.findMany({
+    where: { listingType: 'external', status: 'published', deletedAt: null, startDate: { gte: now } },
+    select: { id: true, externalPlatform: true, lastScrapedAt: true, startDate: true }
+  });
+  const plan = planStaleExternalEvents(published, stats.platformStats, { now });
+  stats.errors.push(...plan.warnings);
+
+  let unpublished = 0;
+  if (mode === 'apply' && plan.unpublishIds.length) {
+    const res = await prisma.event.updateMany({
+      where: { id: { in: plan.unpublishIds }, listingType: 'external', status: 'published' },
+      data: { status: 'draft' }
+    });
+    unpublished = res.count;
+  }
+  if (plan.unpublishIds.length) {
+    stats.errors.push(
+      `Güncellik (${mode}): ${plan.unpublishIds.length} harici etkinlik kaynakta görünmüyor${mode === 'apply' ? `, ${unpublished} taslağa alındı` : ' — işlem yapılmadı'}`
+    );
+  }
+  return { mode, unpublished, plan: plan.platforms };
+}
+
 /** DB'deki kategori adlarını doğru Türkçe adlarla güncelle (her scrape'te çalışır) */
 async function fixCategoryNames() {
   for (const [slug, name] of Object.entries(CATEGORY_NAMES)) {
@@ -479,7 +516,20 @@ export async function runEventScrapeJob(existingRunId?: string): Promise<{
       allRaw.push(...scraperResult.events);
     }
 
-    let batch = allRaw;
+    // GÖREV 06: yazmadan önce doğrula (geçersiz link/tarih/şehir/fiyat reddedilir)
+    const validations = allRaw.map((raw) => validateScrapedEvent(raw));
+    const validationSummary = summarizeValidation(validations);
+    stats.discovery = { validation: validationSummary };
+    if (validationSummary.rejected > 0) {
+      stats.totalSkipped += validationSummary.rejected;
+      stats.errors.push(
+        `Doğrulama: ${validationSummary.rejected}/${validationSummary.checked} kayıt reddedildi (${Object.entries(validationSummary.byCode)
+          .map(([k, v]) => `${k}=${v}`)
+          .join(', ')})`
+      );
+    }
+
+    let batch = validations.filter((v) => v.valid).map((v) => v.event);
     if (isScraperAiReady() && process.env.SCRAPER_AI_DEDUPE === 'true') {
       const before = batch.length;
       batch = await dedupeEventsWithAi(batch);
@@ -526,6 +576,10 @@ export async function runEventScrapeJob(existingRunId?: string): Promise<{
 
     await promoteUpcomingExternalEvents();
 
+    // GÖREV 06: kaynakta artık görünmeyen etkinlikler (varsayılan dry_run)
+    const freshness = await applyFreshness(stats);
+    stats.discovery = { ...stats.discovery!, freshness };
+
     const recategorized = await recategorizePublishedEvents();
     if (recategorized.updated > 0) {
       stats.errors.push(
@@ -554,7 +608,9 @@ export async function runEventScrapeJob(existingRunId?: string): Promise<{
       totalSkipped: stats.totalSkipped,
       totalDeduped: stats.totalDeduped,
       errors: stats.errors,
-      platformStats: stats.platformStats
+      platformStats: JSON.parse(
+        JSON.stringify({ ...stats.platformStats, ...(stats.discovery ? { _discovery: stats.discovery } : {}) })
+      ) as Prisma.InputJsonValue
     }
   });
 
