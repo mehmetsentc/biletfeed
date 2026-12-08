@@ -25,6 +25,7 @@ import {
   type RecoveryChecks,
   type RecoveryDecision,
   type RecoveryManifest,
+  type RecoveryManifestItem,
   type RecoveryRow
 } from '@/lib/feed/recovery/plan';
 
@@ -88,15 +89,24 @@ export type RecoveryPlan = {
   counts: Record<RecoveryDecision, number>;
   byGroup: Record<string, Partial<Record<RecoveryDecision, number>>>;
   byClass: Record<string, number>;
+  group: string | null;
   planHash: string;
   entries: RecoveryPlanEntry[];
 };
 
-/** Salt okunur: hiçbir yazma yapmaz. */
-export async function planEditorialRecovery(reportId: string): Promise<RecoveryPlan> {
+function scopeItems(manifest: RecoveryManifest, group?: string): RecoveryManifestItem[] {
+  if (!group) return manifest.items;
+  const items = manifest.items.filter((i) => i.group === group);
+  if (!items.length) throw new Error('Bilinmeyen grup');
+  return items;
+}
+
+/** Salt okunur: hiçbir yazma yapmaz. `group` verilirse yalnızca o grup (ör. A veya B) planlanır. */
+export async function planEditorialRecovery(reportId: string, group?: string): Promise<RecoveryPlan> {
   const manifest = getRecoveryManifest(reportId);
+  const items = scopeItems(manifest, group);
   await ensureDbConnection();
-  const rows = await loadRows(manifest.items.map((i) => i.id));
+  const rows = await loadRows(items.map((i) => i.id));
   const counts: Record<RecoveryDecision, number> = {
     unpublish: 0,
     already_done: 0,
@@ -107,7 +117,7 @@ export async function planEditorialRecovery(reportId: string): Promise<RecoveryP
   };
   const byGroup: RecoveryPlan['byGroup'] = {};
   const byClass: Record<string, number> = {};
-  const entries: RecoveryPlanEntry[] = manifest.items.map((item) => {
+  const entries: RecoveryPlanEntry[] = items.map((item) => {
     const row = rows.get(item.id);
     const { decision, reason } = classifyRecoveryRow(item, row, manifest);
     counts[decision] += 1;
@@ -125,11 +135,12 @@ export async function planEditorialRecovery(reportId: string): Promise<RecoveryP
       hash: row ? contentHash(row) : null
     };
   });
+  // Grup planHash'e dahil: A için alınan onay B'yi (veya tümünü) uygulayamaz.
   const planHash = computePlanHash(
-    manifest.reportId,
+    group ? `${manifest.reportId}#${group}` : manifest.reportId,
     entries.filter((e) => e.decision === 'unpublish').map((e) => ({ id: e.id, hash: e.hash ?? '' }))
   );
-  return { reportId, generatedAt: new Date().toISOString(), total: entries.length, counts, byGroup, byClass, planHash, entries };
+  return { reportId, group: group ?? null, generatedAt: new Date().toISOString(), total: entries.length, counts, byGroup, byClass, planHash, entries };
 }
 
 export type RecoveryApplyResult = {
@@ -148,6 +159,7 @@ export type RecoveryApplyResult = {
  */
 export async function applyEditorialRecovery(input: {
   reportId: string;
+  group?: string;
   planHash: string;
   actorUid: string;
   batchSize?: number;
@@ -156,7 +168,7 @@ export async function applyEditorialRecovery(input: {
 }): Promise<RecoveryApplyResult> {
   if (!input.actorUid) throw new Error('Admin kimliği gerekli');
   if (isDatabaseWriteBlocked()) throw new DatabaseWriteBlockedError('feedPost', 'recovery.apply');
-  const plan = await planEditorialRecovery(input.reportId);
+  const plan = await planEditorialRecovery(input.reportId, input.group);
   if (plan.planHash !== input.planHash) {
     throw new Error('Plan değişti: önce yeni dry-run alın ve kesin küme ile tekrar onaylayın');
   }

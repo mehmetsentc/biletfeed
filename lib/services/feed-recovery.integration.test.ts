@@ -87,6 +87,25 @@ suite('07.2 editoryal kurtarma (gerçek PostgreSQL)', () => {
     expect(plan.planHash).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it('gruplar ayrı planlanır: bir grubun planHash\'i diğer grubu veya tümünü uygulayamaz', async () => {
+    const full = await svc.planEditorialRecovery(manifest.reportId);
+    const g = manifest.items[0].group;
+    const other = manifest.items.find((i) => i.group !== g)!.group;
+    const onlyG = await svc.planEditorialRecovery(manifest.reportId, g);
+    expect(onlyG.total).toBe(manifest.items.filter((i) => i.group === g).length);
+    expect(onlyG.entries.every((e) => e.group === g)).toBe(true);
+    expect(onlyG.planHash).not.toBe(full.planHash);
+    await expect(
+      svc.applyEditorialRecovery({ reportId: manifest.reportId, group: other, planHash: onlyG.planHash, actorUid: UID })
+    ).rejects.toThrow(/Plan değişti/);
+    await expect(
+      svc.applyEditorialRecovery({ reportId: manifest.reportId, planHash: onlyG.planHash, actorUid: UID })
+    ).rejects.toThrow(/Plan değişti/);
+    await expect(svc.planEditorialRecovery(manifest.reportId, 'yok')).rejects.toThrow(/Bilinmeyen grup/);
+    const still = await prisma.feedPost.count({ where: { slug: { startsWith: 'it072-' }, status: 'published' } });
+    expect(still).toBe(6);
+  });
+
   it('dry-run sonrası editör değişikliği → eski planHash reddedilir, editör değişikliği korunur', async () => {
     const stale = await svc.planEditorialRecovery(manifest.reportId);
     await prisma.feedPost.update({ where: { id: manifest.items[2].id }, data: { content: 'Editörün eşzamanlı düzeltmesi' } });

@@ -18,10 +18,12 @@ export const maxDuration = 300;
 
 const reportId = z.string().refine((v) => v in RECOVERY_MANIFESTS, 'Bilinmeyen rapor');
 
-const dryRunSchema = z.object({ action: z.literal('dry_run'), reportId });
+const group = z.string().max(64).optional();
+const dryRunSchema = z.object({ action: z.literal('dry_run'), reportId, group });
 const applySchema = z.object({
   action: z.literal('apply'),
   reportId,
+  group,
   planHash: z.string().regex(/^[0-9a-f]{64}$/),
   confirm: z.literal(RECOVERY_CONFIRM_PHRASE),
   batchSize: z.number().int().min(1).max(100).optional()
@@ -59,13 +61,14 @@ export async function POST(request: NextRequest) {
       const parsed = dryRunSchema.safeParse(json);
       if (!parsed.success) return NextResponse.json({ error: zodErrorMessage(parsed.error) }, { status: 400 });
       // Salt okunur: hiçbir yazma yapmaz
-      return NextResponse.json({ success: true, plan: await planEditorialRecovery(parsed.data.reportId) });
+      return NextResponse.json({ success: true, plan: await planEditorialRecovery(parsed.data.reportId, parsed.data.group) });
     }
     if (json.action === 'apply') {
       const parsed = applySchema.safeParse(json);
       if (!parsed.success) return NextResponse.json({ error: zodErrorMessage(parsed.error) }, { status: 400 });
       const result = await applyEditorialRecovery({
         reportId: parsed.data.reportId,
+        group: parsed.data.group,
         planHash: parsed.data.planHash,
         actorUid: uid,
         batchSize: parsed.data.batchSize
