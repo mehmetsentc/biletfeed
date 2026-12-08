@@ -7,6 +7,8 @@ import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { handleVerifiedPayment } from '@/lib/payments/captures';
 import { RefundRejectedError } from '@/lib/payments/refunds';
 import type { PaymentProviderName } from '@/lib/payments/types';
+import { financialFlagsSummary } from '@/lib/payments/financial-flags';
+import { toMinor } from '@/lib/payments/money';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -59,7 +61,7 @@ export async function getFinanceOverview(now = new Date()) {
       by: ['status'],
       where: { createdAt: { gte: since } },
       _count: { _all: true },
-      _sum: { amount: true }
+      _sum: { amountMinor: true }
     })
   ]);
 
@@ -78,15 +80,16 @@ export async function getFinanceOverview(now = new Date()) {
       refundsUnknown: refundQueue.filter((r) => r.status === 'unknown').length,
       refunds30d: refundCounts.map((g) => ({
         status: g.status,
-        count: g._count._all,
-        amount: Math.round((g._sum.amount ?? 0) * 100) / 100
+        count: (g._count as { _all: number })._all,
+        amountMinor: g._sum?.amountMinor ?? 0
       }))
     },
+    flags: financialFlagsSummary(),
     paidWithoutTickets: paidWithoutTickets.map((o) => ({
       orderId: o.id,
       orderRef: ref(o),
       event: o.event?.title ?? null,
-      total: o.total,
+      totalMinor: toMinor(o.total) ?? 0,
       paidAt: o.paidAt,
       provider: o.paymentProvider
     })),
@@ -96,7 +99,8 @@ export async function getFinanceOverview(now = new Date()) {
       orderRef: ref(c.order),
       event: c.order.event?.title ?? null,
       orderStatus: c.order.status,
-      amount: c.amount ?? c.order.total,
+      amountMinor: c.amountMinor ?? toMinor(c.order.total) ?? 0,
+      paymentIdConflict: Boolean((c.metadata as Record<string, unknown> | null)?.paymentIdConflict),
       status: c.status,
       reason: c.reason,
       attempts: c.attempts,
@@ -107,7 +111,7 @@ export async function getFinanceOverview(now = new Date()) {
       orderId: r.orderId,
       orderRef: ref(r.order),
       event: r.order.event?.title ?? null,
-      amount: r.amount,
+      amountMinor: r.amountMinor,
       status: r.status,
       errorCode: r.errorCode,
       ticketCount: r.ticketIds.length,
@@ -118,7 +122,7 @@ export async function getFinanceOverview(now = new Date()) {
       id: r.id,
       orderRef: ref(r.order),
       event: r.order.event?.title ?? null,
-      amount: r.amount,
+      amountMinor: r.amountMinor,
       status: r.status,
       errorCode: r.errorCode,
       createdAt: r.createdAt
@@ -139,7 +143,7 @@ export async function retryCaptureFulfillment(captureId: string) {
     verified: {
       orderId: cap.orderId,
       providerPaymentId: cap.providerPaymentId,
-      amount: cap.amount ?? undefined,
+      amount: cap.amountMinor != null ? cap.amountMinor / 100 : undefined,
       currency: cap.currency
     },
     source: 'reconciliation'
@@ -147,13 +151,25 @@ export async function retryCaptureFulfillment(captureId: string) {
 }
 
 /** manual_review tahsilatı not ile kapat (ör. tutar farkı PSP panelinde düzeltildi) */
-export async function resolveCaptureManually(params: { captureId: string; note: string; actorId: string }) {
+export async function resolveCaptureManually(params: {
+  captureId: string;
+  note: string;
+  actorId: string;
+  /** Para iade edildi diye kapatılıyorsa iyzico iade referansı (kanıt) */
+  providerReference?: string;
+}) {
   await ensureDbConnection();
   const note = params.note.trim();
   if (note.length < 5) throw new RefundRejectedError('note_required', 'Açıklama zorunlu (en az 5 karakter)');
+  const reference = params.providerReference?.trim() || null;
   const res = await prisma.paymentCapture.updateMany({
     where: { id: params.captureId, status: { in: ['manual_review', 'refund_required'] } },
-    data: { status: 'resolved', resolvedAt: new Date(), resolvedBy: params.actorId, resolutionNote: note }
+    data: {
+      status: 'resolved',
+      resolvedAt: new Date(),
+      resolvedBy: params.actorId,
+      resolutionNote: reference ? `${note} [kanıt:provider_panel:${reference}]` : note
+    }
   });
   if (res.count === 0) throw new RefundRejectedError('capture_not_resolvable', 'Tahsilat bu durumda kapatılamaz');
   const { logAccountingAudit } = await import('@/lib/accounting/audit');
@@ -163,6 +179,7 @@ export async function resolveCaptureManually(params: { captureId: string; note: 
     entityId: params.captureId,
     actorId: params.actorId,
     actorRole: 'admin',
-    after: { status: 'resolved', note }
+    before: { status: 'manual_review|refund_required' },
+    after: { status: 'resolved', note, providerReference: reference }
   });
 }

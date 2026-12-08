@@ -88,6 +88,7 @@ suite('GÖREV 02 finansal bütünlük (gerçek PostgreSQL)', () => {
     __setRefundProviderResolverForTests(null);
     __setRefundTimeoutForTests(null);
     __setReconciliationProviderResolverForTests(null);
+    vi.unstubAllEnvs();
   });
 
   afterAll(async () => {
@@ -320,8 +321,8 @@ suite('GÖREV 02 finansal bütünlük (gerçek PostgreSQL)', () => {
     const r2 = await processOrderRefund({ orderId: order.id, ticketIds: tickets.slice(2).map((t) => t.id) });
     expect(r1.ok && r2.ok).toBe(true);
     expect(fake.refundCalls.map((c) => c.amount)).toEqual([200, 200]);
-    const sum = await admin.paymentRefund.aggregate({ where: { orderId: order.id, status: 'succeeded' }, _sum: { amount: true } });
-    expect(sum._sum.amount).toBe(400);
+    const sum = await admin.paymentRefund.aggregate({ where: { orderId: order.id, status: 'succeeded' }, _sum: { amountMinor: true } });
+    expect(sum._sum?.amountMinor).toBe(40000);
     expect((await admin.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('refunded');
   }, 30_000);
 
@@ -403,8 +404,13 @@ suite('GÖREV 02 finansal bütünlük (gerçek PostgreSQL)', () => {
     await expect(
       resolveRefundManually({ refundId: r.refundId!, outcome: 'succeeded', note: 'kısa', actorId: base.user })
     ).rejects.toThrow();
+    // Yalnızca admin notu yeterli değil: sağlayıcı kanıtı zorunlu
+    await expect(
+      resolveRefundManually({ refundId: r.refundId!, outcome: 'succeeded', note: 'iyzico panelinde iade görüldü', actorId: base.user })
+    ).rejects.toThrow(/referans/);
     await resolveRefundManually({
-      refundId: r.refundId!, outcome: 'succeeded', note: 'iyzico panelinde iade görüldü', actorId: base.user
+      refundId: r.refundId!, outcome: 'succeeded', note: 'iyzico panelinde iade görüldü', actorId: base.user,
+      evidence: { providerReference: 'TEST-REF-0001', method: 'provider_panel' }
     });
     expect((await admin.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('refunded');
     expect((await admin.ticketType.findUniqueOrThrow({ where: { id: tt.id } })).sold).toBe(0);
@@ -483,6 +489,142 @@ suite('GÖREV 02 finansal bütünlük (gerçek PostgreSQL)', () => {
     expect((await admin.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('paid');
   }, 30_000);
 
+  // ── 02.1: kırılım bazlı iade, ödeme kimliği çakışması ────────────
+
+  /** Her bilet ayrı iyzico kırılımı (itemTransactions) olarak ödenir */
+  async function paidMultiItemOrder(quantity: number, price = 100) {
+    const { handleVerifiedPayment } = await import('./captures');
+    const tt = await ticketType(100, price);
+    const order = await pendingOrder({ ticketTypeId: tt.id, quantity, price });
+    const pid = `${tag}-mi${++seq}`;
+    const items = Array.from({ length: quantity }, (_, i) => ({
+      paymentTransactionId: `${pid}-tx${i + 1}`, itemId: tt.id, paidPriceMinor: price * 100
+    }));
+    const res = await handleVerifiedPayment({
+      provider: 'iyzico',
+      verified: { orderId: order.id, providerPaymentId: pid, amount: order.total, currency: 'TRY', items }
+    });
+    expect(res.outcome).toBe('fulfilled');
+    return { order, tt, pid, items };
+  }
+
+  it('çok kırılımlı ödeme, kırılım iadesi kapalı: istek gönderilmez, iade failed (MULTI_ITEM_V1_UNSUPPORTED)', async () => {
+    const { __setRefundProviderResolverForTests } = await import('./refunds');
+    const { processOrderRefund } = await import('@/lib/services/order-refund');
+    const fake = fakeProvider({});
+    __setRefundProviderResolverForTests(() => fake.provider);
+    const { order } = await paidMultiItemOrder(2);
+    const r = await processOrderRefund({ orderId: order.id });
+    expect(r.ok).toBe(false);
+    expect(fake.refundCalls).toHaveLength(0);
+    const row = await admin.paymentRefund.findFirstOrThrow({ where: { orderId: order.id } });
+    expect(row.status).toBe('failed');
+    expect(row.errorCode).toBe('MULTI_ITEM_V1_UNSUPPORTED');
+    // Biletler serbest kalır, sipariş ödenmiş kalır
+    expect((await admin.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('paid');
+  }, 30_000);
+
+  it('çok kırılım (bayrak açık): 1. kırılım başarılı, 2. başarısız → manual_review; failed olarak kapatılamaz', async () => {
+    vi.stubEnv('IYZICO_MULTI_ITEM_REFUND_ENABLED', 'true');
+    const { __setRefundProviderResolverForTests, resolveRefundManually } = await import('./refunds');
+    const { processOrderRefund } = await import('@/lib/services/order-refund');
+    const fake = fakeProvider({
+      refund: async (input) =>
+        input.paymentTransactionId?.endsWith('-tx1')
+          ? { ok: true, outcome: 'succeeded', providerRefundId: 'rf-1' }
+          : { ok: false, outcome: 'failed', errorCode: '10000', error: 'reddedildi' }
+    });
+    __setRefundProviderResolverForTests(() => fake.provider);
+    const { order, pid } = await paidMultiItemOrder(2);
+    const r = await processOrderRefund({ orderId: order.id });
+    expect(r.outcome).toBe('manual_review');
+    expect(fake.refundCalls.map((c) => [c.paymentTransactionId, c.amount])).toEqual([
+      [`${pid}-tx1`, 100], [`${pid}-tx2`, 100]
+    ]);
+    const row = await admin.paymentRefund.findFirstOrThrow({ where: { orderId: order.id }, include: { items: true } });
+    expect(row.status).toBe('manual_review');
+    expect(row.errorCode).toBe('PARTIAL_ITEM_FAILURE');
+    const byTx = Object.fromEntries(row.items.map((i) => [i.paymentTransactionId, i.status]));
+    expect(byTx).toEqual({ [`${pid}-tx1`]: 'succeeded', [`${pid}-tx2`]: 'failed' });
+    // Para kısmen döndü: "başarısız" kapatma reddedilir (biletler yeniden satılmaz)
+    await expect(
+      resolveRefundManually({ refundId: row.id, outcome: 'failed', note: 'iade başarısız sayılsın', actorId: base.user })
+    ).rejects.toThrow();
+    expect((await admin.paymentRefund.findUniqueOrThrow({ where: { id: row.id } })).status).toBe('manual_review');
+  }, 30_000);
+
+  it('çok kırılım (bayrak açık): 1. kırılım belirsiz → sonraki kırılım GÖNDERİLMEZ', async () => {
+    vi.stubEnv('IYZICO_MULTI_ITEM_REFUND_ENABLED', 'true');
+    const { __setRefundProviderResolverForTests } = await import('./refunds');
+    const { processOrderRefund } = await import('@/lib/services/order-refund');
+    const fake = fakeProvider({
+      refund: async () => ({ ok: false, outcome: 'unknown', errorCode: 'NETWORK_OR_TIMEOUT', error: 'zaman aşımı' })
+    });
+    __setRefundProviderResolverForTests(() => fake.provider);
+    const { order, pid } = await paidMultiItemOrder(2);
+    const r = await processOrderRefund({ orderId: order.id });
+    expect(r.outcome).toBe('unknown');
+    expect(fake.refundCalls).toHaveLength(1);
+    const row = await admin.paymentRefund.findFirstOrThrow({ where: { orderId: order.id }, include: { items: true } });
+    expect(row.status).toBe('unknown');
+    const byTx = Object.fromEntries(row.items.map((i) => [i.paymentTransactionId, [i.status, i.errorCode]]));
+    expect(byTx[`${pid}-tx1`]).toEqual(['unknown', 'NETWORK_OR_TIMEOUT']);
+    expect(byTx[`${pid}-tx2`]).toEqual(['failed', 'NOT_SENT_AFTER_PREVIOUS_ITEM']);
+    // Belirsiz iade açıkken ikinci iade açılamaz (çift iade yok)
+    const again = await processOrderRefund({ orderId: order.id }).catch((e: Error) => ({ ok: false, message: e.message }));
+    expect(again.ok).toBe(false);
+    expect(fake.refundCalls).toHaveLength(1);
+  }, 30_000);
+
+  it('kısmi iadeler kırılım kapasitesini aşamaz: önceki kısmi iade sonrası kalan kırılımdan düşülür', async () => {
+    vi.stubEnv('IYZICO_MULTI_ITEM_REFUND_ENABLED', 'true');
+    const { __setRefundProviderResolverForTests } = await import('./refunds');
+    const { processOrderRefund } = await import('@/lib/services/order-refund');
+    const fake = fakeProvider({});
+    __setRefundProviderResolverForTests(() => fake.provider);
+    const { order, pid } = await paidMultiItemOrder(3);
+    const tickets = await admin.purchasedTicket.findMany({ where: { orderId: order.id }, orderBy: { createdAt: 'asc' } });
+    expect((await processOrderRefund({ orderId: order.id, ticketIds: [tickets[0].id] })).ok).toBe(true);
+    expect((await processOrderRefund({ orderId: order.id, ticketIds: tickets.slice(1).map((t) => t.id) })).ok).toBe(true);
+    // Her kırılım bir kez ve tam tutarıyla iade edildi
+    expect(fake.refundCalls.map((c) => c.paymentTransactionId)).toEqual([`${pid}-tx1`, `${pid}-tx2`, `${pid}-tx3`]);
+    const items = await admin.paymentRefundItem.findMany({ where: { refund: { orderId: order.id } } });
+    const perTx = new Map<string, number>();
+    for (const i of items) perTx.set(i.paymentTransactionId, (perTx.get(i.paymentTransactionId) ?? 0) + i.amountMinor);
+    expect([...perTx.values()].every((v) => v === 10000)).toBe(true);
+    expect((await admin.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('refunded');
+  }, 30_000);
+
+  it('aynı ödeme kimliği ikinci siparişe bağlanamaz: manual_review, bilet üretilmez', async () => {
+    const { handleVerifiedPayment } = await import('./captures');
+    const tt = await ticketType(10);
+    const a = await pendingOrder({ ticketTypeId: tt.id, quantity: 1 });
+    const b = await pendingOrder({ ticketTypeId: tt.id, quantity: 1 });
+    const pid = `${tag}-dup`;
+    expect((await pay(a.id, pid)).outcome).toBe('fulfilled');
+    const res = await handleVerifiedPayment({
+      provider: 'iyzico',
+      verified: { orderId: b.id, providerPaymentId: pid, amount: b.total, currency: 'TRY' }
+    });
+    expect(res.outcome).toBe('manual_review');
+    expect(await admin.purchasedTicket.count({ where: { orderId: b.id } })).toBe(0);
+    expect((await admin.order.findUniqueOrThrow({ where: { id: b.id } })).status).not.toBe('paid');
+    const caps = await admin.paymentCapture.findMany({ where: { providerPaymentId: pid } });
+    expect(caps).toHaveLength(1);
+    expect(caps[0].orderId).toBe(a.id);
+    expect((caps[0].metadata as Record<string, unknown>).paymentIdConflict).toBe(true);
+    const ev = await admin.accountingAuditLog.count({ where: { action: 'capture.payment_id_conflict', entityId: caps[0].id } });
+    expect(ev).toBeGreaterThanOrEqual(1);
+  }, 30_000);
+
+  it('tahsilat tutarı kuruş olarak saklanır; kırılımlar kalıcı', async () => {
+    const { order, pid, items } = await paidMultiItemOrder(2, 49.99);
+    const cap = await admin.paymentCapture.findFirstOrThrow({ where: { providerPaymentId: pid } });
+    expect(cap.orderId).toBe(order.id);
+    expect(cap.amountMinor).toBe(9998);
+    expect(cap.items).toEqual(items);
+  }, 30_000);
+
   // ── Biletsiz tahsilat iadesi ve mutabakat ────────────────────────
 
   it('refund_required tahsilat: admin iadesi başarılı → tahsilat refunded, sipariş refunded', async () => {
@@ -494,6 +636,11 @@ suite('GÖREV 02 finansal bütünlük (gerçek PostgreSQL)', () => {
     const o = await pendingOrder({ ticketTypeId: tt.id, quantity: 1 });
     const r = await pay(o.id, `${tag}-capref`);
     expect(r.outcome).toBe('refund_required');
+    // Bayrak kapalıyken tahsilat iadesi sağlayıcıya hiç gitmez
+    vi.stubEnv('CAPTURE_REFUND_ENABLED', '');
+    await expect(refundCapture({ captureId: r.captureId!, actorId: base.user, actorRole: 'admin' })).rejects.toThrow(/etkin/);
+    expect(fake.refundCalls).toHaveLength(0);
+    vi.stubEnv('CAPTURE_REFUND_ENABLED', 'true');
     const res = await refundCapture({ captureId: r.captureId!, actorId: base.user, actorRole: "admin" });
     expect(res.outcome).toBe('succeeded');
     expect(fake.refundCalls[0]).toMatchObject({ amount: 100, paymentId: `${tag}-capref` });

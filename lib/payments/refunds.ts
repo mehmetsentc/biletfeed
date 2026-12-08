@@ -1,40 +1,49 @@
 /**
- * GÖREV 02 — Güvenli iade defteri (payment_refunds).
+ * GÖREV 02 / 02.1 — Güvenli iade defteri (payment_refunds + payment_refund_items).
  *
  * Kurallar:
+ *  - Tutarlar kuruş (tam sayı) ile hesaplanır; Float toplama yapılmaz.
  *  - Her iade denemesi PSP çağrısından ÖNCE benzersiz bir satır olarak yazılır
  *    (status=pending); satırın id'si PSP'ye conversationId olarak gider.
- *  - Sipariş satırı `FOR UPDATE` ile kilitlenerek: açık iade (pending/processing/
- *    unknown/manual_review) varsa yenisi açılmaz → eşzamanlı/çift iade engellenir.
- *  - İade tutarı: siparişin tahsil edilen tutarı − (başarılı + açık iadeler +
- *    eski sistemde iade edilmiş biletlerin payı). Aşılırsa istek gönderilmez.
- *  - PSP çağrısı DB transaction'ı / satır kilidi DIŞINDA yapılır (zaman aşımı 25 sn).
+ *  - Sipariş satırı ve (varsa) tahsilat satırı `FOR UPDATE` ile kilitlenir:
+ *    açık iade varsa yenisi açılmaz → eşzamanlı/çift iade engellenir.
+ *  - Tavanlar: (a) sipariş: tahsil edilen − (başarılı + açık + banka devri +
+ *    defter öncesi iade edilmiş biletler); (b) tahsilat: PSP'nin bildirdiği
+ *    tahsilat − aynı tahsilata bağlı iadeler; (c) kırılım: kırılımın tahsil
+ *    edilen tutarı − o kırılıma yapılmış/ayrılmış iadeler.
+ *  - Kırılım dağıtımı iade AÇILIRKEN (kilit altında) yapılır ve
+ *    payment_refund_items'a yazılır; gönderim kilit dışında, sırayla, kırılım
+ *    başına bir istek. Bir kırılım başarısız/belirsiz olursa sonrakiler
+ *    GÖNDERİLMEZ.
  *  - Sonuç:
- *      succeeded → biletler REFUNDED kalır, stok geri eklenir, tüm biletler
- *                  bittiyse sipariş refunded; denetim logu.
- *      failed    → bilet sahiplenmesi geri alınır (VALID), para hareketi yok.
- *      unknown   → biletler sahiplenilmiş kalır, OTOMATİK YENİDEN GÖNDERİLMEZ;
- *                  admin iyzico panelinden doğrulayıp elle sonuçlandırır.
- *  - Preview/development'ta canlı PSP çağrısı ortam korumasıyla reddedilir
- *    (lib/runtime/deployment-env.ts) → failed (istek gönderilmedi).
- *  - Otomatik iade (insan onayı olmadan) `AUTO_REFUND_ENABLED=true` + production
- *    olmadıkça çalışmaz. Varsayılan: kapalı.
+ *      succeeded     → biletler REFUNDED kalır, stok geri eklenir, sipariş güncellenir.
+ *      failed        → hiç para hareketi yok; bilet sahiplenmesi geri alınır.
+ *      unknown       → biletler sahiplenilmiş kalır, OTOMATİK YENİDEN GÖNDERİLMEZ.
+ *      manual_review → kısmi başarı (bazı kırılımlar iade edildi); admin tamamlar.
+ *  - Manuel sonuçlandırma sağlayıcı kanıtı (iyzico referansı) ister.
+ *  - Yeni yollar bayraklarla kapalıdır (lib/payments/financial-flags.ts).
  */
 import type { PaymentRefund, Prisma, PaymentRefundStatus } from '@prisma/client';
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { logPaymentAudit } from '@/lib/payments/payment-audit';
 import { getPaymentProvider } from '@/lib/payments/provider';
 import type {
+  PaymentCaptureItem,
   PaymentProvider,
   PaymentProviderName,
   PaymentRefundOutcome,
   PaymentRefundResult
 } from '@/lib/payments/types';
 import { PaymentNotConfiguredError } from '@/lib/payments/types';
+import { LiveOperationBlockedError } from '@/lib/runtime/deployment-env';
+import { minorToNumber, sumMinor, toMinor, toMinorStrict } from '@/lib/payments/money';
 import {
-  LiveOperationBlockedError,
-  isProductionDeployment
-} from '@/lib/runtime/deployment-env';
+  isCaptureRefundEnabled,
+  isIyzicoRefundV2Enabled,
+  isMultiItemRefundEnabled
+} from '@/lib/payments/financial-flags';
+
+export { isAutoRefundEnabled } from '@/lib/payments/financial-flags';
 
 type Tx = Prisma.TransactionClient;
 
@@ -50,8 +59,25 @@ export const OPEN_REFUND_STATUSES: PaymentRefundStatus[] = [
   'manual_review'
 ];
 
+/** Kırılım kapasitesini tüketen kırılım durumları (failed hariç) */
+const ITEM_RESERVING_STATUSES: PaymentRefundStatus[] = ['succeeded', ...OPEN_REFUND_STATUSES];
+
 /** Banka EFT iadesine devredilmiş satır (PSP başarısız; para borcu sürüyor) */
 export const BANK_FALLBACK_CODE = 'bank_refund_requested';
+
+/** PSP'ye istek GÖNDERİLMEDEN dönen hata kodları (banka yoluna uygun) */
+export const NOT_SENT_ERROR_CODES = new Set([
+  'PROVIDER_NO_REFUND_API',
+  'PAYMENT_ID_MISSING',
+  'TRANSACTION_ID_UNKNOWN',
+  'MULTI_ITEM_V1_UNSUPPORTED',
+  'CARD_REFUND_DISABLED',
+  'AMOUNT_EXCEEDS_ITEM',
+  'AMOUNT_INVALID',
+  'CURRENCY_UNSUPPORTED',
+  'PROVIDER_NOT_CONFIGURED',
+  'PROVIDER_UNAVAILABLE'
+]);
 
 /** Testler için PSP seçimi enjekte edilebilir */
 let providerResolver: (name: PaymentProviderName) => PaymentProvider = (name) =>
@@ -67,14 +93,6 @@ export function __setRefundTimeoutForTests(ms: number | null): void {
   refundTimeoutMs = ms ?? REFUND_PSP_TIMEOUT_MS;
 }
 
-export function isAutoRefundEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return env.AUTO_REFUND_ENABLED === 'true' && isProductionDeployment(env);
-}
-
-export function round2(n: number): number {
-  return Math.round(n * 100) / 100;
-}
-
 export class RefundRejectedError extends Error {
   readonly code: string;
   constructor(code: string, message: string) {
@@ -86,6 +104,24 @@ export class RefundRejectedError extends Error {
 
 async function lockOrder(tx: Tx, orderId: string): Promise<void> {
   await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId}::uuid FOR UPDATE`;
+}
+
+async function lockCapture(tx: Tx, captureId: string): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM payment_captures WHERE id = ${captureId}::uuid FOR UPDATE`;
+}
+
+/** payment_captures.items JSON → kırılım listesi (bozuk kayıtları atlar) */
+export function parseCaptureItems(json: unknown): PaymentCaptureItem[] {
+  if (!Array.isArray(json)) return [];
+  const out: PaymentCaptureItem[] = [];
+  for (const it of json as Array<Record<string, unknown>>) {
+    const tx = it?.paymentTransactionId;
+    const paid = it?.paidPriceMinor;
+    if (typeof tx === 'string' && tx && typeof paid === 'number' && Number.isSafeInteger(paid) && paid > 0) {
+      out.push({ paymentTransactionId: tx, itemId: typeof it.itemId === 'string' ? it.itemId : undefined, paidPriceMinor: paid });
+    }
+  }
+  return out;
 }
 
 /** Bu satır kilit altındayken iade açık mı? (banka devri hariç) */
@@ -100,41 +136,103 @@ async function hasOpenRefund(tx: Tx, orderId: string): Promise<boolean> {
   return n > 0;
 }
 
+/** Tutar ayıran iade satırları: başarılı, açık ve bankaya devredilmiş */
+const RESERVING_REFUND_WHERE: Prisma.PaymentRefundWhereInput = {
+  OR: [
+    { status: { in: ['succeeded', ...OPEN_REFUND_STATUSES] } },
+    { status: 'failed', errorCode: BANK_FALLBACK_CODE }
+  ]
+};
+
 /**
- * Siparişin daha önce iade edilmiş / iadesi ayrılmış tutarı.
+ * Siparişin daha önce iade edilmiş / iadesi ayrılmış tutarı (kuruş).
  * Eski sistemde (defter öncesi) REFUNDED yapılmış biletler bilet payı üzerinden
- * sayılır — bu muhafazakârdır (iade edilebilir tutarı fazla değil, az gösterir).
+ * sayılır — muhafazakârdır (iade edilebilir tutarı fazla değil, az gösterir).
  */
 export async function reservedRefundAmount(
   tx: Tx,
   order: { id: string; total: number }
-): Promise<{ reserved: number; perTicket: number; issued: number }> {
+): Promise<{ reservedMinor: number; perTicketMinor: number; issued: number; totalMinor: number }> {
   const [ledger, tickets] = await Promise.all([
     tx.paymentRefund.findMany({
-      where: {
-        orderId: order.id,
-        OR: [
-          { status: { in: ['succeeded', ...OPEN_REFUND_STATUSES] } },
-          { status: 'failed', errorCode: BANK_FALLBACK_CODE }
-        ]
-      },
-      select: { amount: true, ticketIds: true }
+      where: { orderId: order.id, ...RESERVING_REFUND_WHERE },
+      select: { amountMinor: true, ticketIds: true }
     }),
     tx.purchasedTicket.findMany({
       where: { orderId: order.id },
       select: { id: true, status: true }
     })
   ]);
+  const totalMinor = toMinorStrict(order.total);
   const issued = tickets.length;
-  const perTicket = issued > 0 ? order.total / issued : 0;
+  // Yukarı yuvarlanmış pay: eski iadeleri fazla sayar (muhafazakâr)
+  const perTicketMinor = issued > 0 ? Math.ceil(totalMinor / issued) : 0;
   const ledgerTicketIds = new Set(ledger.flatMap((r) => r.ticketIds));
   const legacyRefunded = tickets.filter(
     (t) => t.status === 'REFUNDED' && !ledgerTicketIds.has(t.id)
   ).length;
-  const reserved = round2(
-    ledger.reduce((sum, r) => sum + r.amount, 0) + legacyRefunded * perTicket
+  const reservedMinor = Math.min(
+    totalMinor,
+    sumMinor(ledger.map((r) => r.amountMinor)) + legacyRefunded * perTicketMinor
   );
-  return { reserved, perTicket, issued };
+  return { reservedMinor, perTicketMinor, issued, totalMinor };
+}
+
+/** Aynı tahsilata bağlı iadelerin ayırdığı tutar (kuruş) */
+async function captureReservedMinor(tx: Tx, captureId: string): Promise<number> {
+  const rows = await tx.paymentRefund.findMany({
+    where: { captureId, ...RESERVING_REFUND_WHERE },
+    select: { amountMinor: true }
+  });
+  return sumMinor(rows.map((r) => r.amountMinor));
+}
+
+/** Kırılım başına kullanılmış (iade edilmiş veya sonucu beklenen) tutar */
+async function itemUsedMinor(tx: Tx, txIds: string[]): Promise<Map<string, number>> {
+  const used = new Map<string, number>();
+  if (txIds.length === 0) return used;
+  const rows = await tx.paymentRefundItem.findMany({
+    where: { paymentTransactionId: { in: txIds }, status: { in: ITEM_RESERVING_STATUSES } },
+    select: { paymentTransactionId: true, amountMinor: true }
+  });
+  for (const r of rows) used.set(r.paymentTransactionId, (used.get(r.paymentTransactionId) ?? 0) + r.amountMinor);
+  return used;
+}
+
+/**
+ * Kırılım dağıtımı (kilit altında). Dönüş: oluşturulacak kırılım satırları.
+ *  - v2 açık: tek satır `payment:<paymentId>` (kırılımı iyzico seçer)
+ *  - kırılım bilgisi yok: [] (sağlayıcı tek kırılımlı ödemeyi kendisi bulur)
+ *  - tek kırılım: o kırılım (kalan kapasite yetmezse ret)
+ *  - çok kırılım: bayrak kapalıysa [] (istek gönderilmeyecek); açıksa sırayla
+ */
+export async function allocateRefundItems(
+  tx: Tx,
+  params: { items: PaymentCaptureItem[]; amountMinor: number; providerPaymentId: string | null }
+): Promise<{ rows: Array<{ paymentTransactionId: string; amountMinor: number }>; blockedCode?: string }> {
+  if (isIyzicoRefundV2Enabled() && params.providerPaymentId) {
+    return { rows: [{ paymentTransactionId: `payment:${params.providerPaymentId}`, amountMinor: params.amountMinor }] };
+  }
+  const items = params.items;
+  if (items.length === 0) return { rows: [] };
+  if (items.length > 1 && !isMultiItemRefundEnabled()) {
+    return { rows: [], blockedCode: 'MULTI_ITEM_V1_UNSUPPORTED' };
+  }
+  const used = await itemUsedMinor(tx, items.map((i) => i.paymentTransactionId));
+  let left = params.amountMinor;
+  const rows: Array<{ paymentTransactionId: string; amountMinor: number }> = [];
+  for (const item of items) {
+    if (left <= 0) break;
+    const remaining = item.paidPriceMinor - (used.get(item.paymentTransactionId) ?? 0);
+    if (remaining <= 0) continue;
+    const take = Math.min(remaining, left);
+    rows.push({ paymentTransactionId: item.paymentTransactionId, amountMinor: take });
+    left -= take;
+  }
+  if (left > 0) {
+    throw new RefundRejectedError('amount_exceeds_items', 'İade tutarı ödeme kırılımlarının kalan tutarını aşıyor');
+  }
+  return { rows };
 }
 
 /** PSP çağrısı — zaman aşımı ve istisnalar sınıflandırılır; asla fırlatmaz */
@@ -179,13 +277,17 @@ export async function callProviderRefund(
   }
 }
 
+type AuditRefund = Pick<PaymentRefund, 'id' | 'orderId' | 'amountMinor' | 'status'> &
+  Partial<Pick<PaymentRefund, 'captureId' | 'providerPaymentId' | 'providerRefundId'>>;
+
 async function audit(params: {
   action: string;
-  refund: Pick<PaymentRefund, 'id' | 'orderId' | 'amount' | 'status'>;
+  refund: AuditRefund;
   actorId?: string | null;
   actorRole?: string | null;
   before?: unknown;
   after?: unknown;
+  reason?: string | null;
 }): Promise<void> {
   try {
     const { logAccountingAudit } = await import('@/lib/accounting/audit');
@@ -196,10 +298,15 @@ async function audit(params: {
       actorId: params.actorId ?? null,
       actorRole: params.actorRole ?? 'system',
       before: params.before,
-      after: params.after ?? {
+      after: {
         orderId: params.refund.orderId,
-        amount: params.refund.amount,
-        status: params.refund.status
+        captureId: params.refund.captureId ?? null,
+        providerPaymentId: params.refund.providerPaymentId ?? null,
+        providerRefundId: params.refund.providerRefundId ?? null,
+        amountMinor: params.refund.amountMinor,
+        status: params.refund.status,
+        ...(params.reason ? { reason: params.reason } : {}),
+        ...(params.after && typeof params.after === 'object' ? (params.after as object) : {})
       }
     });
   } catch (err) {
@@ -224,7 +331,7 @@ async function restoreStock(tx: Tx, ticketIds: string[]): Promise<void> {
 }
 
 /**
- * Başarılı (PSP doğrulanmış veya admin tarafından doğrulanmış) iadeyi
+ * Başarılı (PSP doğrulanmış veya kanıtla doğrulanmış) iadeyi
  * siparişe/biletlere/stoğa yansıtır. Tek transaction, idempotent.
  */
 async function finalizeSucceeded(
@@ -249,13 +356,18 @@ async function finalizeSucceeded(
       }
     });
     if (moved.count === 0) return false;
+    // Manuel doğrulamada sonuçlanmamış kırılımlar da iade edilmiş sayılır
+    await tx.paymentRefundItem.updateMany({
+      where: { refundId, status: { in: OPEN_REFUND_STATUSES } },
+      data: { status: 'succeeded' }
+    });
 
     if (refund.ticketIds.length > 0) {
       // Biletler zaten REFUNDED olarak sahiplenilmiş durumda; stok iadesi burada.
       await restoreStock(tx, refund.ticketIds);
     }
 
-    if (refund.captureId) {
+    if (refund.captureId && refund.ticketIds.length === 0) {
       // Biletsiz tahsilat iadesi: sepet grubundaki biletsiz siparişler refunded
       const capture = await tx.paymentCapture.update({
         where: { id: refund.captureId },
@@ -300,7 +412,7 @@ async function finalizeSucceeded(
   });
 }
 
-/** Kesin başarısız iade: bilet sahiplenmesini geri al */
+/** Kesin başarısız iade (hiç para hareketi yok): bilet sahiplenmesini geri al */
 export async function finalizeFailed(
   refundId: string,
   data: { errorCode?: string; error?: string; raw?: unknown; resolvedBy?: string | null; note?: string | null },
@@ -324,6 +436,10 @@ export async function finalizeFailed(
       }
     });
     if (moved.count === 0) return false;
+    await tx.paymentRefundItem.updateMany({
+      where: { refundId, status: { in: OPEN_REFUND_STATUSES } },
+      data: { status: 'failed', errorCode: data.errorCode ?? 'refund_failed' }
+    });
     if (refund.ticketIds.length > 0) {
       await tx.purchasedTicket.updateMany({
         where: { id: { in: refund.ticketIds }, status: 'REFUNDED' },
@@ -334,17 +450,50 @@ export async function finalizeFailed(
   });
 }
 
+export type ExecuteRefundOutcome = PaymentRefundOutcome | 'manual_review';
+
 export type ExecuteRefundResult = {
   refundId: string;
-  outcome: PaymentRefundOutcome;
+  outcome: ExecuteRefundOutcome;
   providerRefundId?: string;
   errorCode?: string;
   error?: string;
 };
 
+type ItemResult = PaymentRefundResult & { outcome: PaymentRefundOutcome };
+
+/** Tek kırılım (veya kırılımsız tek istek) için PSP çağrısı */
+async function sendOne(
+  refund: PaymentRefund,
+  amountMinor: number,
+  paymentTransactionId?: string
+): Promise<ItemResult> {
+  let provider: PaymentProvider;
+  try {
+    provider = providerResolver(refund.provider as PaymentProviderName);
+  } catch (err) {
+    return { ok: false, outcome: 'failed', errorCode: 'PROVIDER_UNAVAILABLE', error: err instanceof Error ? err.message : 'provider' };
+  }
+  return callProviderRefund(
+    provider,
+    {
+      orderId: refund.orderId,
+      paymentId: refund.providerPaymentId!,
+      amount: minorToNumber(amountMinor),
+      currency: 'TRY',
+      reason: refund.reason ?? undefined,
+      refundId: refund.id,
+      paymentTransactionId:
+        paymentTransactionId && !paymentTransactionId.startsWith('payment:') ? paymentTransactionId : undefined
+    },
+    refundTimeoutMs
+  );
+}
+
 /**
- * pending satırı processing'e alır ve PSP'yi BİR KEZ çağırır. Satır pending
- * değilse (başka bir istek aldı / zaten çağrıldı) hiçbir şey göndermez.
+ * pending satırı processing'e alır ve PSP'yi çağırır (kırılım başına en çok bir
+ * kez). Satır pending değilse (başka bir istek aldı / zaten çağrıldı) hiçbir
+ * şey göndermez.
  */
 export async function executeRefund(
   refundId: string,
@@ -354,83 +503,161 @@ export async function executeRefund(
     where: { id: refundId, status: 'pending' },
     data: { status: 'processing', attempts: { increment: 1 }, lastCheckedAt: new Date() }
   });
-  const refund = await prisma.paymentRefund.findUniqueOrThrow({ where: { id: refundId } });
+  const refund = await prisma.paymentRefund.findUniqueOrThrow({
+    where: { id: refundId },
+    include: { items: { orderBy: { createdAt: 'asc' } }, capture: { select: { items: true } } }
+  });
   if (claimed.count === 0) {
     return { refundId, outcome: 'unknown', errorCode: 'NOT_PENDING', error: `İade ${refund.status} durumunda` };
   }
 
-  let res: PaymentRefundResult & { outcome: PaymentRefundOutcome };
+  let outcome: ExecuteRefundOutcome;
+  let last: ItemResult | null = null;
+  let providerRefundId: string | undefined;
+
   const local = refund.provider === 'free' ||
     (refund.provider === 'mock' && !providerResolver('mock').refundPayment);
+  const captureItems = parseCaptureItems(refund.capture?.items);
+
   if (local) {
     // Ücretsiz / yerel mock: PSP yok, para hareketi yok (önceki davranış)
-    res = { ok: true, outcome: 'succeeded', providerRefundId: `local:${refund.id}` };
+    last = { ok: true, outcome: 'succeeded', providerRefundId: `local:${refund.id}` };
+    outcome = 'succeeded';
+    providerRefundId = last.providerRefundId;
   } else if (!refund.providerPaymentId) {
-    res = { ok: false, outcome: 'failed', errorCode: 'PAYMENT_ID_MISSING', error: 'Ödeme kimliği yok' };
+    last = { ok: false, outcome: 'failed', errorCode: 'PAYMENT_ID_MISSING', error: 'Ödeme kimliği yok' };
+    outcome = 'failed';
   } else if (refund.currency !== 'TRY') {
-    res = { ok: false, outcome: 'failed', errorCode: 'CURRENCY_UNSUPPORTED', error: `Para birimi ${refund.currency}` };
-  } else {
-    let provider: PaymentProvider | null = null;
-    try {
-      provider = providerResolver(refund.provider as PaymentProviderName);
-    } catch (err) {
-      res = { ok: false, outcome: 'failed', errorCode: 'PROVIDER_UNAVAILABLE', error: err instanceof Error ? err.message : 'provider' };
+    last = { ok: false, outcome: 'failed', errorCode: 'CURRENCY_UNSUPPORTED', error: `Para birimi ${refund.currency}` };
+    outcome = 'failed';
+  } else if (refund.items.length === 0 && captureItems.length > 1 && !isIyzicoRefundV2Enabled()) {
+    // Çok kırılımlı ödeme, kırılım bazlı iade kapalı: istek GÖNDERİLMEZ
+    last = {
+      ok: false,
+      outcome: 'failed',
+      errorCode: 'MULTI_ITEM_V1_UNSUPPORTED',
+      error: 'Çok kırılımlı ödeme: kırılım bazlı iade kapalı; banka iadesi veya PSP panelinden iade gerekir'
+    };
+    outcome = 'failed';
+  } else if (refund.items.length === 0) {
+    // Kırılım bilgisi yok (eski sipariş): sağlayıcı tek kırılımlı ödemeyi kendisi bulur
+    last = await sendOne(refund, refund.amountMinor);
+    outcome = last.outcome;
+    providerRefundId = last.providerRefundId;
+    if (last.paymentTransactionId && last.outcome !== 'failed') {
+      await prisma.paymentRefundItem
+        .create({
+          data: {
+            refundId: refund.id,
+            paymentTransactionId: last.paymentTransactionId,
+            amountMinor: refund.amountMinor,
+            status: last.outcome === 'succeeded' ? 'succeeded' : 'unknown',
+            providerRefundRef: last.providerRefundId ?? null,
+            errorCode: last.errorCode ?? null
+          }
+        })
+        .catch(() => {});
     }
-    if (provider) {
-      res = await callProviderRefund(provider, {
-        orderId: refund.orderId,
-        paymentId: refund.providerPaymentId,
-        amount: refund.amount,
-        currency: 'TRY',
-        reason: refund.reason ?? undefined,
-        refundId: refund.id
-      }, refundTimeoutMs);
+  } else {
+    // Kırılım bazlı: sırayla, ilk başarısız/belirsizde dur
+    let succeeded = 0;
+    outcome = 'succeeded';
+    for (const item of refund.items) {
+      if (item.status !== 'pending') continue;
+      const took = await prisma.paymentRefundItem.updateMany({
+        where: { id: item.id, status: 'pending' },
+        data: { status: 'processing' }
+      });
+      if (took.count === 0) continue;
+      last = await sendOne(refund, item.amountMinor, item.paymentTransactionId);
+      await prisma.paymentRefundItem.update({
+        where: { id: item.id },
+        data: {
+          status: last.outcome,
+          providerRefundRef: last.providerRefundId ?? null,
+          errorCode: last.errorCode ?? null,
+          errorMessage: last.error?.slice(0, 500) ?? null
+        }
+      });
+      if (last.outcome === 'succeeded') {
+        succeeded += 1;
+        providerRefundId = providerRefundId ? `${providerRefundId},${last.providerRefundId ?? ''}` : last.providerRefundId;
+        continue;
+      }
+      outcome = last.outcome === 'unknown' ? 'unknown' : succeeded > 0 ? 'manual_review' : 'failed';
+      break;
+    }
+    if (outcome !== 'succeeded') {
+      // Gönderilmeyen kırılımlar kapasite tüketmesin
+      await prisma.paymentRefundItem.updateMany({
+        where: { refundId: refund.id, status: 'pending' },
+        data: { status: 'failed', errorCode: 'NOT_SENT_AFTER_PREVIOUS_ITEM' }
+      });
     }
   }
-  res = res!;
 
-  if (res.outcome === 'succeeded') {
-    await finalizeSucceeded(refund.id, { providerRefundId: res.providerRefundId, raw: res.raw }, ['processing']);
-    logPaymentAudit('refund_succeeded', { refundId: refund.id, orderId: refund.orderId, amount: refund.amount });
-    await audit({ action: 'refund.succeeded', refund: { ...refund, status: 'succeeded' }, actorId: opts.actorId, actorRole: opts.actorRole });
-  } else if (res.outcome === 'failed') {
+  const res = last!;
+  const auditBase = { ...refund, status: outcome === 'manual_review' ? 'manual_review' : outcome } as AuditRefund;
+
+  if (outcome === 'succeeded') {
+    await finalizeSucceeded(refund.id, { providerRefundId, raw: res.raw }, ['processing']);
+    logPaymentAudit('refund_succeeded', { refundId: refund.id, orderId: refund.orderId, amountMinor: refund.amountMinor });
+    await audit({ action: 'refund.succeeded', refund: { ...auditBase, providerRefundId: providerRefundId ?? null }, actorId: opts.actorId, actorRole: opts.actorRole });
+  } else if (outcome === 'failed') {
     if (opts.finalizeOnFailure !== false) {
       await finalizeFailed(refund.id, { errorCode: res.errorCode, error: res.error, raw: res.raw }, ['processing']);
+    } else {
+      await prisma.paymentRefund.updateMany({
+        where: { id: refund.id, status: 'processing' },
+        data: { errorCode: res.errorCode ?? null, errorMessage: res.error?.slice(0, 500) ?? null }
+      });
     }
     logPaymentAudit('refund_failed', { refundId: refund.id, orderId: refund.orderId, errorCode: res.errorCode });
-    await audit({ action: 'refund.failed', refund: { ...refund, status: 'failed' }, actorId: opts.actorId, actorRole: opts.actorRole, after: { errorCode: res.errorCode } });
+    await audit({ action: 'refund.failed', refund: auditBase, actorId: opts.actorId, actorRole: opts.actorRole, after: { errorCode: res.errorCode } });
   } else {
     await prisma.paymentRefund.updateMany({
       where: { id: refund.id, status: 'processing' },
       data: {
-        status: 'unknown',
-        errorCode: res.errorCode ?? null,
+        status: outcome,
+        errorCode: outcome === 'manual_review' ? 'PARTIAL_ITEM_FAILURE' : res.errorCode ?? null,
         errorMessage: res.error?.slice(0, 500) ?? null,
+        providerRefundId: providerRefundId ?? undefined,
         providerResponse: res.raw ? (res.raw as Prisma.InputJsonValue) : undefined,
         lastCheckedAt: new Date()
       }
     });
-    logPaymentAudit('refund_unknown', { refundId: refund.id, orderId: refund.orderId, errorCode: res.errorCode });
-    await audit({ action: 'refund.unknown', refund: { ...refund, status: 'unknown' }, actorId: opts.actorId, actorRole: opts.actorRole, after: { errorCode: res.errorCode } });
+    logPaymentAudit('refund_unknown', { refundId: refund.id, orderId: refund.orderId, errorCode: res.errorCode, outcome });
+    await audit({ action: `refund.${outcome}`, refund: auditBase, actorId: opts.actorId, actorRole: opts.actorRole, after: { errorCode: res.errorCode } });
   }
 
   return {
     refundId: refund.id,
-    outcome: res.outcome,
-    providerRefundId: res.providerRefundId,
-    errorCode: res.errorCode,
+    outcome,
+    providerRefundId,
+    errorCode: outcome === 'manual_review' ? 'PARTIAL_ITEM_FAILURE' : res.errorCode,
     error: res.error
   };
 }
 
+/** Siparişin ödemesine ait tahsilat satırı (defter öncesi siparişlerde null) */
+async function findOrderCapture(
+  tx: Tx,
+  order: { paymentProvider: string; paymentId: string | null }
+) {
+  if (!order.paymentId) return null;
+  return tx.paymentCapture.findUnique({
+    where: { provider_providerPaymentId: { provider: order.paymentProvider, providerPaymentId: order.paymentId } }
+  });
+}
+
 /**
- * Biletli sipariş için iade satırı açar: sipariş kilidi + açık iade kontrolü +
- * tutar sınırı + bilet sahiplenmesi tek transaction'da.
+ * Biletli sipariş için iade satırı açar: sipariş (+tahsilat) kilidi + açık iade
+ * kontrolü + üç seviyeli tutar sınırı + kırılım dağıtımı + bilet sahiplenmesi
+ * tek transaction'da.
  */
 export async function openTicketRefund(params: {
   orderId: string;
   ticketIds: string[];
-  /** Sipariş kalan tüm aktif biletleri iade ediliyorsa kalan tutarın tamamı */
   reason?: string;
   requestedBy?: string | null;
   requestedByRole?: string | null;
@@ -451,10 +678,12 @@ export async function openTicketRefund(params: {
         'Bu sipariş için sonuçlanmamış bir iade var; önce o işlem sonuçlandırılmalı'
       );
     }
+    const capture = await findOrderCapture(tx, order);
+    if (capture) await lockCapture(tx, capture.id);
 
     // Tutar, sahiplenmeden ÖNCE hesaplanır (yeni sahiplenilen biletler eski
     // sistemde iade edilmiş gibi sayılmasın).
-    const { reserved, perTicket } = await reservedRefundAmount(tx, order);
+    const { reservedMinor, perTicketMinor, totalMinor } = await reservedRefundAmount(tx, order);
 
     const claim = await tx.purchasedTicket.updateMany({
       where: { id: { in: params.ticketIds }, orderId: order.id, status: 'VALID', deletedAt: null },
@@ -467,31 +696,42 @@ export async function openTicketRefund(params: {
       );
     }
 
-    const refundable = round2(order.total - reserved);
+    let refundableMinor = totalMinor - reservedMinor;
+    if (capture?.amountMinor != null) {
+      const captureRemaining = capture.amountMinor - (await captureReservedMinor(tx, capture.id));
+      refundableMinor = Math.min(refundableMinor, captureRemaining);
+    }
     const remainingActive = await tx.purchasedTicket.count({
       where: { orderId: order.id, deletedAt: null, status: { in: ['VALID', 'USED'] } }
     });
-    const amount =
-      remainingActive === 0 ? refundable : round2(Math.min(refundable, perTicket * params.ticketIds.length));
-    if (!(amount > 0)) {
+    const amountMinor =
+      remainingActive === 0
+        ? refundableMinor
+        : Math.min(refundableMinor, perTicketMinor * params.ticketIds.length);
+    if (!(amountMinor > 0)) {
       throw new RefundRejectedError('nothing_refundable', 'İade edilebilir tutar kalmadı');
     }
-    if (amount - refundable > 0.009) {
-      throw new RefundRejectedError('amount_exceeds_capture', 'İade tutarı tahsil edilen tutarı aşıyor');
-    }
+
+    const allocation = await allocateRefundItems(tx, {
+      items: parseCaptureItems(capture?.items),
+      amountMinor,
+      providerPaymentId: order.paymentId
+    });
 
     return tx.paymentRefund.create({
       data: {
         orderId: order.id,
+        captureId: capture?.id ?? null,
         provider: order.paymentProvider,
         providerPaymentId: order.paymentId,
-        amount,
+        amountMinor,
         currency: 'TRY',
         status: 'pending',
         ticketIds: params.ticketIds,
         reason: params.reason ?? null,
         requestedBy: params.requestedBy ?? null,
-        requestedByRole: params.requestedByRole ?? null
+        requestedByRole: params.requestedByRole ?? null,
+        items: allocation.rows.length > 0 ? { create: allocation.rows } : undefined
       }
     });
   });
@@ -500,6 +740,7 @@ export async function openTicketRefund(params: {
 /**
  * Biletsiz tahsilat (refund_required) için iade satırı açar. Tutar: PSP'nin
  * bildirdiği tahsilat (yoksa sipariş/sepet grubu toplamı) − önceki iadeler.
+ * YENİ yol: CAPTURE_REFUND_ENABLED=true olmadıkça kapalıdır.
  */
 export async function openCaptureRefund(params: {
   captureId: string;
@@ -509,10 +750,17 @@ export async function openCaptureRefund(params: {
   /** manual_review tahsilatları yalnızca açık admin kararıyla iade edilir */
   allowManualReview?: boolean;
 }): Promise<PaymentRefund> {
+  if (!isCaptureRefundEnabled()) {
+    throw new RefundRejectedError(
+      'capture_refund_disabled',
+      'Biletsiz tahsilat iadesi henüz etkin değil (sandbox doğrulaması bekliyor). iyzico panelinden iade edip kanıtla kapatın veya banka iadesi kullanın.'
+    );
+  }
   return prisma.$transaction(async (tx) => {
     const capture0 = await tx.paymentCapture.findUnique({ where: { id: params.captureId } });
     if (!capture0) throw new RefundRejectedError('capture_not_found', 'Tahsilat kaydı bulunamadı');
     await lockOrder(tx, capture0.orderId);
+    await lockCapture(tx, capture0.id);
     const capture = await tx.paymentCapture.findUniqueOrThrow({ where: { id: params.captureId } });
 
     const allowed = capture.status === 'refund_required' ||
@@ -553,13 +801,15 @@ export async function openCaptureRefund(params: {
     if (open > 0) {
       throw new RefundRejectedError('refund_in_progress', 'Bu tahsilat için sonuçlanmamış bir iade var');
     }
-    const prior = await tx.paymentRefund.aggregate({
-      where: { captureId: capture.id, status: 'succeeded' },
-      _sum: { amount: true }
+    const capturedMinor = capture.amountMinor ?? sumMinor(groupIds.map((o) => toMinor(o.total) ?? 0));
+    const amountMinor = capturedMinor - (await captureReservedMinor(tx, capture.id));
+    if (!(amountMinor > 0)) throw new RefundRejectedError('nothing_refundable', 'İade edilebilir tutar kalmadı');
+
+    const allocation = await allocateRefundItems(tx, {
+      items: parseCaptureItems(capture.items),
+      amountMinor,
+      providerPaymentId: capture.providerPaymentId
     });
-    const captured = capture.amount ?? round2(groupIds.reduce((s, o) => s + o.total, 0));
-    const amount = round2(captured - (prior._sum.amount ?? 0));
-    if (!(amount > 0)) throw new RefundRejectedError('nothing_refundable', 'İade edilebilir tutar kalmadı');
 
     return tx.paymentRefund.create({
       data: {
@@ -567,13 +817,14 @@ export async function openCaptureRefund(params: {
         captureId: capture.id,
         provider: capture.provider,
         providerPaymentId: capture.providerPaymentId,
-        amount,
+        amountMinor,
         currency: capture.currency,
         status: 'pending',
         ticketIds: [],
         reason: params.reason ?? capture.reason ?? null,
         requestedBy: params.requestedBy ?? null,
-        requestedByRole: params.requestedByRole ?? null
+        requestedByRole: params.requestedByRole ?? null,
+        items: allocation.rows.length > 0 ? { create: allocation.rows } : undefined
       }
     });
   });
@@ -595,13 +846,23 @@ export async function refundCapture(params: {
     requestedByRole: params.actorRole,
     allowManualReview: params.allowManualReview
   });
-  await audit({ action: 'refund.requested', refund, actorId: params.actorId, actorRole: params.actorRole });
+  await audit({ action: 'refund.requested', refund, actorId: params.actorId, actorRole: params.actorRole, reason: params.reason ?? null });
   return executeRefund(refund.id, { actorId: params.actorId, actorRole: params.actorRole });
 }
 
+/** Manuel sonuçlandırmada kabul edilen kanıt */
+export type RefundEvidence = {
+  /** iyzico iade referansı / refundTxId / refundHostReference vb. */
+  providerReference: string;
+  /** 'provider_api' (raporlama servisiyle doğrulandı) | 'provider_panel' (admin panelden okudu) */
+  method: 'provider_api' | 'provider_panel';
+};
+
 /**
- * Belirsiz / manuel inceleme iadesini admin sonuçlandırır (iyzico panelinden
- * doğruladıktan sonra). Sonuç denetim loguna yazılır.
+ * Belirsiz / manuel inceleme iadesini admin sonuçlandırır. Başarılı sayılması
+ * için sağlayıcı kanıtı (iade referansı) ZORUNLUDUR; yalnızca nota dayanarak
+ * para iadesi gerçekleşmiş kabul edilmez. Kısmi başarı (bazı kırılımlar iade
+ * edildi) "başarısız" olarak kapatılamaz.
  */
 export async function resolveRefundManually(params: {
   refundId: string;
@@ -609,21 +870,39 @@ export async function resolveRefundManually(params: {
   note: string;
   actorId: string;
   actorRole?: string | null;
+  evidence?: RefundEvidence;
 }): Promise<boolean> {
   await ensureDbConnection();
   const note = params.note.trim();
   if (note.length < 5) throw new RefundRejectedError('note_required', 'Açıklama zorunlu (en az 5 karakter)');
-  const before = await prisma.paymentRefund.findUnique({ where: { id: params.refundId } });
+  const ref = params.evidence?.providerReference?.trim() ?? '';
+  if (params.outcome === 'succeeded' && ref.length < 4) {
+    throw new RefundRejectedError(
+      'evidence_required',
+      'Başarılı iade için sağlayıcı iade referansı (iyzico panelindeki iade işlem numarası) zorunlu'
+    );
+  }
+  const before = await prisma.paymentRefund.findUnique({
+    where: { id: params.refundId },
+    include: { items: { select: { status: true } } }
+  });
   if (!before) throw new RefundRejectedError('refund_not_found', 'İade kaydı bulunamadı');
   // Banka devri satırı bu yolla kapatılmaz (banka iade kuyruğundan yönetilir)
   if (before.errorCode === BANK_FALLBACK_CODE) {
     throw new RefundRejectedError('bank_refund_managed', 'Banka iadesi kuyruğundan yönetilir');
   }
+  if (params.outcome === 'failed' && before.items.some((i) => i.status === 'succeeded')) {
+    throw new RefundRejectedError(
+      'partial_refund_succeeded_items',
+      'Bazı kırılımlar iade edilmiş; "başarısız" kapatılamaz. Kalan tutarı panelden/bankadan tamamlayıp kanıtla "başarılı" kapatın.'
+    );
+  }
   const from: PaymentRefundStatus[] = ['unknown', 'manual_review'];
+  const evidenceNote = ref ? `${note} [kanıt:${params.evidence!.method}:${ref}]` : note;
   const ok =
     params.outcome === 'succeeded'
-      ? await finalizeSucceeded(params.refundId, { resolvedBy: params.actorId, note }, from)
-      : await finalizeFailed(params.refundId, { resolvedBy: params.actorId, note, errorCode: 'manual_resolution' }, from);
+      ? await finalizeSucceeded(params.refundId, { resolvedBy: params.actorId, note: evidenceNote, providerRefundId: before.providerRefundId ?? ref }, from)
+      : await finalizeFailed(params.refundId, { resolvedBy: params.actorId, note: evidenceNote, errorCode: 'manual_resolution' }, from);
   if (!ok) throw new RefundRejectedError('refund_not_resolvable', `İade ${before.status} durumunda`);
   await audit({
     action: `refund.manual_${params.outcome}`,
@@ -631,7 +910,8 @@ export async function resolveRefundManually(params: {
     actorId: params.actorId,
     actorRole: params.actorRole ?? 'admin',
     before: { status: before.status },
-    after: { status: params.outcome, note }
+    after: { status: params.outcome, note, evidence: params.evidence ?? null },
+    reason: note
   });
   return true;
 }
@@ -644,10 +924,24 @@ export async function resolveRefundManually(params: {
  */
 export async function markStaleRefunds(now = new Date()): Promise<{ unknown: number; released: number }> {
   const cutoff = new Date(now.getTime() - STALE_PROCESSING_MS);
-  const res = await prisma.paymentRefund.updateMany({
+  const stale = await prisma.paymentRefund.findMany({
     where: { status: 'processing', updatedAt: { lt: cutoff } },
-    data: { status: 'unknown', errorCode: 'STALE_PROCESSING', lastCheckedAt: now }
+    select: { id: true }
   });
+  let unknown = 0;
+  for (const r of stale) {
+    const res = await prisma.paymentRefund.updateMany({
+      where: { id: r.id, status: 'processing' },
+      data: { status: 'unknown', errorCode: 'STALE_PROCESSING', lastCheckedAt: now }
+    });
+    if (res.count > 0) {
+      unknown += 1;
+      await prisma.paymentRefundItem.updateMany({
+        where: { refundId: r.id, status: 'processing' },
+        data: { status: 'unknown', errorCode: 'STALE_PROCESSING' }
+      });
+    }
+  }
   const stalePending = await prisma.paymentRefund.findMany({
     where: { status: 'pending', updatedAt: { lt: cutoff } },
     select: { id: true }
@@ -658,14 +952,14 @@ export async function markStaleRefunds(now = new Date()): Promise<{ unknown: num
       released += 1;
     }
   }
-  return { unknown: res.count, released };
+  return { unknown, released };
 }
 
 /**
- * PSP iadesi kesin başarısız (veya PSP iade API'si yok) → banka EFT iadesine
- * devret. Para borcu sürdüğü için satır tutarı iade edilebilir tutardan
- * düşülmeye devam eder (errorCode=bank_refund_requested). Biletler iade edilmiş
- * sayılır, stok geri eklenir (önceki banka iadesi davranışı).
+ * PSP iadesi kesin başarısız ve İSTEK GÖNDERİLMEDİ/PSP reddetti (veya PSP iade
+ * API'si yok) → banka EFT iadesine devret. Para borcu sürdüğü için satır tutarı
+ * iade edilebilir tutardan düşülmeye devam eder (errorCode=bank_refund_requested).
+ * Biletler iade edilmiş sayılır, stok geri eklenir (önceki banka iadesi davranışı).
  */
 export async function handoffToBankRefund(params: {
   refundId: string;
@@ -674,8 +968,10 @@ export async function handoffToBankRefund(params: {
   partial: boolean;
 }): Promise<string | null> {
   return prisma.$transaction(async (tx) => {
-    const refund = await tx.paymentRefund.findUnique({ where: { id: params.refundId } });
+    const refund = await tx.paymentRefund.findUnique({ where: { id: params.refundId }, include: { items: { select: { status: true } } } });
     if (!refund) return null;
+    // Herhangi bir kırılım kartta iade edildiyse / belirsizse bankaya devredilmez
+    if (refund.items.some((i) => i.status === 'succeeded' || i.status === 'unknown' || i.status === 'processing')) return null;
     await lockOrder(tx, refund.orderId);
     const moved = await tx.paymentRefund.updateMany({
       where: { id: refund.id, status: 'processing' },
@@ -685,13 +981,13 @@ export async function handoffToBankRefund(params: {
     const bank = await tx.bankRefundRequest.create({
       data: {
         orderId: refund.orderId,
-        amount: refund.amount,
+        amount: minorToNumber(refund.amountMinor),
         accountHolder: params.bankDetails.accountHolder.trim(),
         iban: params.bankDetails.iban.replace(/\s+/g, '').toUpperCase(),
         reason: refund.reason,
         requestedBy: params.actorId ?? null,
         status: 'pending',
-        metadata: { provider: refund.provider, partial: params.partial, paymentRefundId: refund.id }
+        metadata: { provider: refund.provider, partial: params.partial, paymentRefundId: refund.id, amountMinor: refund.amountMinor }
       }
     });
     await restoreStock(tx, refund.ticketIds);

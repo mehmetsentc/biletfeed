@@ -12,7 +12,11 @@ const bodySchema = z.discriminatedUnion('action', [
     /** manual_review tahsilatını iade etmek açık onay ister */
     confirmManualReview: z.boolean().optional()
   }),
-  z.object({ action: z.literal('resolve'), note: z.string().trim().min(5).max(1000) })
+  z.object({
+    action: z.literal('resolve'),
+    note: z.string().trim().min(5).max(1000),
+    providerReference: z.string().trim().min(4).max(200).optional()
+  })
 ]);
 
 interface RouteParams {
@@ -50,7 +54,12 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         { status: r.outcome === 'succeeded' ? 200 : 422 }
       );
     }
-    await resolveCaptureManually({ captureId: id, note: parsed.data.note, actorId });
+    await resolveCaptureManually({
+      captureId: id,
+      note: parsed.data.note,
+      actorId,
+      providerReference: parsed.data.providerReference
+    });
     return NextResponse.json({ ok: true });
   } catch (err) {
     if (err instanceof RefundRejectedError) {

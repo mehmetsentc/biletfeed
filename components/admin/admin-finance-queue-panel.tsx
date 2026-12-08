@@ -18,7 +18,16 @@ type Summary = {
   manualReview: number;
   refundsPending: number;
   refundsUnknown: number;
-  refunds30d: { status: string; count: number; amount: number }[];
+  refunds30d: { status: string; count: number; amountMinor: number }[];
+};
+
+type Flags = {
+  cardRefundKillSwitch: boolean;
+  captureRefund: boolean;
+  autoRefund: boolean;
+  refundV2: boolean;
+  multiItemRefund: boolean;
+  signatureMode: 'log' | 'enforce';
 };
 
 type CaptureRow = {
@@ -26,7 +35,8 @@ type CaptureRow = {
   orderRef: string;
   event: string | null;
   orderStatus: string;
-  amount: number;
+  amountMinor: number;
+  paymentIdConflict?: boolean;
   status: string;
   reason: string | null;
   attempts: number;
@@ -37,7 +47,7 @@ type RefundRow = {
   id: string;
   orderRef: string;
   event: string | null;
-  amount: number;
+  amountMinor: number;
   status: string;
   errorCode: string | null;
   ticketCount?: number;
@@ -48,13 +58,14 @@ type PaidNoTicket = {
   orderId: string;
   orderRef: string;
   event: string | null;
-  total: number;
+  totalMinor: number;
   paidAt: string | null;
   provider: string | null;
 };
 
 type Overview = {
   summary: Summary;
+  flags?: Flags;
   paidWithoutTickets: PaidNoTicket[];
   captures: CaptureRow[];
   refunds: RefundRow[];
@@ -72,7 +83,9 @@ const STATUS_LABEL: Record<string, string> = {
   failed: 'Başarısız'
 };
 
-const money = (n: number) => `₺${n.toLocaleString('tr-TR', { minimumFractionDigits: 2 })}`;
+/** Kuruş → ₺ gösterimi (tam sayıdan; Float hesap yok) */
+const money = (minor: number) =>
+  `₺${Math.trunc(minor / 100).toLocaleString('tr-TR')},${String(Math.abs(minor) % 100).padStart(2, '0')}`;
 const date = (s: string | null) => (s ? new Date(s).toLocaleString('tr-TR') : '—');
 
 function StatusBadge({ status }: { status: string }) {
@@ -130,7 +143,7 @@ export function AdminFinanceQueuePanel() {
     if (action === 'refund') {
       const manual = row.status === 'manual_review';
       const ok = window.confirm(
-        `${row.orderRef} için ${money(row.amount)} GERÇEK kart iadesi başlatılacak.` +
+        `${row.orderRef} için ${money(row.amountMinor)} GERÇEK kart iadesi başlatılacak.` +
           (manual ? '\nBu kayıt manuel incelemede; PSP panelini kontrol ettiğinizden emin olun.' : '') +
           '\nDevam edilsin mi?'
       );
@@ -140,7 +153,9 @@ export function AdminFinanceQueuePanel() {
     }
     const note = window.prompt('Kapatma açıklaması (en az 5 karakter)');
     if (!note || note.trim().length < 5) return;
-    return post(url, { action, note }, row.id);
+    const providerReference =
+      window.prompt('Para iyzico panelinden iade edildiyse iade işlem numarası (yoksa boş bırakın)')?.trim() || undefined;
+    return post(url, { action, note, providerReference }, row.id);
   }
 
   function resolveRefund(row: RefundRow) {
@@ -154,9 +169,15 @@ export function AdminFinanceQueuePanel() {
           ? 'failed'
           : null;
     if (!outcome) return;
-    const note = window.prompt('Açıklama / PSP referansı (en az 5 karakter)');
+    let providerReference: string | undefined;
+    if (outcome === 'succeeded') {
+      providerReference =
+        window.prompt('iyzico panelindeki iade işlem numarası (kanıt, zorunlu)')?.trim() || undefined;
+      if (!providerReference || providerReference.length < 4) return;
+    }
+    const note = window.prompt('Açıklama (en az 5 karakter)');
     if (!note || note.trim().length < 5) return;
-    return post(`/api/admin/finance/refunds/${row.id}`, { outcome, note }, row.id);
+    return post(`/api/admin/finance/refunds/${row.id}`, { outcome, note, providerReference }, row.id);
   }
 
   if (!data) {
@@ -199,11 +220,23 @@ export function AdminFinanceQueuePanel() {
           <p className="text-xs text-muted-foreground">
             Son 30 gün iadeler:{' '}
             {s.refunds30d
-              .map((r) => `${STATUS_LABEL[r.status] ?? r.status} ${r.count} (${money(r.amount)})`)
+              .map((r) => `${STATUS_LABEL[r.status] ?? r.status} ${r.count} (${money(r.amountMinor)})`)
               .join(' · ')}
           </p>
         ) : null}
       </section>
+
+      {data.flags ? (
+        <p className="text-xs text-muted-foreground">
+          Finansal yollar: biletsiz tahsilat iadesi {data.flags.captureRefund ? 'açık' : 'kapalı'} · otomatik iade{' '}
+          {data.flags.autoRefund ? 'açık' : 'kapalı'} · iyzico v2 {data.flags.refundV2 ? 'açık' : 'kapalı'} · çok
+          kırılımlı iade {data.flags.multiItemRefund ? 'açık' : 'kapalı'} · imza {data.flags.signatureMode}
+          {data.flags.cardRefundKillSwitch ? ' · KART İADESİ DURDURULDU' : ''}
+          {!data.flags.captureRefund
+            ? ' — Biletsiz tahsilatı iyzico panelinden iade edip iade numarasıyla “Not ile kapat”.'
+            : ''}
+        </p>
+      ) : null}
 
       <section className="space-y-3">
         <h3 className="font-semibold">Biletsiz tahsilatlar</h3>
@@ -226,9 +259,12 @@ export function AdminFinanceQueuePanel() {
                   <td className="p-3 whitespace-nowrap text-muted-foreground">{date(c.createdAt)}</td>
                   <td className="p-3 font-mono text-xs">{c.orderRef}</td>
                   <td className="p-3 max-w-[160px] truncate">{c.event ?? '—'}</td>
-                  <td className="p-3 font-medium">{money(c.amount)}</td>
+                  <td className="p-3 font-medium">{money(c.amountMinor)}</td>
                   <td className="p-3">
                     <StatusBadge status={c.status} />
+                    {c.paymentIdConflict ? (
+                      <Badge variant="destructive" className="ml-1">Ödeme kimliği çakışması</Badge>
+                    ) : null}
                     {c.attempts > 0 ? (
                       <span className="ml-1 text-xs text-muted-foreground">×{c.attempts}</span>
                     ) : null}
@@ -249,14 +285,16 @@ export function AdminFinanceQueuePanel() {
                       ) : null}
                       {c.status !== 'captured' ? (
                         <>
-                          <Button
-                            size="sm"
-                            className="h-8 text-xs"
-                            disabled={busy === c.id}
-                            onClick={() => void captureAction(c, 'refund')}
-                          >
-                            İade et
-                          </Button>
+                          {data.flags?.captureRefund ? (
+                            <Button
+                              size="sm"
+                              className="h-8 text-xs"
+                              disabled={busy === c.id}
+                              onClick={() => void captureAction(c, 'refund')}
+                            >
+                              İade et
+                            </Button>
+                          ) : null}
                           <Button
                             size="sm"
                             variant="outline"
@@ -307,7 +345,7 @@ export function AdminFinanceQueuePanel() {
                     <td className="p-3 whitespace-nowrap text-muted-foreground">{date(o.paidAt)}</td>
                     <td className="p-3 font-mono text-xs">{o.orderRef}</td>
                     <td className="p-3 max-w-[160px] truncate">{o.event ?? '—'}</td>
-                    <td className="p-3 font-medium">{money(o.total)}</td>
+                    <td className="p-3 font-medium">{money(o.totalMinor)}</td>
                     <td className="p-3">{o.provider ?? '—'}</td>
                   </tr>
                 ))}
@@ -338,7 +376,7 @@ export function AdminFinanceQueuePanel() {
                   <td className="p-3 whitespace-nowrap text-muted-foreground">{date(r.createdAt)}</td>
                   <td className="p-3 font-mono text-xs">{r.orderRef}</td>
                   <td className="p-3 max-w-[160px] truncate">{r.event ?? '—'}</td>
-                  <td className="p-3 font-medium">{money(r.amount)}</td>
+                  <td className="p-3 font-medium">{money(r.amountMinor)}</td>
                   <td className="p-3">
                     <StatusBadge status={r.status} />
                   </td>
@@ -395,7 +433,7 @@ export function AdminFinanceQueuePanel() {
                   <td className="p-3 whitespace-nowrap text-muted-foreground">{date(r.createdAt)}</td>
                   <td className="p-3 font-mono text-xs">{r.orderRef}</td>
                   <td className="p-3 max-w-[160px] truncate">{r.event ?? '—'}</td>
-                  <td className="p-3 font-medium">{money(r.amount)}</td>
+                  <td className="p-3 font-medium">{money(r.amountMinor)}</td>
                   <td className="p-3">
                     <StatusBadge status={r.status} />
                   </td>

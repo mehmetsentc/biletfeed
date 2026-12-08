@@ -119,7 +119,7 @@ export async function runPaymentReconciliation(now = new Date()): Promise<Reconc
       verified: {
         orderId: cap.orderId,
         providerPaymentId: cap.providerPaymentId,
-        amount: cap.amount ?? undefined,
+        amount: cap.amountMinor != null ? cap.amountMinor / 100 : undefined,
         currency: cap.currency
       },
       source: 'reconciliation'

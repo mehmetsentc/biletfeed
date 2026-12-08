@@ -1091,8 +1091,8 @@ model PaymentCapture {
   orderId           String               @map("order_id") @db.Uuid
   provider          String
   providerPaymentId String               @map("provider_payment_id")
-  /// PSP'nin bildirdiği tahsil tutarı (sepet grubunda grup toplamı); bildirilmediyse null
-  amount            Float?
+  /// PSP'nin bildirdiği tahsil tutarı, kuruş (sepet grubunda grup toplamı); bildirilmediyse null
+  amountMinor       Int?                 @map("amount_minor")
   currency          String               @default("TRY")
   status            PaymentCaptureStatus @default(captured)
   /// Bilet oluşturulamama / inceleme nedeni (insufficient_stock, amount_mismatch…)
@@ -1104,6 +1104,8 @@ model PaymentCapture {
   resolvedBy        String?              @map("resolved_by")
   resolutionNote    String?              @map("resolution_note")
   metadata          Json                 @default("{}")
+  /// PSP ödeme kırılımları: [{ paymentTransactionId, itemId, paidPriceMinor }]
+  items             Json                 @default("[]")
   createdAt         DateTime             @default(now()) @map("created_at")
   updatedAt         DateTime             @updatedAt @map("updated_at")
 
@@ -1124,7 +1126,8 @@ model PaymentRefund {
   captureId         String?             @map("capture_id") @db.Uuid
   provider          String
   providerPaymentId String?             @map("provider_payment_id")
-  amount            Float
+  /// İade tutarı, kuruş
+  amountMinor       Int                 @map("amount_minor")
   currency          String              @default("TRY")
   status            PaymentRefundStatus @default(pending)
   ticketIds         String[]            @default([]) @map("ticket_ids")
@@ -1143,13 +1146,36 @@ model PaymentRefund {
   createdAt         DateTime            @default(now()) @map("created_at")
   updatedAt         DateTime            @updatedAt @map("updated_at")
 
-  order   Order           @relation(fields: [orderId], references: [id])
-  capture PaymentCapture? @relation(fields: [captureId], references: [id])
+  order   Order               @relation(fields: [orderId], references: [id])
+  capture PaymentCapture?     @relation(fields: [captureId], references: [id])
+  items   PaymentRefundItem[]
 
   @@index([orderId])
   @@index([status])
   @@index([captureId])
   @@map("payment_refunds")
+}
+
+/// GÖREV 02.1 — İadenin PSP ödeme kırılımı bazındaki parçası. Her kırılım ayrı
+/// istek/sonuçtur; kırılım başına iade edilen tutar buradan izlenir.
+model PaymentRefundItem {
+  id                   String              @id @default(uuid()) @db.Uuid
+  refundId             String              @map("refund_id") @db.Uuid
+  /// iyzico paymentTransactionId (v2'de `payment:<paymentId>`)
+  paymentTransactionId String              @map("payment_transaction_id")
+  amountMinor          Int                 @map("amount_minor")
+  status               PaymentRefundStatus @default(pending)
+  providerRefundRef    String?             @map("provider_refund_ref")
+  errorCode            String?             @map("error_code")
+  errorMessage         String?             @map("error_message")
+  createdAt            DateTime            @default(now()) @map("created_at")
+  updatedAt            DateTime            @updatedAt @map("updated_at")
+
+  refund PaymentRefund @relation(fields: [refundId], references: [id])
+
+  @@unique([refundId, paymentTransactionId])
+  @@index([paymentTransactionId])
+  @@map("payment_refund_items")
 }
 
 model RevenueRecognition {

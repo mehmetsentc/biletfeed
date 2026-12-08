@@ -5,7 +5,9 @@ import { RefundRejectedError, resolveRefundManually } from '@/lib/payments/refun
 
 const bodySchema = z.object({
   outcome: z.enum(['succeeded', 'failed']),
-  note: z.string().trim().min(5).max(1000)
+  note: z.string().trim().min(5).max(1000),
+  /** Başarılı sonuç için zorunlu: iyzico iade referansı (panel / raporlama) */
+  providerReference: z.string().trim().min(4).max(200).optional()
 });
 
 interface RouteParams {
@@ -33,7 +35,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       outcome: parsed.data.outcome,
       note: parsed.data.note,
       actorId: guard.ctx.access.userId,
-      actorRole: 'admin'
+      actorRole: 'admin',
+      evidence: parsed.data.providerReference
+        ? { providerReference: parsed.data.providerReference, method: 'provider_panel' }
+        : undefined
     });
     return NextResponse.json({ ok: true });
   } catch (err) {

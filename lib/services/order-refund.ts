@@ -5,6 +5,7 @@ import {
   executeRefund,
   finalizeFailed,
   handoffToBankRefund,
+  NOT_SENT_ERROR_CODES,
   openTicketRefund
 } from '@/lib/payments/refunds';
 
@@ -37,7 +38,7 @@ export type ProcessOrderRefundResult = {
   needsBankRefund?: boolean;
   /** GÖREV 02 — iade defteri satırı */
   refundId?: string;
-  outcome?: 'succeeded' | 'failed' | 'unknown';
+  outcome?: 'succeeded' | 'failed' | 'unknown' | 'manual_review';
 };
 
 async function restoreTicketStockForTickets(
@@ -196,6 +197,17 @@ export async function processOrderRefund(
   let providerRefundId: string | undefined;
   let bankRefundRequestId: string | undefined;
 
+  if (exec.outcome === 'manual_review') {
+    // Bazı kırılımlar iade edildi, biri başarısız: para kısmen döndü.
+    return {
+      ok: false,
+      message:
+        'İade kısmen gerçekleşti (bazı ödeme kırılımları iade edildi). Tekrar denemeyin: kalan tutarı iyzico panelinden veya banka iadesiyle tamamlayıp İade işlemleri › Finansal inceleme bölümünden kanıtla sonuçlandırın.',
+      refundId: refundRow.id,
+      outcome: 'manual_review'
+    };
+  }
+
   if (exec.outcome === 'unknown') {
     // Para iade edilmiş olabilir: biletler sahiplenilmiş kalır, tekrar
     // GÖNDERİLMEZ. Admin iyzico panelinden doğrulayıp sonuçlandırır.
@@ -209,8 +221,8 @@ export async function processOrderRefund(
   }
 
   if (exec.outcome === 'failed') {
-    const providerLacksRefund =
-      exec.errorCode === 'PROVIDER_NO_REFUND_API' || exec.errorCode === 'PAYMENT_ID_MISSING';
+    // İstek hiç gönderilmediyse (kırılım bilinmiyor, kart iadesi kapalı vb.) banka yolu doğaldır
+    const providerLacksRefund = NOT_SENT_ERROR_CODES.has(exec.errorCode ?? '');
     const wantsBank = providerLacksRefund || params.fallbackBankRefund || Boolean(params.bankDetails);
     if (wantsBank && params.bankDetails?.iban && params.bankDetails.accountHolder) {
       bankRefundRequestId =

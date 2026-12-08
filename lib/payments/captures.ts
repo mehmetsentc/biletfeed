@@ -23,7 +23,9 @@ import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { logPaymentAudit } from '@/lib/payments/payment-audit';
 import { isFulfillmentError } from '@/lib/payments/fulfillment-errors';
 import { verifyOrderPaymentAmount } from '@/lib/payments/verify-order-payment';
-import type { PaymentProviderName, PaymentVerifyResult } from '@/lib/payments/types';
+import type { PaymentCaptureItem, PaymentProviderName, PaymentVerifyResult } from '@/lib/payments/types';
+import { toMinor } from '@/lib/payments/money';
+import { iyzicoSignatureMode } from '@/lib/payments/financial-flags';
 import { fulfillPaidOrder } from '@/lib/services/orders';
 import type { PaymentCaptureStatus, Prisma } from '@prisma/client';
 
@@ -60,10 +62,12 @@ export async function recordCapture(params: {
   providerPaymentId: string;
   amount?: number;
   currency?: string;
+  items?: PaymentCaptureItem[];
+  metadata?: Record<string, unknown>;
   source?: 'callback' | 'reconciliation';
   status?: Extract<PaymentCaptureStatus, 'captured' | 'manual_review'>;
   reason?: string;
-}): Promise<{ id: string; status: PaymentCaptureStatus; attempts: number }> {
+}): Promise<{ id: string; status: PaymentCaptureStatus; attempts: number; orderId: string }> {
   const row = await prisma.paymentCapture.upsert({
     where: {
       provider_providerPaymentId: {
@@ -75,16 +79,56 @@ export async function recordCapture(params: {
       orderId: params.orderId,
       provider: params.provider,
       providerPaymentId: params.providerPaymentId,
-      amount: params.amount ?? null,
+      amountMinor: toMinor(params.amount) ?? null,
       currency: params.currency ?? 'TRY',
       status: params.status ?? 'captured',
       reason: params.reason ?? null,
-      source: params.source ?? 'callback'
+      source: params.source ?? 'callback',
+      items: (params.items ?? []) as unknown as Prisma.InputJsonValue,
+      metadata: (params.metadata ?? {}) as Prisma.InputJsonValue
     },
     update: {},
-    select: { id: true, status: true, attempts: true }
+    select: { id: true, status: true, attempts: true, orderId: true }
   });
   return row;
+}
+
+/** PSP'den gelen ve kalıcı saklanacak bilgi (kişisel/kart verisi yok) */
+function captureMetadata(v: Pick<PaymentVerifyResult, 'fraudStatus' | 'signatureValid'>): Record<string, unknown> {
+  const m: Record<string, unknown> = {};
+  if (v.fraudStatus !== undefined) m.fraudStatus = v.fraudStatus;
+  if (v.signatureValid !== undefined) m.signatureValid = v.signatureValid;
+  return m;
+}
+
+/**
+ * Aynı PSP ödeme kimliği başka bir siparişle gelirse: yeni sipariş biletlenmez,
+ * mevcut tahsilat satırına çakışma işaretlenir ve denetim kaydı yazılır.
+ */
+async function flagPaymentIdConflict(captureId: string, otherOrderId: string, provider: string): Promise<void> {
+  const row = await prisma.paymentCapture.findUnique({ where: { id: captureId }, select: { metadata: true } });
+  const meta = (row?.metadata && typeof row.metadata === 'object' && !Array.isArray(row.metadata)
+    ? (row.metadata as Record<string, unknown>)
+    : {});
+  const others = Array.isArray(meta.conflictOrderIds) ? (meta.conflictOrderIds as string[]) : [];
+  if (!others.includes(otherOrderId)) others.push(otherOrderId);
+  await prisma.paymentCapture.update({
+    where: { id: captureId },
+    data: { metadata: { ...meta, paymentIdConflict: true, conflictOrderIds: others } as Prisma.InputJsonValue }
+  });
+  logPaymentAudit('capture_manual_review', { provider, orderId: otherOrderId, reason: 'payment_id_conflict' });
+  try {
+    const { logAccountingAudit } = await import('@/lib/accounting/audit');
+    await logAccountingAudit({
+      action: 'capture.payment_id_conflict',
+      entityType: 'payment_capture',
+      entityId: captureId,
+      actorRole: 'system',
+      after: { otherOrderId }
+    });
+  } catch {
+    /* denetim logu yazılamazsa akışı bozma */
+  }
 }
 
 async function transitionCapture(
@@ -109,12 +153,36 @@ export async function handleVerifiedPayment(params: {
   verified: Pick<
     PaymentVerifyResult,
     'orderId' | 'providerPaymentId' | 'amount' | 'currency'
-  >;
+  > & Partial<Pick<PaymentVerifyResult, 'items' | 'fraudStatus' | 'signatureValid'>>;
   source?: 'callback' | 'reconciliation';
 }): Promise<CaptureOutcome> {
   await ensureDbConnection();
   const { provider, verified } = params;
   const source = params.source ?? 'callback';
+  const meta = captureMetadata(verified);
+
+  // İmza `enforce` modunda tutmuyorsa: tahsilat saklanır, bilet üretilmez.
+  if (verified.signatureValid === false && iyzicoSignatureMode() === 'enforce') {
+    const exists = await prisma.order.count({ where: { id: verified.orderId } });
+    let captureId: string | null = null;
+    if (exists > 0) {
+      const cap = await recordCapture({
+        orderId: verified.orderId,
+        provider,
+        providerPaymentId: verified.providerPaymentId,
+        amount: verified.amount,
+        currency: verified.currency,
+        items: verified.items,
+        metadata: meta,
+        source,
+        status: 'manual_review',
+        reason: 'signature_mismatch'
+      });
+      captureId = cap.id;
+    }
+    logPaymentAudit('capture_manual_review', { provider, orderId: verified.orderId, reason: 'signature_mismatch' });
+    return { outcome: 'manual_review', orderId: verified.orderId, captureId, reason: 'signature_mismatch' };
+  }
 
   const amountCheck = await verifyOrderPaymentAmount({
     orderId: verified.orderId,
@@ -135,11 +203,17 @@ export async function handleVerifiedPayment(params: {
         providerPaymentId: verified.providerPaymentId,
         amount: verified.amount,
         currency: verified.currency,
+        items: verified.items,
+        metadata: meta,
         source,
         status: 'manual_review',
         reason: `amount_check:${amountCheck.reason}`
       });
       captureId = cap.id;
+      if (cap.orderId !== verified.orderId) {
+        await flagPaymentIdConflict(cap.id, verified.orderId, provider);
+        captureId = null;
+      }
     }
     logPaymentAudit('capture_manual_review', {
       provider,
@@ -160,8 +234,16 @@ export async function handleVerifiedPayment(params: {
     providerPaymentId: verified.providerPaymentId,
     amount: verified.amount,
     currency: verified.currency,
+    items: verified.items,
+    metadata: meta,
     source
   });
+
+  if (capture.orderId !== verified.orderId) {
+    // Aynı ödeme kimliği başka siparişe bağlı: ikinci sipariş için bilet YOK.
+    await flagPaymentIdConflict(capture.id, verified.orderId, provider);
+    return { outcome: 'manual_review', orderId: verified.orderId, captureId: capture.id, reason: 'payment_id_conflict' };
+  }
 
   if (capture.status === 'refund_required' || capture.status === 'manual_review' ||
       capture.status === 'refunded' || capture.status === 'resolved') {
