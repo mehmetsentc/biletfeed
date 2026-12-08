@@ -9,5 +9,6 @@
 | [02-odeme-sistemi.md](02-odeme-sistemi.md) | iyzico / Tosla akışları, sipariş durumları, iade |
 | [03-muhasebe-ve-fatura.md](03-muhasebe-ve-fatura.md) | Gelir tanıma, komisyon, Paraşüt / GİB e-Fatura |
 | [04-admin-paneli.md](04-admin-paneli.md) | Admin sayfaları, 25 izin, API'ler |
+| [05-gorev-03-1-release-unblock.md](05-gorev-03-1-release-unblock.md) | Finansal release engelleri, iyzico hotfix, Neon/Preview/Sandbox kurulum adımları |
 
 Güncel durum ve açık işler için: [`/STATUS.md`](../../STATUS.md), [`/ROADMAP.md`](../../ROADMAP.md), [`/CHANGELOG.md`](../../CHANGELOG.md).

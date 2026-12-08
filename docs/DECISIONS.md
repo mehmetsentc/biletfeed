@@ -2,6 +2,12 @@
 
 Kalıcı teknik ve ürün kararları. Yeni karar en üste eklenir. Çelişkide en güncel, kullanıcı onaylı karar geçerlidir.
 
+## 2026-12-08 — GÖREV 03.1 release kararları
+- **Hotfix ayrı ve migration'sız:** production iade hatası GÖREV 02'yi beklemeden `83f6044` tabanlı küçük hotfix ile düzeltilir; defter olmadan güvenli tavan hesaplanamadığı için iade/iptal geçmişi olan siparişte otomatik para iadesi yapılmaz. GÖREV 02 merge'ünde çakışmada GÖREV 02 sürümü esastır.
+- **Belirsiz iade = kilitli:** sonuç bilinmeyen PSP iadesinde bilet sahiplenmesi bırakılmaz, banka iadesine düşülmez; çift ödeme riski yerine manuel inceleme tercih edilir.
+- **Promote yasağı:** finansal migration içeren dalların Preview deployment'ı "Promote to Production" yapılmaz (production env ile yeniden build → migration). Production'a yalnızca onaylı merge; geri dönüş Instant Rollback.
+- **Preview DB:** hedef, veri içermeyen schema-only Neon branch'i; `PREVIEW_DB_ISOLATED=true` yalnızca Preview `DATABASE_URL` değiştirildikten sonra.
+
 ## 2026-12-08 — GÖREV 02.1 / 03: finansal release ve mutabakat
 - **Finansal kayıtlar uygulama rollback'inde silinmez** (kullanıcı kararı). Uygulama geri alınabilir; `payment_captures`, `payment_refunds`, `payment_refund_items`, mutabakat tabloları ve denetim kayıtları kalır. Prisma migration geçmişi elle silinmez. Düzeltme yalnızca ileri yönlü, yıkıcı olmayan migration ile. Yarım migration için Prisma'nın resmi `migrate resolve` kurtarması. Production'da `migrate reset`, `db push --force-reset`, yıkıcı SQL yok.
 - **Release kapısı:** Neon geri yükleme imkânı (PITR/yedek) doğrulanamıyorsa finansal migration içeren production deployment BLOCKED.

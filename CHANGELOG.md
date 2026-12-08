@@ -1,5 +1,16 @@
 # Değişiklik Günlüğü
 
+## 2026-12-08 — GÖREV 03.1 (production'a ALINMADI)
+
+### Hotfix dalı `fix/iyzico-v1-refund-item-transactions` (`454a798`, `83f6044` tabanlı)
+- iyzico Refund V1: kırılım `itemTransactions`'tan okunur (eski kod var olmayan `paymentItems`'ı okuyordu); yalnızca tek kalemli, SUCCESS, aynı paymentId, TRY, tutarı tutarlı ödemede ve kalem tutarını aşmayan iade gönderilir; `paymentId` ile V1 yedeği kaldırıldı.
+- Önceki iade/iptal veya banka iade talebi olan siparişte otomatik para iadesi yapılmaz (oransal tutar ikinci kısmi iadede sipariş tutarını aşabiliyordu).
+- Belirsiz sonuçta bilet sahiplenmesi korunur, banka iadesine düşülmez, `refund.uncertain` audit kaydı; güvenlik reddinde banka iadesine otomatik düşülmez.
+
+### Dokümantasyon / araç (GÖREV 03 dalı)
+- `docs/kb/05-gorev-03-1-release-unblock.md`: branch ilişkisi, hotfix, migration içeriği + sha256, FK silme davranışları, promote riski, Neon A/B/C/D adımları, izole Preview DB, Sandbox env tablosu, imza geçiş planı, cron saat dilimi, gözlem.
+- `scripts/audit/prod-finance-readonly.sql`: canlı şemaya göre salt okunur, kişisel veri seçmeyen finansal denetim sorguları.
+
 ## 2026-12-08 — GÖREV 03, dal `claude/dazzling-gates-ob9pb1` (production'a ALINMADI)
 
 ### Veritabanı (additive migration `20261209000000_provider_reconciliation`, production'da çalıştırılmadı)

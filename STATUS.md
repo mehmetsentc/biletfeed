@@ -1,6 +1,6 @@
 # BiletFeed — Güncel Durum
 
-**Son güncelleme:** 2026-12-08 — GÖREV 01/01.1/01.2 **production'da** (`83f6044`, `dpl_DsJFRuDgxmx2PvQ8Hnap7Z4NiPsE`). GÖREV 02 + 02.1 (finansal bütünlük) dal `claude/gorev-02-finansal-butunluk` (`f20fa9a`): **production yayını BLOCKED** (Neon geri yükleme/PITR doğrulanamadı). GÖREV 03 (iyzico mutabakatı + finansal kontrol merkezi) dal `claude/dazzling-gates-ob9pb1` (GÖREV 02 dalından zincirli), production'a ALINMADI (ayrı onay).
+**Son güncelleme:** 2026-12-08 (GÖREV 03.1) — P1 iyzico V1 iade hotfix'i ayrı dalda (`fix/iyzico-v1-refund-item-transactions`, `454a798`, migration yok), production onayı bekliyor. Önceki: GÖREV 01/01.1/01.2 **production'da** (`83f6044`, `dpl_DsJFRuDgxmx2PvQ8Hnap7Z4NiPsE`). GÖREV 02 + 02.1 (finansal bütünlük) dal `claude/gorev-02-finansal-butunluk` (`f20fa9a`): **production yayını BLOCKED** (Neon geri yükleme/PITR doğrulanamadı). GÖREV 03 (iyzico mutabakatı + finansal kontrol merkezi) dal `claude/dazzling-gates-ob9pb1` (GÖREV 02 dalından zincirli), production'a ALINMADI (ayrı onay).
 
 Durum etiketleri: **ÇALIŞIYOR (doğrulandı)** · **UYGULANDI, DOĞRULANMADI** · **KISMİ** · **PLANLI** · **EKSİK** · **BOZUK**
 
@@ -21,6 +21,23 @@ Durum etiketleri: **ÇALIŞIYOR (doğrulandı)** · **UYGULANDI, DOĞRULANMADI**
 | Feed görüntülenme sayım yöntemi | **2026-12-07 ~23:36 UTC** itibarıyla ziyaretçi sekmesi başına (POST ucu). Bu tarihten önceki ve sonraki sayılar karşılaştırılamaz |
 | Önceden var olan uyarılar | Upstash "url/token missing" (eski deployment'ta da var; `lib/redis.ts` eski `redis` export'u, rate limit bellek içine düşüyor) — ROADMAP P3. Loglarda bölge `iad1`, `vercel.json` `fra1` — doğrulanacak (ROADMAP P2) |
 | Durum | **GÖREV 01 kod teslimi TAMAMLANDI.** 7 günlük gözlem süresi AÇIK (2026-12-14'e kadar). Otomatik/sürekli izleme YOK; kontrol elle yapılmalı (Vercel runtime errors: P1017, P2024, 5xx) |
+
+## GÖREV 03.1 — Release engelleri, hotfix, kurulum rehberi (2026-12-08)
+Ayrıntı: [`docs/kb/05-gorev-03-1-release-unblock.md`](docs/kb/05-gorev-03-1-release-unblock.md)
+
+| Konu | Durum |
+|---|---|
+| Production | `83f6044` / `dpl_DsJFRuDgxmx2PvQ8Hnap7Z4NiPsE` değişmedi (2026-12-08 01:05 UTC doğrulandı) |
+| iyzico V1 iade hotfix | **UYGULANDI, DOĞRULANMADI (sağlayıcıda)** — `454a798`. `itemTransactions`'tan tek kalem seçimi, kimlik/para birimi/tutar kontrolü, önceki iade/iptal geçmişinde otomatik iade yok, belirsiz sonuçta kilit korunur. 31 yeni test. Production onayı bekliyor |
+| Gizli iade tavanı açığı (production) | Kısmi iade sonrası oransal tutar sipariş tutarını aşabiliyor; bugün iyzico isteği başarısız olduğu için para çıkmıyor. Hotfix ve GÖREV 02 kapatıyor |
+| GÖREV 02 migration | İçerik kesin, sha256 `af9f5851…a90a2c`. Kilit zaman aşımında kısmi şema yok, drift yok (yerel). Production migration onayı **yok** |
+| GÖREV 03 migration | sha256 `e166ea0c…22c59f`, ayrı onay. Drift yok (yerel) |
+| Neon PITR / geri yükleme | **BLOCKED** — Console kanıtı veya salt okunur erişim bekleniyor (KB 05 §4) |
+| İzole Preview DB | **BLOCKED** — schema-only Neon branch önerildi; maliyet onayı bekleniyor (KB 05 §5) |
+| iyzico Sandbox | **BLOCKED** — sandbox anahtarı ve izole DB yok. Env tablosu: KB 05 §6 |
+| Production veri denetimi | **BLOCKED** — salt okunur SQL hazır (`scripts/audit/prod-finance-readonly.sql`), erişim yok |
+| Promote riski | Preview'ı "Promote to Production" yapmak production ortamıyla yeniden build alır → bekleyen migration'ı uygular. GÖREV 02/03 Preview'ları promote edilmemeli |
+| GÖREV 01 gözlemi | 23:30–01:05 UTC: runtime hatası 0, P2024/P1017/5xx 0, yalnızca Upstash uyarıları. Gözlem 2026-12-14'e kadar açık; sürekli izleme yok |
 
 ## GÖREV 02.1 — Finansal release kapısı (2026-12-08): **BLOCKED**
 | Kontrol | Sonuç |

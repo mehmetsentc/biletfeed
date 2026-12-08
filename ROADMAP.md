@@ -33,6 +33,28 @@
 - [ ] **GÖREV 07** — Feed ve AI haber ajanının yeniden aktifleştirilmesi
 - [ ] **GÖREV 08** — Mobil, masaüstü, SEO, erişilebilirlik ve performans denetimi
 
+## GÖREV 03.1 — Release engellerini kaldırma (2026-12-08)
+- [x] Bağımsız iyzico V1 iade hotfix'i (`fix/iyzico-v1-refund-item-transactions`, migration yok) — testler yeşil
+- [ ] Hotfix production onayı → merge → build logunda "No pending migrations" → `/api/health/ready`
+- [ ] Neon kanıtı (KB 05 §4-A): proje, branch, PG sürümü, history window, restore aralığı
+- [ ] `scripts/audit/prod-finance-readonly.sql` salt okunur rolle çalıştırılır (38 migration, drift, finansal tutarsızlık)
+- [ ] İzole Preview DB (schema-only branch; maliyet onayı) → Preview env → `PREVIEW_DB_ISOLATED=true`
+- [ ] iyzico Sandbox anahtarları (yalnızca Preview/Development) → KB 05 §8 test matrisi
+- [ ] İmza `enforce` geçiş planı (KB 05 §7) — onaysız production'da açılmaz
+- [ ] GÖREV 02 release sırası (12 adım, kullanıcı görevi 03.1 §9) → GÖREV 03 ayrı release, `dry_run`
+- [ ] `purge-all` hard-delete yolunu incele (scraped etkinlik siparişleri + transaction/fatura siliniyor)
+
+## Parasal veri tipi göçü (GÖREV 04 sonrası; şimdi UYGULANMAZ)
+- **Envanter:** `orders.subtotal/total`, `order_items.unit_price`, `transactions.amount`, `bank_refund_requests.amount`, `payment_reconciliations.*_amount`, `ticket_types.price`, kupon/komisyon/muhasebe tutarları (`accounting_*`, `organizer_payouts`, `revenue_recognition`, fatura satırları) — tam liste `grep -n "Float" prisma/schema.prisma` ile çıkarılır.
+- **Seçim:** yeni finansal defter kuruş `INTEGER/BIGINT` (GÖREV 02 ile uyumlu); mevcut tablolarda `*_minor BIGINT` yeni kolon (Decimal yerine — JS'de tam sayı aritmetiği, PSP metne çeviri tek noktada).
+- **Hassasiyet:** TRY 2 ondalık; çoklu para birimi gelirse ISO 4217 minor-unit tablosu.
+- **Dual-write:** bir sürüm boyunca Float + `_minor` birlikte yazılır; okuma Float'ta kalır.
+- **Backfill:** `toMinor` (ondalık metin, 3. hane yuvarlama) ile parti parti, kilit süresi sınırlı, idempotent.
+- **Karşılaştırma:** backfill sonrası tablo/organizatör/gün bazında Float toplamı ↔ `_minor` toplamı; fark ≠ 0 ise kayıt listesi, geçiş durur.
+- **Yuvarlama politikası:** half-up, kalem bazında; dağıtımda kalan kuruş son kaleme (mevcut sepet davranışı).
+- **Doğrulama:** okuma `_minor`'a geçmeden önce 7 gün gölge karşılaştırma.
+- **Geri dönüş uyumu:** Float kolonları silinmez (en az bir sürüm); eski kod Float okumaya devam edebilir.
+
 ## GÖREV 01 sonrası izleme
 - [x] Preview'da smoke test (GET; Preview production verisini kullanıyor)
 - [x] Production deploy (2026-12-07 ~23:36 UTC); ilk 30 dk: runtime hatası 0, P1017/P2024 0
