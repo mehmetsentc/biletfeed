@@ -1,5 +1,18 @@
 # Değişiklik Günlüğü
 
+## 2026-12-08 — Production release'ları ve GÖREV 06 başlangıcı
+
+### Production (main)
+- `f2cd70f` iyzico V1 iade hotfix — `dpl_4cczo3ux6dVabw7TfKeaGoxCKGNu`
+- `95d5252` GÖREV 05 marka/design system — `dpl_HDSCjgCLb3LDdZzt8p1cVeucfoWq`
+- `7835bcb` purge-all finansal veri koruması — `dpl_EJyt11Cmz6Xgf9y9sAqh87wJePkX`
+- Üçünde de build logu "No pending migrations to apply", `/api/health/ready` ok. Ayrıntı: `docs/kb/06-gorev-06-kesif-motoru.md`.
+
+### GÖREV 06 (dal `feat/gorev-06-discovery-engine`, production'a ALINMADI)
+- `lib/discovery/`: 81 il sözlüğü + ilçe eşlemesi, yazma öncesi etkinlik doğrulaması, kaynakta kaybolan etkinlikler için güvenli güncellik planı (varsayılan `dry_run`).
+- `sync.ts` entegrasyonu; rapor `scrape_runs.platform_stats._discovery`.
+- 14 yeni birim testi.
+
 ## 2026-12-08 — GÖREV 05 marka kimliği, dal `feat/gorev-05-brand-design-system` (production'a ALINMADI)
 
 - Resmi renkler merkezi tokenlara işlendi: Neon Lime `#D9F61A`, siyah `#000000`, beyaz `#FFFFFF` (`app/theme.css` v3, `lib/config/design-tokens.ts` → `brandColors`, `neonAlpha()`).

@@ -11,3 +11,4 @@
 | [04-admin-paneli.md](04-admin-paneli.md) | Admin sayfaları, 25 izin, API'ler |
 
 Güncel durum ve açık işler için: [`/STATUS.md`](../../STATUS.md), [`/ROADMAP.md`](../../ROADMAP.md), [`/CHANGELOG.md`](../../CHANGELOG.md).
+- `06-gorev-06-kesif-motoru.md` — production release kaydı (2026-12-08) ve GÖREV 06 keşif motoru

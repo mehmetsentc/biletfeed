@@ -1,6 +1,11 @@
 # BiletFeed — Güncel Durum
 
-**Son güncelleme:** 2026-12-07 (GÖREV 01 + 01.1 + 01.2 güvenlik/izolasyon, dal `claude/dazzling-gates-ob9pb1`, production'a ALINMADI — kullanıcı onayı bekliyor)
+**Son güncelleme:** 2026-12-08
+
+## Production durumu (2026-12-08)
+- main = `7835bcb`: iyzico V1 iade hotfix (`f2cd70f`, kart iadesi bayrakla KAPALI), GÖREV 05 marka (`95d5252`), purge-all finansal koruma (`7835bcb`). Üç build'de de "No pending migrations"; health ok; runtime hatası 0. Kayıt: `docs/kb/06-gorev-06-kesif-motoru.md`.
+- main'de DEĞİL: GÖREV 01/02/03 (dal `claude/dazzling-gates-ob9pb1`), finansal migration'lar `20261208000000` / `20261209000000` (BLOCKED). Canlı satış ve otomatik iade kapalı.
+- Geliştirmede: GÖREV 06 keşif motoru (`feat/gorev-06-discovery-engine`).
 
 Durum etiketleri: **ÇALIŞIYOR (doğrulandı)** · **UYGULANDI, DOĞRULANMADI** · **KISMİ** · **PLANLI** · **EKSİK** · **BOZUK**
 
@@ -92,7 +97,7 @@ Ayrıntı: [`CHANGELOG.md`](CHANGELOG.md).
 - **Mevcut bozuk feed kapakları** yeniden üretilmeli (admin → feed → kapak yeniden üret; `force`).
 - **Daha önce verilmiş kapı kodu oturumları** (eski tam yetkili token'lar) en fazla 5 gün geçerli kalır; acil iptal için `NEXTAUTH_SECRET` rotasyonu tüm oturumları düşürür.
 - Para alanları Float; baseline migration yok.
-- **Marka rengi:** resmi Neon Lime `#D9F61A` (2026-12-07 kararı). GÖREV 05 dalı (`feat/gorev-05-brand-design-system`) tokenları, favicon setini ve sabit renkleri taşıdı; production onayı bekliyor. Açık: açık temada orijinal logo görselindeki neon "feed" (marka kararı).
+- **Marka rengi:** resmi Neon Lime `#D9F61A` (2026-12-07 kararı). GÖREV 05 production'da (`95d5252`). Açık: açık temada orijinal logo görselindeki neon "feed" (marka kararı).
 - `gate-open-reminders`: e-posta bildirimi kapalı kullanıcılar aynı etkinlik için 2 uygulama içi bildirim alabilir (20 dk pencere / 10 dk cron); `email_deliveries.order_id` index'i yok.
 - Her sayfada oturumsuz ziyaretçi için 2 adet 401 (`/api/auth/me`, `panel-me`) — API sözleşmesi değişmeden düzeltilemedi.
 - **24 saat hatırlatması kapsama boşluğu (main'de de var):** cron 07:00 ve 15:00 UTC'de, 23–25 saat penceresiyle çalışıyor → yalnızca ertesi gün 06–08 ve 14–16 UTC'de başlayan etkinlikler hatırlatma (e-posta + uygulama içi) alıyor. Ayrıca bildirim sipariş başına (aynı etkinlikte 2 siparişi olan kullanıcı 2 bildirim alır) ve `take` (200/100) üstü sessizce atlanır; yarıda kesilen çalıştırmanın kalanı telafi edilmez. ROADMAP P1.
