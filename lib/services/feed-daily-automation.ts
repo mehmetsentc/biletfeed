@@ -3,7 +3,7 @@ import { aiChat } from '@/lib/ai/client';
 import { isMissingFeedCoverImage } from '@/lib/feed/constants';
 import { pickUniqueStories, type DedupeCandidate } from '@/lib/feed/dedupe';
 import { isAlreadyNormalized } from '@/lib/images/normalize-remote-image';
-import { generateBrandedCoverForPost, publishFeedPost } from '@/lib/services/feed';
+import { enforceScheduledApproval, generateBrandedCoverForPost, publishFeedPost } from '@/lib/services/feed';
 import {
   autoDraftablePendingWhere,
   discoverFromNewsSources,
@@ -31,6 +31,11 @@ import { loadNewsSources } from '@/lib/services/feed-sources';
  *    production) ve haber otomatik kapıdan geçiyorsa. Varsayılan: kapalı —
  *    taslaklar editör onayını bekler.
  *
+ * GÖREV 07.1 — AI adımları (2: taslak, 4: AI tekrar eleme) zamanlanmış cron'da
+ * VARSAYILAN PASİFTİR; yalnızca `FEED_DAILY_AI_DRAFTS=on` iken veya admin işi elle
+ * başlattığında (`manual: true`) çalışır. Kapalıyken keşif/kuyruk/zamanlanmış
+ * yayın/sezgisel tekrar eleme sürer, ücretli AI çağrısı yapılmaz.
+ *
  * Temizlik: süresi geçen bekleyen kuyruk öğeleri `rejected` olarak kapatılır.
  * Haberler (taslak veya yayında) bu iş tarafından silinmez/arşivlenmez.
  */
@@ -47,12 +52,16 @@ const LEASE_TTL_MS = 290_000;
 
 export type DailyFeedAutomationResult = {
   enabled: boolean;
+  /** Bu çalıştırmada ücretli AI adımları açık mı ve neden */
+  ai: { enabled: boolean; reason: string };
   skippedReason: string | null;
   autoPublish: { enabled: boolean; reason: string };
   budget: { ok: boolean; reason: string | null; daySpentUsd: number; monthSpentUsd: number } | null;
   staleQueueClosed: number;
   /** Editörün zamanladığı ve zamanı gelen haberler (durum 'published' yapılır) */
   scheduledPublished: number;
+  /** Onayı geçersiz olduğu için incelemeye geri dönen zamanlanmış haberler */
+  scheduledRevoked: number;
   discovered: number;
   sources: Array<Pick<SourceDiscoveryReport, 'id' | 'fetched' | 'enqueued' | 'outOfScope' | 'duplicates' | 'updates' | 'error'>>;
   processed: number;
@@ -66,6 +75,17 @@ export type DailyFeedAutomationResult = {
   quota: number;
   errors: string[];
 };
+
+/** Cron'da AI adımları yalnızca açık opt-in ile (tam olarak "on"); admin elle başlatırsa açık. */
+export function resolveCronAiPolicy(
+  manual: boolean,
+  env: Record<string, string | undefined> = process.env
+): { enabled: boolean; reason: string } {
+  if (manual) return { enabled: true, reason: 'Admin tarafından elle başlatıldı' };
+  const flag = (env.FEED_DAILY_AI_DRAFTS ?? '').trim().toLowerCase();
+  if (flag === 'on') return { enabled: true, reason: 'FEED_DAILY_AI_DRAFTS=on' };
+  return { enabled: false, reason: 'Zamanlanmış AI adımları pasif (FEED_DAILY_AI_DRAFTS≠on)' };
+}
 
 function resolveDailyLimit(override?: number): number {
   const raw = override ?? Number(process.env.FEED_DAILY_PUBLISH_LIMIT ?? DAILY_PUBLISH_LIMIT_DEFAULT);
@@ -145,7 +165,7 @@ JSON: {"duplicates":[3,5]}`
 }
 
 export async function runDailyFeedAutomation(
-  options: { limit?: number; skipDiscovery?: boolean } = {}
+  options: { limit?: number; skipDiscovery?: boolean; manual?: boolean } = {}
 ): Promise<DailyFeedAutomationResult> {
   const startedAt = Date.now();
   const overBudget = () => Date.now() - startedAt > TIME_BUDGET_MS;
@@ -153,11 +173,13 @@ export async function runDailyFeedAutomation(
   const autoPublish = resolveAutoPublishPolicy();
   const result: DailyFeedAutomationResult = {
     enabled: process.env.FEED_DAILY_AUTOMATION !== 'off',
+    ai: resolveCronAiPolicy(Boolean(options.manual)),
     skippedReason: null,
     autoPublish,
     budget: null,
     staleQueueClosed: 0,
     scheduledPublished: 0,
+    scheduledRevoked: 0,
     discovered: 0,
     sources: [],
     processed: 0,
@@ -200,12 +222,25 @@ export async function runDailyFeedAutomation(
     });
     result.staleQueueClosed = staleQueue.count;
 
-    // Zamanı gelen editör onaylı zamanlanmış haberler (zaten herkese açık; durum eşitlenir)
-    const due = await prisma.feedPost.updateMany({
+    // Zamanı gelen zamanlanmış haberler: YALNIZCA onay parmak izi hâlâ geçerliyse yayına
+    // geçer; onaydan sonra değişmişse onay geri alınır ve haber incelemeye döner.
+    const due = await prisma.feedPost.findMany({
       where: { status: 'scheduled', deletedAt: null, publishedAt: { lte: new Date() } },
-      data: { status: 'published', editorialStage: 'publish' }
+      select: { id: true },
+      take: 100
     });
-    result.scheduledPublished = due.count;
+    for (const { id } of due) {
+      const revoked = await enforceScheduledApproval(id, 'Yayın anında onay doğrulanamadı');
+      if (revoked) {
+        result.scheduledRevoked += 1;
+        continue;
+      }
+      const flipped = await prisma.feedPost.updateMany({
+        where: { id, status: 'scheduled' },
+        data: { status: 'published', editorialStage: 'publish' }
+      });
+      result.scheduledPublished += flipped.count;
+    }
 
     // Referans: son yayınlar (yayında tekrar edenler yalnızca RAPORLANIR, değiştirilmez)
     const publishedRows = await prisma.feedPost.findMany({
@@ -252,7 +287,7 @@ export async function runDailyFeedAutomation(
       ? { ok: budget.ok, reason: budget.reason, daySpentUsd: budget.daySpentUsd, monthSpentUsd: budget.monthSpentUsd }
       : { ok: false, reason: 'Bütçe durumu okunamadı', daySpentUsd: 0, monthSpentUsd: 0 };
 
-    if (result.budget.ok) {
+    if (result.ai.enabled && result.budget.ok) {
       const pending = await prisma.feedEditorialQueue.findMany({
         where: autoDraftablePendingWhere(daysAgo(CANDIDATE_WINDOW_DAYS)),
         select: { id: true },
@@ -299,7 +334,7 @@ export async function runDailyFeedAutomation(
     if (candDedupe.duplicates.length) await bumpLedger('feed', { duplicates: candDedupe.duplicates.length });
 
     let aiDupes = new Set<string>();
-    if (result.budget.ok && candDedupe.unique.length > 1) {
+    if (result.ai.enabled && result.budget?.ok && candDedupe.unique.length > 1) {
       aiDupes = await aiFindDuplicateIds(
         candDedupe.unique.slice(0, 30).map((c) => ({ id: c.id, title: c.title })),
         [...published].reverse()

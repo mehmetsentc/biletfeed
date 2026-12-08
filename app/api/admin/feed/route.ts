@@ -290,7 +290,7 @@ export async function POST(request: NextRequest) {
 
   if (action === 'daily-automation') {
     const { runDailyFeedAutomation } = await import('@/lib/services/feed-daily-automation');
-    const result = await runDailyFeedAutomation();
+    const result = await runDailyFeedAutomation({ manual: true });
     return NextResponse.json({ success: true, ...result });
   }
 
