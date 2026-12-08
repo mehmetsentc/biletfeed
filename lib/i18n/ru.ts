@@ -171,7 +171,8 @@ export const ru: TranslationKeys = {
     salesClosed: 'Продажи закрыты',
     startingPrice: 'Начальная цена',
     externalCheckoutPrefix: 'Покупка билета завершается на сайте',
-    externalCheckoutSuffix: '.'
+    externalCheckoutSuffix: '.',
+    externalNotSeller: 'BiletFeed не является продавцом этого мероприятия.'
   },
   filters: {
     relevance: 'Релевантность',

@@ -3,7 +3,7 @@ import { isEventEnded } from '@/lib/events/event-ended';
 export { isEventEnded };
 import type { MockEvent } from '@/lib/data/mock-events';
 import type { MockOrganizer } from '@/lib/data/mock-organizers';
-import { getExternalPlatformLabel, isExternalListing } from '@/lib/events/ticket-url';
+import { getExternalPlatformLabel, getSafeExternalTicketUrl, isExternalListing } from '@/lib/events/ticket-url';
 import { getDefaultOgImage } from '@/lib/seo/constants';
 
 export interface BreadcrumbItem {
@@ -69,11 +69,16 @@ export function buildEventSchema(
   const eventUrl = `${siteConfig.url}/etkinlik/${event.slug}`;
   const external = isExternalListing(event);
   const platformLabel = getExternalPlatformLabel(event.externalPlatform);
+  const safeExternalUrl = getSafeExternalTicketUrl(event);
+  // Doğrulanmamış fiyat yapılandırılmış veriye girmez (GÖREV 06.2):
+  // kaynakta fiyat okunamadıysa veya harici kayıtta fiyat 0 ama ücretsiz değilse teklif yok.
+  const priceVerified =
+    !(event.tags ?? []).includes('fiyat-bilinmiyor') && (event.isFree || event.price > 0);
   const organizerSchema = external
     ? {
         '@type': 'Organization' as const,
         name: platformLabel ?? event.organizer,
-        ...(event.externalUrl ? { url: event.externalUrl } : {})
+        ...(safeExternalUrl ? { url: safeExternalUrl } : {})
       }
     : {
         '@type': 'Organization' as const,
@@ -119,12 +124,12 @@ export function buildEventSchema(
         }
       : {}),
     // Sona ermiş etkinlikte satış teklifi yayınlama (Google'da yanlış "satışta" sonucu)
-    ...(isEventEnded(event)
+    ...(isEventEnded(event) || !priceVerified || (external && !safeExternalUrl)
       ? {}
       : {
           offers: {
             '@type': 'Offer',
-            url: eventUrl,
+            url: external ? safeExternalUrl : eventUrl,
             price: event.isFree ? 0 : event.price,
             priceCurrency: event.currency || 'TRY',
             availability: 'https://schema.org/InStock',

@@ -171,7 +171,8 @@ export const en: TranslationKeys = {
     salesClosed: 'Sales closed',
     startingPrice: 'Starting price',
     externalCheckoutPrefix: 'Ticket purchase is completed on the',
-    externalCheckoutSuffix: 'website.'
+    externalCheckoutSuffix: 'website.',
+    externalNotSeller: 'BiletFeed is not the seller of this event.'
   },
   filters: {
     relevance: 'Relevance',

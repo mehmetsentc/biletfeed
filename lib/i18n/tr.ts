@@ -171,7 +171,8 @@ export const tr = {
     salesClosed: 'Satış kapalı',
     startingPrice: 'Başlangıç fiyatı',
     externalCheckoutPrefix: 'Bilet satın alma işlemi',
-    externalCheckoutSuffix: 'sitesinde tamamlanır.'
+    externalCheckoutSuffix: 'sitesinde tamamlanır.',
+    externalNotSeller: 'BiletFeed bu etkinliğin satıcısı değildir.'
   },
   filters: {
     relevance: 'İlgililik',

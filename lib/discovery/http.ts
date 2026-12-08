@@ -1,4 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { hostAllowed, PRIVATE_HOST } from '@/lib/discovery/safe-url';
+
+export { hostAllowed };
 
 /**
  * Keşif motoru için güvenli HTTP katmanı (GÖREV 06.2).
@@ -76,16 +79,6 @@ export function isSourceBudgetExhausted(): boolean {
   const ctx = getSourceContext();
   if (!ctx) return false;
   return Date.now() >= ctx.deadline || !!ctx.signal?.aborted || ctx.health.requests >= ctx.maxRequests;
-}
-
-const PRIVATE_HOST =
-  /^(localhost|.*\.local|.*\.internal|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?|\[?f[cd][0-9a-f]{2}:)/i;
-
-/** Tam eşleşme veya alt alan adı; "bubilet.com.tr.evil.com" / "evilbubilet.com.tr" eşleşmez */
-export function hostAllowed(hostname: string, allowed: readonly string[]): boolean {
-  const h = hostname.toLowerCase().replace(/\.$/, '');
-  if (PRIVATE_HOST.test(h) || /^\d+\.\d+\.\d+\.\d+$/.test(h) || h.includes(':')) return false;
-  return allowed.some((d) => h === d || h.endsWith(`.${d}`));
 }
 
 export function assertSafeUrl(raw: string, allowed: readonly string[] | null): URL {

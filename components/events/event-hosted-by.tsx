@@ -39,7 +39,7 @@ export function EventHostedBy({
               className="rounded-md px-6 sm:ml-auto"
               asChild
             >
-              <a href={externalUrl} target="_blank" rel="noopener noreferrer">
+              <a href={externalUrl} target="_blank" rel="noopener noreferrer nofollow">
                 <ExternalLink className="size-4" />
                 Resmi siteye git
               </a>
@@ -47,9 +47,16 @@ export function EventHostedBy({
           )}
         </div>
         <p className="mt-3 text-sm text-muted-foreground">
-          Bu etkinlik BiletFeed üzerinden değil, {platformLabel} platformunda
-          listelenmektedir.
+          Bu etkinliğin biletleri {platformLabel} üzerinden satılır. BiletFeed bu
+          etkinliğin satıcısı veya organizatörü değildir; ödeme, iade ve bilet
+          teslimi {platformLabel} koşullarına tabidir. Etkinlik bilgileri kaynak
+          platformdan derlenmiştir; satın almadan önce kaynak sitede doğrulayın.
         </p>
+        {!externalUrl && (
+          <p className="mt-2 text-sm text-muted-foreground">
+            Satış bağlantısı doğrulanamadı; lütfen {platformLabel} sitesinde etkinliği arayın.
+          </p>
+        )}
       </section>
     );
   }

@@ -1,3 +1,4 @@
+import { getSafeExternalTicketUrl } from '@/lib/events/ticket-url';
 import { notFound, redirect } from 'next/navigation';
 import { PurchaseEventBar } from '@/components/tickets/purchase/purchase-event-bar';
 import { TicketTierList } from '@/components/tickets/purchase/ticket-tier-list';
@@ -25,8 +26,9 @@ export default async function TicketTierPage({ params }: Props) {
   const ctx = await getTicketPurchaseContext(slug);
   if (!ctx) notFound();
 
-  if (ctx.external && ctx.event.externalUrl) {
-    redirect(ctx.event.externalUrl);
+  if (ctx.external) {
+    // Harici etkinlik: yalnız doğrulanmış satış linkine; yoksa etkinlik sayfası (BiletFeed ödemesi yok)
+    redirect(getSafeExternalTicketUrl(ctx.event) ?? `/etkinlik/${ctx.event.slug}`);
   }
 
   const { event, ticketTypes, seatPlan, soldSeatIds } = ctx;

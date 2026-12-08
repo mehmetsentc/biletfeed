@@ -172,7 +172,8 @@ export const de: TranslationKeys = {
     salesClosed: 'Verkauf geschlossen',
     startingPrice: 'Startpreis',
     externalCheckoutPrefix: 'Der Ticketkauf wird auf der Website von',
-    externalCheckoutSuffix: 'abgeschlossen.'
+    externalCheckoutSuffix: 'abgeschlossen.',
+    externalNotSeller: 'BiletFeed ist nicht der Verkäufer dieser Veranstaltung.'
   },
   filters: {
     relevance: 'Relevanz',

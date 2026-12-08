@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { CalendarDays, Clock3, MapPin, Tag } from 'lucide-react';
 import {
   formatEventDateLong,
@@ -6,7 +5,7 @@ import {
 } from '@/lib/data/mock-events';
 import { formatEventTimeDisplay } from '@/lib/datetime/istanbul';
 import { getEventPlatformTheme } from '@/lib/events/platform-theme';
-import { isExternalListing } from '@/lib/events/ticket-url';
+import { getSafeExternalTicketUrl, isExternalListing } from '@/lib/events/ticket-url';
 import { getServerTranslations } from '@/lib/i18n/server';
 import { EventCoverMedia } from '@/components/events/event-cover-media';
 import { EventDetailActions } from '@/components/events/event-detail-actions';
@@ -31,6 +30,7 @@ export async function EventDetailHeader({
   const { t } = await getServerTranslations();
   const theme = getEventPlatformTheme(event);
   const external = isExternalListing(event);
+  const safeTicketUrl = getSafeExternalTicketUrl(event);
   const locationLine = isOnline
     ? t.events.onlineEvent
     : [event.venue, event.city].filter(Boolean).join(', ');
@@ -106,18 +106,18 @@ export async function EventDetailHeader({
             </div>
           </div>
 
-          {external && event.externalUrl && (
+          {external && safeTicketUrl && (
             <p className="text-xs text-muted-foreground">
               {t.events.externalCheckoutPrefix}{' '}
-              <Link
-                href={event.externalUrl}
+              <a
+                href={safeTicketUrl}
                 target="_blank"
-                rel="noopener noreferrer"
+                rel="noopener noreferrer nofollow"
                 className="font-medium text-foreground underline-offset-2 hover:underline"
               >
                 {theme.label}
-              </Link>{' '}
-              {t.events.externalCheckoutSuffix}
+              </a>{' '}
+              {t.events.externalCheckoutSuffix} {t.events.externalNotSeller}
             </p>
           )}
         </div>

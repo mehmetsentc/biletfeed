@@ -14,7 +14,7 @@ import { EventPreviewBanner } from '@/components/events/event-preview-banner';
 import { Badge } from '@/components/ui/badge';
 import { filterPublicEventTags } from '@/lib/events/public-tags';
 import { isUpcomingEvent } from '@/lib/events/upcoming';
-import { isExternalListing } from '@/lib/events/ticket-url';
+import { getSafeExternalTicketUrl, isExternalListing } from '@/lib/events/ticket-url';
 import { JsonLd } from '@/lib/seo/json-ld';
 import { createEventMetadata } from '@/lib/seo/metadata';
 import {
@@ -188,7 +188,7 @@ export default async function EventDetailPage({ params }: EventDetailPageProps) 
                 {externalListing ? (
                   <EventHostedBy
                     platformLabel={event.organizer}
-                    externalUrl={event.externalUrl}
+                    externalUrl={getSafeExternalTicketUrl(event) ?? undefined}
                   />
                 ) : (
                   organizer && (
@@ -206,7 +206,7 @@ export default async function EventDetailPage({ params }: EventDetailPageProps) 
             {externalListing ? (
               <EventHostedBy
                 platformLabel={event.organizer}
-                externalUrl={event.externalUrl}
+                externalUrl={getSafeExternalTicketUrl(event) ?? undefined}
               />
             ) : (
               organizer && (
