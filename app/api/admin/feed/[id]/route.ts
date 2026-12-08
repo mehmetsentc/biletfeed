@@ -7,6 +7,7 @@ import { isMissingFeedCoverImage } from '@/lib/feed/constants';
 import { normalizeCoverImageUrl } from '@/lib/images/normalize-remote-image';
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { zodErrorMessage } from '@/lib/api/zod-validation';
+import { validateFeedMediaUrl } from '@/lib/feed/embed';
 
 const mediaSchema = z.object({
   type: z.enum(['image', 'video', 'embed', 'reel']),
@@ -14,6 +15,10 @@ const mediaSchema = z.object({
   thumbnail: z.string().url().optional().nullable(),
   alt: z.string().max(200).optional().nullable(),
   caption: z.string().max(500).optional().nullable()
+}).superRefine((m, ctx) => {
+  // Gömme yalnızca izinli platform oynatıcısı; harici video dosyası hotlink edilmez
+  const problem = validateFeedMediaUrl(m.type, m.url);
+  if (problem) ctx.addIssue({ code: 'custom', message: problem, path: ['url'] });
 });
 
 const updateSchema = z.object({

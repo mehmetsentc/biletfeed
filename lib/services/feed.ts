@@ -405,6 +405,14 @@ export async function getFeedPostBySlug(slug: string): Promise<FeedPostDetail | 
         caption: m.caption
       })),
       relatedPosts,
+      editorial: (() => {
+        const m = readAiMetadata(row.aiMetadata);
+        return {
+          aiAssisted: Boolean(row.aiProvider),
+          editorApproved: typeof m.approvedBy === 'string' && m.approvedBy.length > 0,
+          lastUpdateAt: typeof m.lastUpdateAt === 'string' ? m.lastUpdateAt : null
+        };
+      })(),
       seo: (row.seo as {
         title?: string;
         description?: string;

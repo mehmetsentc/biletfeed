@@ -22,6 +22,7 @@ import { isMissingFeedCoverImage } from '@/lib/feed/constants';
 import { normalizeCoverImageUrl } from '@/lib/images/normalize-remote-image';
 import { FeedPostType, FeedPostStatus } from '@prisma/client';
 import { zodErrorMessage } from '@/lib/api/zod-validation';
+import { validateFeedMediaUrl } from '@/lib/feed/embed';
 
 const createSchema = z.object({
   action: z.literal('create'),
@@ -59,6 +60,9 @@ const createSchema = z.object({
         thumbnail: z.string().url().optional().nullable(),
         alt: z.string().max(200).optional().nullable(),
         caption: z.string().max(500).optional().nullable()
+      }).superRefine((m, ctx) => {
+        const problem = validateFeedMediaUrl(m.type, m.url);
+        if (problem) ctx.addIssue({ code: 'custom', message: problem, path: ['url'] });
       })
     )
     .optional(),

@@ -10,6 +10,7 @@ import { resolveFeedEventSlug } from '@/lib/feed/resolve-event-link';
 import { formatFeedSourceLabel } from '@/lib/feed/source-display';
 import { sanitizeFeedTags } from '@/lib/feed/tags';
 import type { FeedPostDetail } from '@/lib/feed/types';
+import { isOwnHostedVideo, SAFE_IFRAME_ALLOW, SAFE_IFRAME_SANDBOX, toSafeEmbed } from '@/lib/feed/embed';
 
 function GalleryFigure({
   item
@@ -19,22 +20,44 @@ function GalleryFigure({
   return (
     <figure className="overflow-hidden rounded-xl border border-border bg-muted/30">
       <div className="relative aspect-video overflow-hidden">
-        {item.type === 'video' ? (
-          <video
-            src={item.url}
-            controls
-            className="size-full object-cover"
-            poster={item.thumbnail ?? undefined}
-          />
-        ) : item.type === 'embed' ? (
-          <iframe
-            src={item.url}
-            title={item.alt ?? 'Video'}
-            className="size-full border-0"
-            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-            allowFullScreen
-          />
-        ) : (
+        {(() => {
+          // Yalnızca izinli platform oynatıcıları (YouTube nocookie / Vimeo / Spotify);
+          // kendi depomuz dışındaki video dosyaları oynatılmaz (indirme/hotlink yok).
+          const embed = item.type === 'image' ? null : toSafeEmbed(item.url);
+          if (embed) {
+            return (
+              <iframe
+                src={embed.embedUrl}
+                title={item.alt ?? 'Video'}
+                className="size-full border-0"
+                loading="lazy"
+                referrerPolicy="strict-origin-when-cross-origin"
+                sandbox={SAFE_IFRAME_SANDBOX}
+                allow={SAFE_IFRAME_ALLOW}
+                allowFullScreen
+              />
+            );
+          }
+          if (item.type === 'video' && isOwnHostedVideo(item.url)) {
+            return (
+              <video
+                src={item.url}
+                controls
+                preload="metadata"
+                className="size-full object-cover"
+                poster={item.thumbnail ?? undefined}
+              />
+            );
+          }
+          if (item.type !== 'image') {
+            return (
+              <div className="flex size-full items-center justify-center p-4 text-center text-sm text-muted-foreground">
+                Bu medya güvenli oynatıcı listesinde değil.
+              </div>
+            );
+          }
+          return null;
+        })() ?? (
           <Image src={item.url} alt={item.alt ?? ''} fill className="object-cover" unoptimized />
         )}
       </div>
@@ -159,6 +182,24 @@ export function FeedArticleView({ post }: { post: FeedPostDetail }) {
       </div>
 
       <footer className="mt-12 space-y-6 border-t border-border pt-8">
+        {/* Editoryal şeffaflık: AI destekli içerik açıkça belirtilir */}
+        <p className="text-sm text-muted-foreground" data-testid="feed-editorial-note">
+          {post.editorial.aiAssisted
+            ? post.editorial.editorApproved
+              ? 'Bu haber BiletFeed editoryal ekibi tarafından AI desteğiyle hazırlanmış ve editör onayıyla yayımlanmıştır.'
+              : 'Bu haber BiletFeed editoryal ekibi tarafından AI desteğiyle hazırlanmıştır.'
+            : 'Bu haber BiletFeed editoryal ekibi tarafından hazırlanmıştır.'}
+          {post.editorial.lastUpdateAt ? (
+            <>
+              {' '}
+              Son güncelleme:{' '}
+              <time dateTime={post.editorial.lastUpdateAt}>
+                {new Date(post.editorial.lastUpdateAt).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' })}
+              </time>
+              .
+            </>
+          ) : null}
+        </p>
         {source.label && (
           <p className="text-sm text-muted-foreground">
             <span className="font-medium text-foreground/80">Kaynak</span>
