@@ -122,7 +122,8 @@ suite('feed haber motoru (gerçek PostgreSQL)', () => {
       data: {
         sourceUrl: 'https://example.org/haber/ornek-grup-istanbul',
         sourceTitle: 'Örnek Grup İstanbul konseri açıklandı',
-        sourceSnippet: 'Örnek Grup İstanbul’da konser verecek. Biletler yakında satışta.',
+        sourceSnippet:
+          'Örnek Grup İstanbul’da konser verecek. Grup yeni albümünün ardından hayranlarıyla buluşacağını duyurdu ve konserin ayrıntılarının önümüzdeki günlerde paylaşılacağını belirtti. Açıklamada konserin grubun yılın ilk büyük sahne performansı olacağı da vurgulandı. Biletler yakında satışta.',
         sourceName: 'IT Basın',
         contentHash: `it07-${Date.now()}`,
         status: 'pending',
@@ -130,6 +131,7 @@ suite('feed haber motoru (gerçek PostgreSQL)', () => {
         aiAnalysis: {
           sourceId: 'it-press',
           license: 'facts_only',
+          rights: { autoFetch: true, metadata: true, aiProcessing: true, originalArticle: true },
           scope: { verdict: 'in_scope', score: 4, categories: ['konser'], reason: 'test' }
         }
       }
@@ -175,12 +177,12 @@ suite('feed haber motoru (gerçek PostgreSQL)', () => {
           contentHash: `it07-${license}-${Date.now()}-${n}`,
           status: 'pending',
           stage: 'discovery',
-          aiAnalysis: { sourceId: 'it', license }
+          aiAnalysis: { sourceId: 'it', license, rights: { aiProcessing: true, originalArticle: true } }
         }
       });
     const blocked = await mk('not_permitted', 1);
     const signal = await mk('unverified', 2);
-    expect((await processEditorialQueueItem(blocked.id)).skipped).toMatch(/izni yok/);
+    expect((await processEditorialQueueItem(blocked.id)).skipped).toMatch(/hakları/);
     expect((await processEditorialQueueItem(signal.id)).skipped).toMatch(/Sinyal/);
   });
 
@@ -199,11 +201,174 @@ suite('feed haber motoru (gerçek PostgreSQL)', () => {
         publishedAt: future
       }
     });
-    const visibleNow = await prisma.feedPost.count({ where: { id: p.id, ...publishedWithImageWhere() } });
-    const visibleLater = await prisma.feedPost.count({
-      where: { id: p.id, ...publishedWithImageWhere(new Date(future.getTime() + 1000)) }
+    const later = new Date(future.getTime() + 1000);
+    const count = (at?: Date) => prisma.feedPost.count({ where: { id: p.id, ...publishedWithImageWhere(at) } });
+    // GÖREV 07.1: onay kaydı (approvedBy + approvalFingerprint) olmayan zamanlanmış haber hiç görünmez
+    expect(await count(later)).toBe(0);
+    await prisma.feedPost.update({
+      where: { id: p.id },
+      data: { aiMetadata: { approvedBy: 'it-admin', approvalFingerprint: 'abc' } }
     });
-    expect(visibleNow).toBe(0);
-    expect(visibleLater).toBe(1);
+    expect(await count()).toBe(0);
+    expect(await count(later)).toBe(1);
+    // Yalnızca approvedBy yetmez
+    await prisma.feedPost.update({ where: { id: p.id }, data: { aiMetadata: { approvedBy: 'it-admin' } } });
+    expect(await count(later)).toBe(0);
+  });
+
+  it('GÖREV 07.1: zamanlanmış onay önemli değişiklikte düşer; istemci onay alanı yazamaz', async () => {
+    const { scheduleFeedPost } = await import('@/lib/services/feed-editorial-actions');
+    const { updateAdminFeedPost, enforceScheduledApproval } = await import('@/lib/services/feed');
+    const p = await prisma.feedPost.create({
+      data: {
+        slug: `it07-approval-${Date.now()}`,
+        title: 'Onay testi',
+        summary: 'Özet',
+        content: 'İçerik metni',
+        contentType: 'concert_news',
+        coverImage: 'https://biletfeed.com/brand/test-cover.png',
+        status: 'review',
+        aiProvider: 'openai'
+      }
+    });
+    const when = new Date(Date.now() + 3_600_000);
+    await scheduleFeedPost(p.id, when, 'it-admin');
+    let row = await prisma.feedPost.findUniqueOrThrow({ where: { id: p.id } });
+    expect(row.status).toBe('scheduled');
+    const meta = row.aiMetadata as Record<string, unknown>;
+    expect(meta.approvedBy).toBe('it-admin');
+    expect(typeof meta.approvalFingerprint).toBe('string');
+
+    // Değişiklik yoksa onay geçerli kalır
+    expect(await enforceScheduledApproval(p.id, 'test')).toBe(false);
+
+    // İstemci onay alanını taklit edemez; başlık değişince onay düşer
+    await updateAdminFeedPost(p.id, {
+      title: 'Onay testi — değişti',
+      aiMetadata: { approvedBy: 'sahte', approvalFingerprint: 'sahte', note: 'ok' }
+    } as never);
+    row = await prisma.feedPost.findUniqueOrThrow({ where: { id: p.id } });
+    const after = row.aiMetadata as Record<string, unknown>;
+    expect(row.status).toBe('review');
+    expect(row.publishedAt).toBeNull();
+    expect(after.approvedBy).toBeUndefined();
+    expect(after.approvalFingerprint).toBeUndefined();
+    expect(after.approvalRevokedReason).toBeTruthy();
+    expect(after.note).toBe('ok');
+  });
+
+  it('GÖREV 07.1: AI bütçe rezervasyonu eşzamanlı çağrılarda limiti aşmaz', async () => {
+    const { reserveAiBudget, ledgerKeys, parseLedger, AiBudgetExceededError } = await import('@/lib/ai/usage');
+    await prisma.platformSetting.deleteMany({ where: { key: { startsWith: 'ai_usage:feed:' } } });
+    // gpt-4o-mini: 3000 karakter ≈ 1000 girdi token + 1000 çıktı → ~0.00075 USD; limit 0.01 USD → en fazla 13 çağrı
+    const env = { FEED_AI_DAILY_BUDGET_USD: '0.01', FEED_AI_MONTHLY_BUDGET_USD: '15' };
+    const results = await Promise.allSettled(
+      Array.from({ length: 40 }, () => reserveAiBudget('feed', { model: 'gpt-4o-mini', promptChars: 3000, maxTokens: 1000 }, env))
+    );
+    const ok = results.filter((r) => r.status === 'fulfilled') as PromiseFulfilledResult<number>[];
+    const rejected = results.filter((r) => r.status === 'rejected') as PromiseRejectedResult[];
+    expect(ok.length).toBeGreaterThan(0);
+    expect(rejected.length).toBeGreaterThan(0);
+    expect(rejected.every((r) => r.reason instanceof AiBudgetExceededError)).toBe(true);
+    const per = ok[0].value;
+    expect(ok.length * per).toBeLessThanOrEqual(10_000);
+    const day = await prisma.platformSetting.findUnique({ where: { key: ledgerKeys('feed').day } });
+    const counters = parseLedger(day?.value);
+    expect(counters.costMicroUsd).toBe(ok.length * per);
+    expect(counters.costMicroUsd).toBeLessThanOrEqual(10_000);
+    expect(counters.reservations).toBe(ok.length);
+  });
+
+  it('GÖREV 07.1: başarısız AI çağrısında tahmini maliyet defterde kalır', async () => {
+    const { reserveAiBudget, recordAiCall, ledgerKeys, parseLedger } = await import('@/lib/ai/usage');
+    await prisma.platformSetting.deleteMany({ where: { key: { startsWith: 'ai_usage:feed:' } } });
+    const est = await reserveAiBudget('feed', { model: 'gpt-4o-mini', promptChars: 3000, maxTokens: 1000 });
+    await recordAiCall({ scope: 'feed', model: 'gpt-4o-mini', usage: null, promptChars: 3000, failed: true, reservedMicro: est });
+    const day = parseLedger((await prisma.platformSetting.findUnique({ where: { key: ledgerKeys('feed').day } }))?.value);
+    expect(day.costMicroUsd).toBe(est);
+    expect(day.failures).toBe(1);
+    expect(day.usageUnknown).toBe(1);
+    // Başarılı çağrı gerçek maliyete göre düzeltilir
+    const est2 = await reserveAiBudget('feed', { model: 'gpt-4o-mini', promptChars: 3000, maxTokens: 1000 });
+    await recordAiCall({
+      scope: 'feed',
+      model: 'gpt-4o-mini',
+      usage: { inputTokens: 100, outputTokens: 50 },
+      promptChars: 3000,
+      maxTokens: 1000,
+      reservedMicro: est2
+    });
+    const day2 = parseLedger((await prisma.platformSetting.findUnique({ where: { key: ledgerKeys('feed').day } }))?.value);
+    expect(day2.costMicroUsd).toBe(est + Math.ceil((100 * 0.15 + 50 * 0.6)));
+  });
+
+  it('GÖREV 07.1: kuyruk öğesi atomik sahiplenilir; yarıda kalan öğe güvenle kurtarılır', async () => {
+    const { processEditorialQueueItem, recoverStuckQueueItems, MAX_QUEUE_ATTEMPTS } = await import('@/lib/services/feed-editorial');
+    const aiEditor = await import('@/lib/feed/ai-editor');
+    const rewrite = vi.mocked(aiEditor.rewriteDiscoveryItem);
+    rewrite.mockClear();
+    const q = await prisma.feedEditorialQueue.create({
+      data: {
+        sourceUrl: `https://example.org/haber/claim-${Date.now()}`,
+        sourceTitle: 'Örnek Grup İzmir konseri açıklandı',
+        sourceSnippet: Array(40).fill('olgu').join(' '),
+        sourceName: 'IT',
+        contentHash: `it07-claim-${Date.now()}`,
+        status: 'pending',
+        stage: 'discovery',
+        aiAnalysis: { sourceId: 'it', license: 'facts_only', rights: { autoFetch: true, metadata: true, aiProcessing: true, originalArticle: true }, scope: { verdict: 'in_scope', score: 4, categories: ['konser'], reason: 't' } }
+      }
+    });
+    const [a, b] = await Promise.all([processEditorialQueueItem(q.id), processEditorialQueueItem(q.id)]);
+    const produced = [a, b].filter((r) => r.postId);
+    expect(produced.length).toBe(1);
+    expect(rewrite).toHaveBeenCalledTimes(1);
+    const postId = produced[0].postId!;
+    await prisma.feedPost.update({ where: { id: postId }, data: { slug: `it07-claim-${postId}` } });
+
+    // Yarıda kalmış öğe: deneme hakkı varsa pending, yoksa failed
+    const stuck = await prisma.feedEditorialQueue.create({
+      data: {
+        sourceUrl: `https://example.org/haber/stuck-${Date.now()}`,
+        sourceTitle: 'Yarıda kalan',
+        contentHash: `it07-stuck-${Date.now()}`,
+        status: 'processing',
+        aiAnalysis: { attempts: 1 }
+      }
+    });
+    const exhausted = await prisma.feedEditorialQueue.create({
+      data: {
+        sourceUrl: `https://example.org/haber/exh-${Date.now()}`,
+        sourceTitle: 'Hakkı bitmiş',
+        contentHash: `it07-exh-${Date.now()}`,
+        status: 'processing',
+        aiAnalysis: { attempts: MAX_QUEUE_ATTEMPTS }
+      }
+    });
+    const later = new Date(Date.now() + 16 * 60_000);
+    const rec = await recoverStuckQueueItems(later);
+    expect(rec.requeued).toBeGreaterThanOrEqual(1);
+    expect(rec.failed).toBeGreaterThanOrEqual(1);
+    expect((await prisma.feedEditorialQueue.findUniqueOrThrow({ where: { id: stuck.id } })).status).toBe('pending');
+    expect((await prisma.feedEditorialQueue.findUniqueOrThrow({ where: { id: exhausted.id } })).status).toBe('failed');
+  });
+
+  it('GÖREV 07.1: yetersiz kaynak bilgisiyle otomatik AI taslağı üretilmez', async () => {
+    const { processEditorialQueueItem } = await import('@/lib/services/feed-editorial');
+    const q = await prisma.feedEditorialQueue.create({
+      data: {
+        sourceUrl: `https://example.org/haber/short-${Date.now()}`,
+        sourceTitle: 'Kısa bir duyuru yapıldı',
+        sourceSnippet: 'Çok kısa.',
+        sourceName: 'IT',
+        contentHash: `it07-short-${Date.now()}`,
+        status: 'pending',
+        aiAnalysis: { sourceId: 'it', license: 'facts_only', rights: { autoFetch: true, metadata: true, aiProcessing: true, originalArticle: true } }
+      }
+    });
+    expect((await processEditorialQueueItem(q.id)).skipped).toMatch(/yetersiz/);
+    const row = await prisma.feedEditorialQueue.findUniqueOrThrow({ where: { id: q.id } });
+    expect(row.status).toBe('pending');
+    expect((row.aiAnalysis as Record<string, unknown>).signalOnly).toBe(true);
   });
 });
