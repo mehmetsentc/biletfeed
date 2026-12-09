@@ -22,6 +22,7 @@ import { readStoredGoogleAuthError } from '@/components/auth/google-auth-init';
 import { readStoredAppleAuthError } from '@/components/auth/apple-auth-init';
 import { AppleSignInButton } from '@/components/auth/apple-sign-in-button';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 export function LoginForm() {
   const t = useTranslations();
   const { signIn, signInWithGoogle, signInWithApple, isConfigured, firebaseUser, loading: authLoading, sessionError } =
@@ -143,7 +144,7 @@ export function LoginForm() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <form {...SAFE_FORM_PROPS} onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="email">{t.auth.email}</Label>
             <Input

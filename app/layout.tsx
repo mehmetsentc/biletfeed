@@ -9,6 +9,8 @@ import { SiteTracker } from '@/components/analytics/site-tracker';
 import { InstallAppBanner } from '@/components/install-app-banner';
 import { Providers } from '@/components/providers';
 import { ThemeInitScript } from '@/components/theme/theme-init-script';
+import { FormGuardScript } from '@/components/forms/form-guard-script';
+import { FormHydrationMarker } from '@/components/forms/form-hydration-marker';
 import { brandAssetUrl, brandLogos } from '@/lib/config/brand-theme';
 import { APPLE_APP_STORE_NUMERIC_ID } from '@/lib/config/mobile-app';
 import { siteConfig } from '@/lib/config/site';
@@ -73,6 +75,7 @@ export default async function RootLayout({
     <html lang={LOCALE_HTML_LANG[locale]} suppressHydrationWarning>
       <head>
         <ThemeInitScript />
+        <FormGuardScript />
       </head>
       <body className={`${GeistSans.variable} ${inter.variable} font-sans antialiased`}>
         <CapacitorSplashOverlay />
@@ -85,6 +88,7 @@ export default async function RootLayout({
         <Suspense fallback={null}>
           <SiteTracker />
         </Suspense>
+        <FormHydrationMarker />
         <AppSpeedInsights />
         <GoogleAnalytics />
       </body>

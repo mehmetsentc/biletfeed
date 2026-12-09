@@ -29,6 +29,7 @@ import type { AdminFeedPostEditor, FeedMediaInput } from '@/lib/services/feed';
 import type { FeedPostStatus, FeedPostType } from '@prisma/client';
 import { adminHref, getSiteUrl } from '@/lib/config/domain';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 type CategoryOption = { id: string; slug: string; name: string };
 
 type AiDraftMeta = {
@@ -446,7 +447,7 @@ export function FeedEditorForm(props: FeedEditorFormProps) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="mx-auto max-w-3xl space-y-8">
+    <form {...SAFE_FORM_PROPS} onSubmit={handleSubmit} className="mx-auto max-w-3xl space-y-8">
       {/* AI Editör */}
       <section className="space-y-3 rounded-xl border border-primary/30 bg-primary/5 p-5">
         <div className="flex items-center gap-2">
