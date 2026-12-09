@@ -99,6 +99,22 @@ Dry-run mutabakat kapsamı: yukarıdaki 31 ödenmiş, 3 iade edilmiş ve 1 "ipta
 - G02 önce, G03 ayrı sürümde ve dry-run ile başlayacak.
 - Eksik önkoşullar: P0 rotasyonu, gerçek sandbox kanıtı, nihai onay.
 
+## 4b. Ödeme sayfası — gerçek tarayıcı etkileşimi (LOCAL PASS) ve bulunan hata
+
+Yerel PostgreSQL + main kodu (`bfdd394`) + gerçek Chromium (390×844 mobil). Ödeme sağlayıcısı yok (`mock`); gerçek ödeme değildir.
+
+| Adım | Sonuç |
+|---|---|
+| Hydration | React bileşenleri bağlandı, `pageerror` 0 |
+| Boş gönderim | 3 zorunlu alan (ad, telefon, e-posta) tarayıcı doğrulamasıyla engellendi, istek gitmedi |
+| "Kurumsal fatura istiyorum" | Açınca şirket unvanı, 10 haneli VKN ve vergi dairesi alanları geliyor (6 → 9 alan), kapatınca geri gidiyor |
+| Geçersiz kupon | `POST /api/coupons/validate` → "Geçersiz veya süresi dolmuş kupon" |
+| Dolu gönderim (anonim) | `POST /api/orders/checkout` 200 → `pending` 100 TL sipariş + ödeme işlem sayfasına yönlendirme; aynı bilgilerle tekrar gönderimde **aynı sipariş** döndü (çift sipariş yok) |
+
+**Bulunan hata (production'da da var):** Şehir çerezi olmayan ve konumu tespit edilemeyen ziyaretçi ödeme sayfasına doğrudan gelirse (paylaşılan link, reklam), çerez penceresinden sonra **kapatılamayan** şehir penceresi açılıyor; şehir seçilince kullanıcı `/etkinlikler?sehir=…` sayfasına atılıyor ve ödeme formu kayboluyor. Düzeltme: `fix/launch-05-city-picker-checkout` (`d830f9e`), main üzerinde; otomatik açılan seçimde sayfada kalınıyor, kullanıcının açtığı seçimde mevcut davranış korunuyor. Önce/sonra gerçek Chromium ile doğrulandı. tsc temiz, 523 test. Migration yok. Staging'e merge edildi (`2c797ec`). **Production release onayınızı bekliyor.**
+
+Not (düzeltilmedi, karar sizde): ilk ziyarette ödeme sayfasında art arda üç pencere açılıyor: çerez onayı, şehir seçimi, bildirim izni. Bildirim izni isteğinin ödeme sayfalarında gösterilmemesi önerilir.
+
 ## 5. Kullanıcı işlemleri (tek tablo)
 
 | # | İşlem | Nerede | Neyi açar |
@@ -111,7 +127,7 @@ Dry-run mutabakat kapsamı: yukarıdaki 31 ödenmiş, 3 iade edilmiş ve 1 "ipta
 | 6 | 26 planlı hakediş (67.191,70 TL): sistem dışında ödendi mi? | Banka kayıtları | Tarihsel finans sınıflandırması |
 | 7 | Komisyon/fatura modeli kararları (§7) | Mali müşavir | Paraşüt fatura kalemleri |
 | 8 | Pilot organizatörün doğrulanmış şirket bilgileri ve MERSİS belgesi | — | Kriter 16, §8 |
-| 9 | Sürüm onayları: `fix/launch-04-preview-email-allowlist`, `fix/launch-05-preview-provider-guards` (migration yok, production davranışı değişmiyor) | — | Preview korumaları main'e girer |
+| 9 | Sürüm onayları: `fix/launch-04-preview-email-allowlist`, `fix/launch-05-preview-provider-guards` (migration yok, production davranışı değişmiyor) ve `fix/launch-05-city-picker-checkout` (alıcıyı ödeme sayfasından koparan hata) | — | Preview korumaları main'e girer |
 | 10 | Gerçek mobil cihazla QR/Auth testi için bağlı cihaz | — | Kriter 3, 11–13 |
 
 Bekleyen onaylar: P0 paketi (yöntem onaylı; production adımları token ile yürütülecek), G02 production migration (ayrıca), G03 (ayrı sürüm), canlı satış (nihai).
