@@ -10,6 +10,7 @@ import { EventHostedBy } from '@/components/events/event-hosted-by';
 import { EventMobileTicketBar } from '@/components/events/event-mobile-ticket-bar';
 import { EventTabletTicketBar } from '@/components/events/event-tablet-ticket-bar';
 import { EventDetailHeader } from '@/components/events/event-detail-header';
+import { EventScheduleNotice } from '@/components/events/event-schedule-notice';
 import { EventPreviewBanner } from '@/components/events/event-preview-banner';
 import { Badge } from '@/components/ui/badge';
 import { filterPublicEventTags } from '@/lib/events/public-tags';
@@ -110,6 +111,8 @@ export default async function EventDetailPage({ params }: EventDetailPageProps) 
           {isPreview && previewKind && (
             <EventPreviewBanner kind={previewKind} />
           )}
+
+          <EventScheduleNotice event={event} />
 
           <EventDetailHeader
             event={event}

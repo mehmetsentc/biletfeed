@@ -77,6 +77,20 @@ export function OrganizerAdminPanel({
     }
   }
 
+  async function setVerified(id: string, verified: boolean) {
+    setLoading(id);
+    try {
+      const res = await fetch(`/api/admin/organizers/${id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ verified })
+      });
+      if (res.ok) setList((prev) => prev.map((o) => (o.id === id ? { ...o, verified } : o)));
+    } finally {
+      setLoading(null);
+    }
+  }
+
   async function saveCommission(id: string, rate: number | null) {
     setLoading(id);
     try {
@@ -247,6 +261,16 @@ export function OrganizerAdminPanel({
                         <Clock className="size-3" /> Beklet
                       </Button>
                     )}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-7 gap-1 px-2 text-xs"
+                      disabled={loading === org.id}
+                      title="Ücretli satış onayı için işletme doğrulaması (belge/sözleşme kontrolü sonrası)"
+                      onClick={() => void setVerified(org.id, !org.verified)}
+                    >
+                      {org.verified ? 'Doğrulamayı kaldır' : 'İşletme doğrulandı'}
+                    </Button>
                     {org.status !== 'suspended' && (
                       <Button
                         size="sm"

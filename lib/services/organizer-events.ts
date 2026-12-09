@@ -1,4 +1,9 @@
 import type { EventStatus, EventType } from '@prisma/client';
+import { logAccountingAudit } from '@/lib/accounting/audit';
+import {
+  getOrganizerSalesReadiness,
+  salesNotReadyMessage
+} from '@/lib/services/organizer-sales-readiness';
 import { randomUUID } from 'crypto';
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { slugify, uniqueSlug } from '@/lib/utils/slug';
@@ -104,6 +109,8 @@ export type CreateOrganizerEventSeriesInput = Omit<
 export interface UpdateOrganizerEventInput extends OrganizerEventExtras {
   organizerId: string;
   eventId: string;
+  /** İptal/erteleme audit kaydı için işlemi yapan kullanıcı */
+  actorUserId?: string | null;
   title?: string;
   description?: string;
   categorySlug?: string;
@@ -550,7 +557,28 @@ export async function updateOrganizerEvent(input: UpdateOrganizerEventInput) {
     extrasData.seo = { ...existingSeo, ...built.seo };
   }
 
-  return prisma.$transaction(async (tx) => {
+  // Ücretsiz/ücretli geçiş: yayında veya onaylı bir etkinliğe sonradan ücretli bilet
+  // eklenmesi onay adımını atlamasın — organizatör satışa hazır değilse reddedilir.
+  const hadPaidTickets = event.ticketTypes.some((t) => t.price > 0 && !t.invitationOnly);
+  const willHavePaidTickets =
+    input.ticketCategories !== undefined
+      ? !(input.isFree ?? event.isFree) &&
+        input.ticketCategories.some((cat) => {
+          const fields = resolveTicketTypeCreateFields({ ...cat, name: cat.name ?? '' });
+          return !fields.invitationOnly && fields.price > 0;
+        })
+      : hadPaidTickets;
+  const targetStatus = input.status ?? event.status;
+  if (!hadPaidTickets && willHavePaidTickets && targetStatus === 'published') {
+    const readiness = await getOrganizerSalesReadiness(input.organizerId);
+    if (!readiness.ready) throw new Error(salesNotReadyMessage(readiness.missing));
+  }
+
+  const dateChanged =
+    (input.startDate && input.startDate.getTime() !== event.startDate.getTime()) ||
+    (input.endDate && input.endDate.getTime() !== event.endDate.getTime());
+
+  const result = await prisma.$transaction(async (tx) => {
     const updated = await tx.event.update({
       where: { id: input.eventId },
       data: {
@@ -655,12 +683,87 @@ export async function updateOrganizerEvent(input: UpdateOrganizerEventInput) {
       }
     });
   });
+
+  await recordEventScheduleChange({
+    eventId: input.eventId,
+    actorUserId: input.actorUserId ?? null,
+    before: { status: event.status, startDate: event.startDate, endDate: event.endDate },
+    after: { status: result.status, startDate: result.startDate, endDate: result.endDate },
+    dateChanged: Boolean(dateChanged)
+  });
+
+  return result;
+}
+
+type ScheduleSnapshot = { status: string; startDate: Date; endDate: Date };
+
+/**
+ * İptal ve erteleme izlenebilirliği (migration yok): satılmış bileti olan
+ * etkinlikte iptal ya da tarih değişikliği denetim kaydına yazılır; tarih
+ * değişikliğinde önceki tarih etkinlik `seo.scheduleHistory` alanında saklanır ve
+ * etkinlik sayfasında müşteriye eski/yeni tarih olarak gösterilir.
+ * Müşteri bildirimi ve iade otomatik başlatılmaz (manuel prosedür).
+ */
+export async function recordEventScheduleChange(params: {
+  eventId: string;
+  actorUserId: string | null;
+  before: ScheduleSnapshot;
+  after: ScheduleSnapshot;
+  dateChanged: boolean;
+}) {
+  const cancelled = params.before.status !== 'cancelled' && params.after.status === 'cancelled';
+  if (!cancelled && !params.dateChanged) return;
+
+  const [paidOrders, activeTickets] = await Promise.all([
+    prisma.order.count({ where: { eventId: params.eventId, status: 'paid' } }),
+    prisma.purchasedTicket.count({
+      where: { eventId: params.eventId, deletedAt: null, status: { in: ['VALID', 'USED'] } }
+    })
+  ]);
+  if (paidOrders === 0 && activeTickets === 0) return;
+
+  if (params.dateChanged) {
+    const row = await prisma.event.findUnique({ where: { id: params.eventId }, select: { seo: true } });
+    const seo =
+      row?.seo && typeof row.seo === 'object' && !Array.isArray(row.seo)
+        ? (row.seo as Record<string, unknown>)
+        : {};
+    const history = Array.isArray(seo.scheduleHistory) ? seo.scheduleHistory : [];
+    await prisma.event.update({
+      where: { id: params.eventId },
+      data: {
+        seo: {
+          ...seo,
+          scheduleHistory: [
+            ...history,
+            {
+              fromStart: params.before.startDate.toISOString(),
+              fromEnd: params.before.endDate.toISOString(),
+              toStart: params.after.startDate.toISOString(),
+              toEnd: params.after.endDate.toISOString(),
+              changedAt: new Date().toISOString()
+            }
+          ].slice(-10)
+        }
+      }
+    });
+  }
+
+  await logAccountingAudit({
+    action: cancelled ? 'event.cancelled' : 'event.rescheduled',
+    entityType: 'event',
+    entityId: params.eventId,
+    actorId: params.actorUserId,
+    before: { ...params.before, paidOrders, activeTickets },
+    after: params.after
+  });
 }
 
 export async function updateOrganizerEventStatus(
   organizerId: string,
   eventId: string,
-  status: EventStatus
+  status: EventStatus,
+  actorUserId?: string | null
 ) {
   await ensureDbConnection();
   const event = await prisma.event.findFirst({
@@ -682,23 +785,44 @@ export async function updateOrganizerEventStatus(
       status === 'cancelled' ||
       status === 'published')
   ) {
-    await prisma.event.updateMany({
+    const siblings = await prisma.event.findMany({
       where: {
         organizerId,
         deletedAt: null,
         seo: { path: ['seriesId'], equals: series.seriesId }
       },
+      select: { id: true, status: true, startDate: true, endDate: true }
+    });
+    await prisma.event.updateMany({
+      where: { id: { in: siblings.map((e) => e.id) } },
       data: { status }
     });
+    for (const sibling of siblings) {
+      await recordEventScheduleChange({
+        eventId: sibling.id,
+        actorUserId: actorUserId ?? null,
+        before: sibling,
+        after: { ...sibling, status },
+        dateChanged: false
+      });
+    }
     return prisma.event.findFirstOrThrow({
       where: { id: eventId, organizerId, deletedAt: null }
     });
   }
 
-  return prisma.event.update({
+  const updated = await prisma.event.update({
     where: { id: eventId },
     data: { status }
   });
+  await recordEventScheduleChange({
+    eventId,
+    actorUserId: actorUserId ?? null,
+    before: event,
+    after: updated,
+    dateChanged: false
+  });
+  return updated;
 }
 
 export async function listOrganizerEventsDetailed(organizerId: string) {

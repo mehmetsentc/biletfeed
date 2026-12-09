@@ -146,8 +146,24 @@ export function toMockEvent(event: EventWithRelations): MockEvent {
       const url = (event.seo as { venueMapUrl?: unknown }).venueMapUrl;
       return typeof url === 'string' && url.trim() ? url.trim() : undefined;
     })(),
+    scheduleHistory: parseScheduleHistory(event.seo),
     mediaAssets: parseEventMediaAssets(event.mediaAssets)
   };
+}
+
+function parseScheduleHistory(seo: unknown): MockEvent['scheduleHistory'] {
+  if (!seo || typeof seo !== 'object' || Array.isArray(seo)) return undefined;
+  const raw = (seo as { scheduleHistory?: unknown }).scheduleHistory;
+  if (!Array.isArray(raw)) return undefined;
+  const list = raw.flatMap((item) => {
+    if (!item || typeof item !== 'object') return [];
+    const { fromStart, toStart, changedAt } = item as Record<string, unknown>;
+    if (typeof fromStart !== 'string' || typeof toStart !== 'string' || typeof changedAt !== 'string') {
+      return [];
+    }
+    return [{ fromStart, toStart, changedAt }];
+  });
+  return list.length > 0 ? list : undefined;
 }
 
 export { eventInclude };
