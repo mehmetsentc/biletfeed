@@ -54,6 +54,11 @@ function hostOf(url: string | undefined): string | null {
   }
 }
 
+/** iyzico sandbox API/secret anahtarı mı? (iyzico sandbox anahtarları `sandbox-` ile başlar) */
+export function isIyzicoSandboxCredential(value: string | undefined): boolean {
+  return Boolean(value?.trim().startsWith('sandbox-'));
+}
+
 /**
  * Ödeme sağlayıcısına (oturum açma, doğrulama, iade) çağrı yapılmadan önce.
  * - production: her sağlayıcıya izin.
@@ -69,11 +74,22 @@ export function assertPaymentCallAllowed(
   if (isProductionDeployment(env)) return;
   if (provider === 'iyzico') {
     const host = hostOf(endpoint);
-    if (host && IYZICO_SANDBOX_HOSTS.has(host)) return;
-    throw new LiveOperationBlockedError(
-      `payment:${provider}`,
-      `${getDeploymentEnv(env)} ortamında yalnızca iyzico sandbox kullanılabilir`
-    );
+    if (!host || !IYZICO_SANDBOX_HOSTS.has(host)) {
+      throw new LiveOperationBlockedError(
+        `payment:${provider}`,
+        `${getDeploymentEnv(env)} ortamında yalnızca iyzico sandbox kullanılabilir`
+      );
+    }
+    // L05: canlı anahtar sandbox adresine bile gönderilmez. iyzico sandbox
+    // anahtarları `sandbox-` önekiyle üretilir; önek yoksa anahtar canlı kabul
+    // edilir ve çağrı yapılmaz (fail-closed).
+    if (!isIyzicoSandboxCredential(env.IYZICO_API_KEY) || !isIyzicoSandboxCredential(env.IYZICO_SECRET_KEY)) {
+      throw new LiveOperationBlockedError(
+        `payment:${provider}`,
+        `${getDeploymentEnv(env)} ortamında yalnızca sandbox- önekli iyzico anahtarları kullanılabilir`
+      );
+    }
+    return;
   }
   throw new LiveOperationBlockedError(
     `payment:${provider}`,
@@ -167,4 +183,45 @@ const READ_ONLY_RAW_OPERATIONS = new Set(['$queryRaw', '$queryRawUnsafe']);
 
 export function isAllowedInReadOnlyMode(operation: string, isReadOperation: (op: string) => boolean): boolean {
   return isReadOperation(operation) || READ_ONLY_RAW_OPERATIONS.has(operation);
+}
+
+/** Production Firebase projesi (Auth + Storage `biletfeed.firebasestorage.app`). */
+export const PRODUCTION_FIREBASE_PROJECT_ID = 'biletfeed';
+const PRODUCTION_FIREBASE_BUCKETS: ReadonlySet<string> = new Set([
+  'biletfeed.firebasestorage.app',
+  'biletfeed.appspot.com'
+]);
+
+/**
+ * Firebase Admin SDK ile kalıcı değişiklik (kullanıcı profili, custom claim,
+ * Storage yüklemesi). Production ve yerel geliştirmede davranış değişmez.
+ * Preview'da yalnızca `PREVIEW_FIREBASE_ISOLATED=true` VE production dışı bir
+ * proje/bucket ile izin verilir; aksi halde reddedilir (fail-closed). Preview
+ * şu an production Firebase servis hesabını gördüğü için varsayılan kapalıdır.
+ */
+export function isFirebaseAdminWriteAllowed(
+  target: { projectId?: string | null; bucket?: string | null },
+  env: Env = process.env
+): boolean {
+  if (getDeploymentEnv(env) !== 'preview') return true;
+  if (env.PREVIEW_FIREBASE_ISOLATED?.trim() !== 'true') return false;
+  const projectId = target.projectId?.trim().toLowerCase();
+  if (!projectId || projectId === PRODUCTION_FIREBASE_PROJECT_ID) return false;
+  if (target.bucket !== undefined) {
+    const bucket = target.bucket?.trim().toLowerCase();
+    if (!bucket || PRODUCTION_FIREBASE_BUCKETS.has(bucket)) return false;
+  }
+  return true;
+}
+
+export function assertFirebaseAdminWriteAllowed(
+  operation: string,
+  target: { projectId?: string | null; bucket?: string | null },
+  env: Env = process.env
+): void {
+  if (isFirebaseAdminWriteAllowed(target, env)) return;
+  throw new LiveOperationBlockedError(
+    `firebase:${operation}`,
+    `${getDeploymentEnv(env)} ortamında production Firebase kaynaklarına yazma kapalı`
+  );
 }
