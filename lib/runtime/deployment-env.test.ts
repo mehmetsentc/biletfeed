@@ -207,6 +207,9 @@ describe('isPushMessagingAllowed', () => {
   it('production ve yerel açık', () => {
     expect(isPushMessagingAllowed({ VERCEL_ENV: 'production' })).toBe(true);
     expect(isPushMessagingAllowed({})).toBe(true);
+  });
+});
+
 describe('iyzico sandbox anahtar koruması (L05)', () => {
   it('sandbox- öneki yoksa (canlı anahtar) sandbox adresine bile çağrı yapılmaz', () => {
     const base = { VERCEL_ENV: 'preview' };
