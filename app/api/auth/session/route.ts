@@ -4,7 +4,7 @@ import { setUnifiedAuthCookies } from '@/lib/auth/unified-session-cookies';
 import { SESSION_EXPIRES_MS } from '@/lib/auth/session';
 import {
   SESSION_COOKIE_NAME,
-  getSessionCookieOptions
+  appendClearedAuthCookie
 } from '@/lib/auth/session-cookie';
 import {
   EmailVerificationRequiredError,
@@ -61,14 +61,6 @@ export async function DELETE(request: NextRequest) {
   // Yalnızca ana site `session` çerezi — panel/kapı oturumuna dokunma.
   // (Başarısız establish sonrası rollback panel_session'ı silmesin.)
   const response = NextResponse.json({ success: true });
-  const shared = getSessionCookieOptions(0);
-  response.cookies.set(SESSION_COOKIE_NAME, '', shared);
-  response.cookies.set(SESSION_COOKIE_NAME, '', {
-    maxAge: 0,
-    httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
-    sameSite: 'lax',
-    path: '/'
-  });
+  appendClearedAuthCookie(response, SESSION_COOKIE_NAME);
   return response;
 }
