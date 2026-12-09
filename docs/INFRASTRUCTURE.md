@@ -27,7 +27,14 @@ Durum etiketleri: **DOĞRULANDI** (bu oturumda araçla/HTTP ile görüldü) · *
 | Konu | Durum | Bilgi |
 |---|---|---|
 | Bağlantı | KODDAN + build logu | Tek `DATABASE_URL` (Neon `-pooler`), migration için direct adres türetilir (`scripts/migrate-deploy.ts`) |
-| Production branch, diğer branch'ler, PG sürümü, bölge, PITR penceresi | **BLOCKED** | Neon MCP OAuth bekliyor |
+| Proje / plan | KULLANICI DOĞRULADI (2026-12-09, Neon Console) | `biletfeed`, plan **Launch** |
+| PostgreSQL / bölge | KULLANICI DOĞRULADI | **PostgreSQL 18**, AWS Europe Central 1 (Frankfurt) — Vercel fra1 ile aynı bölge, değişiklik gerekmez |
+| Branch'ler | KULLANICI DOĞRULADI | Yalnızca `production` (ilk kontrol); snapshot / otomatik snapshot planı yok |
+| Compute | KULLANICI DOĞRULADI | 0.25–2 CU |
+| History retention (PITR) | KULLANICI DOĞRULADI | **7 gün** (6 saatten yükseltildi, Backup & Restore ekranında doğrulandı — tekrar yapılmayacak) |
+| Boyut | KULLANICI DOĞRULADI | ~126 MB |
+| Migration geçmişi (production) | DOĞRULANDI (build logu `dpl_C2xrJWfaXceFsNru342fewTp36VH`) | 38 migration, bekleyen yok. Repo geçmişi boş DB'den başlatılamaz (ilk migration mevcut tabloları varsayar); provalar main şemasından başlatılır |
+| Araçla erişim | **BLOCKED** | Neon MCP OAuth bekliyor (yerel testler PG16; PG18 ikilisi hazır, yerel sunucu izni bekliyor) |
 | Migration geçmişi | KODDAN | `prisma/migrations` (yalnızca production build'inde uygulanır) |
 | dev/test/staging branch | Bilinmiyor (BLOCKED) | Preview **production DB'sine** bağlı; `PREVIEW_DB_ISOLATED` korumasıyla **salt okunur** |
 | Test branch'ini yeniden kullanma | Öneri | Varsa *schema-only* branch + sentetik veri. Gerçek müşteri verisi içeren branch Preview'a verilmez (KVKK). Bu oturumda tüm DB testleri **yerel PostgreSQL 16**'da yapıldı |
@@ -81,3 +88,15 @@ Hangi ortam neyi kullanıyor:
 | Vercel env tam listesi | MCP yanıtı kısaltıyor | Dashboard → Settings → Environment Variables ekran görüntüsü (değerler gizli) ya da `vercel env ls` |
 
 Production yetkisi (yazma) **istenmez**; önce salt okunur erişim yeterlidir.
+
+## 6. Oturum araçları (2026-12-09, bulut oturumu)
+
+| Araç | Durum |
+|---|---|
+| Terminal, git, GitHub (`mehmetsentc/biletfeed`) | Var |
+| Vercel MCP | Var (deployment, log, env adları — değerler okunmaz) |
+| Firebase MCP | Oturum açılmamış (OAuth kodu gerekir) |
+| Neon MCP | Kayıtlı, yetkilendirilmemiş (claude.ai bağlayıcı ayarı) |
+| Bilgisayar / Chrome / Claude masaüstü tarayıcısı | **Yok** (bağlı bilgisayar yok) |
+| Yerel PostgreSQL 16 + Firebase Auth Emulator + Playwright Chromium | Var (konteyner içi) |
+| Yerel PostgreSQL 18 | İkili hazır; başlatma izin denetiminde reddedildi |

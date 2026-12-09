@@ -2,6 +2,19 @@
 
 Öncelik: **P0** acil güvenlik/veri · **P1** yüksek · **P2** orta · **P3** düşük. Tamamlananlar [`CHANGELOG.md`](CHANGELOG.md)'de.
 
+## LAUNCH 01 — Ticari açılış (hedef 15.12 kontrollü, 23.12 profesyonel)
+- [ ] `fix/launch-01-security` production (onay)
+- [ ] `feat/launch-01-editorial-ops` production (onay); C uygulaması ayrı hash + onay
+- [ ] Neon bağlayıcısı → schema-only staging (maliyet onayı) → GÖREV 02 + 03 migration provası (PG18)
+- [ ] İzole staging Preview + iyzico Sandbox → 16 senaryo + FAZ 12 uçtan uca kabul
+- [ ] Gerçek sağlayıcı auth S1/S2/S5/S7/S8 (tarayıcı bağlantısı)
+- [ ] GÖREV 02 production migration (ayrı açık onay) → GÖREV 03
+- [ ] MERSİS (`COMPANY_MERSIS_NO`), mali müşavir listesi, hukuk listesi (rapor §7–8)
+- [ ] Pilot için manuel etkinlik iptal/erteleme + iade prosedürü (üründe toplu iade yok)
+- [ ] QR çevrimdışı davranışı gerçek cihazda (uçak modu) doğrula
+- [ ] Web'de `isCapacitor()` true dönüyor (Google/Apple web girişi) — S1/S2 ile birlikte
+- Açılış sonrası: müşteri fatura sayfası, self-servis iade, etkinlik erteleme akışı, fatura/hakediş için DB tekillik kısıtı, Excel dışa aktarma
+
 ## Yayına alma (bu dal)
 - [x] `claude/beautiful-goldberg-saldk7` → `main` (production, 2026-12-06)
 - [ ] Bozuk feed kapaklarını yeniden üret (admin)
