@@ -25,12 +25,12 @@ Kesintisiz olmayan tek an: 4. adımda `DIRECT_URL` güncellenip deploy olana kad
 |---|---|---|---|---|
 | 1 | `fix/launch-05-preview-provider-guards` | `45137d9` | `dpl_2mYr9KvZP5AuFyUoHPjZLmPXk9ZH` | READY, health 200, runtime hatası yok |
 | 2 | `fix/launch-04-preview-email-allowlist` | `dc972bb` | `dpl_AyvrAwnWpo2ghQLCLxkfkUe2YdTD` | READY, health 200, runtime hatası yok |
-| 3 | `fix/launch-05-city-picker-checkout` | bekliyor | — | Preview build sürüyor (`834e98c`) |
+| 3 | `fix/launch-05-city-picker-checkout` | `5028d9b` | `dpl_HCvZhXNDX4vabegza4ENDoVYFcKc` | READY, health 200, runtime hatası yok |
 
 Koşullar: migration yok (prisma diff boş), finansal kural yok, production kod yolları erken çıkar (davranış aynı), tsc + testler + yerel build yeşil, Preview READY. P0 ile çakışma yok: hiçbir branch DB bağlantısına dokunmuyor. Rollback: bir önceki production deployment'ına (Release 1 öncesi `dpl_9nXyHPQcYn8YR548ZThFVm7CoK3x`) doğrudan rollback güvenli; DB kimlik bilgisi henüz değişmedi.
 
 ## 5. Checkout popup düzeltildi mi?
-**Kod hazır, production'da değil** (onaylı 3 release dışında; ayrı onay gerekir). Branch `fix/launch-06-checkout-focus` (`3a5ad02`), Preview READY (`dpl_CnL2Teah1tfJ25LsuHVwwPdVt5Wr`).
+**Kod hazır, production'da değil** (onaylı 3 release dışında; ayrı onay gerekir). Release 3 production'da: otomatik şehir penceresinde seçim kullanıcıyı ödeme sayfasından koparmıyor; Focus Mode ise pencerenin hiç açılmamasını sağlar. Branch `fix/launch-06-checkout-focus` (`3a5ad02`), Preview READY (`dpl_CnL2Teah1tfJ25LsuHVwwPdVt5Wr`).
 - `isCheckoutFocusPath`: `/etkinlik/*/bilet/**`, `/odeme/**`, `/sepet/**`.
 - Bu yollarda şehir seçici otomatik açılmaz, konum izni istenmez, bildirim izni açılırı gösterilmez. Kampanya/uygulama indirme açılırı kodda yok. Çerez bandı yerinde (engelleyici değil, opsiyonel takip onaysız çalışmaz). Şehir yoksa etkinliğin şehri kullanılır; yönlendirme yok. 3DS/PSP koduna dokunulmadı; kart/CVV tarayıcı depolamasına yazılmıyor.
 - Test (LOCAL PASS, yerel sunucu + mock sağlayıcı, **cihaz emülasyonu — gerçek cihaz değil**):
