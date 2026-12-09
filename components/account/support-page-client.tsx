@@ -6,7 +6,7 @@ import { AccountProfileTabs } from '@/components/account/account-profile-tabs';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/auth-provider';
 import { useTranslations } from '@/components/providers';
-import { type SupportCategory } from '@/lib/services/user-support';
+import { type SupportCategory } from '@/lib/support/subjects';
 import { cn } from '@/lib/utils';
 
 const MAX_LENGTH = 1000;

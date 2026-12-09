@@ -1,17 +1,7 @@
 import { prisma, isDatabaseConfigured, ensureDbConnection } from '@/lib/db/prisma';
+import { SUPPORT_SUBJECTS, type SupportCategory } from '@/lib/support/subjects';
 
-export const SUPPORT_SUBJECTS = {
-  refund: {
-    label: 'İptal/İade',
-    description: 'Bilet iptal ve iade işlemleri'
-  },
-  other: {
-    label: 'Diğer Talepler',
-    description: 'Genel sorular ve öneriler'
-  }
-} as const;
-
-export type SupportCategory = keyof typeof SUPPORT_SUBJECTS;
+export { SUPPORT_SUBJECTS, type SupportCategory };
 
 async function resolveUserId(firebaseUid: string): Promise<string | null> {
   await ensureDbConnection();
