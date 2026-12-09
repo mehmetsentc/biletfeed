@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { isSameOriginRequest } from '@/lib/auth/csrf';
 import { rateLimitOrNull } from '@/lib/security/rate-limit';
 import { trackNotFound } from '@/lib/services/site-tracking';
+import { sanitizeReferrer } from '@/lib/analytics/referrer';
 
 const bodySchema = z.object({
   path: z.string().trim().min(1).max(500),
@@ -31,8 +32,9 @@ export async function POST(request: NextRequest) {
 
   try {
     await trackNotFound({
-      path: parsed.data.path,
-      referrer: parsed.data.referrer
+      // Sorgu dizesi kişisel veri taşıyabilir; yalnızca yol saklanır.
+      path: parsed.data.path.split('?')[0].split('#')[0] || '/',
+      referrer: sanitizeReferrer(parsed.data.referrer)
     });
   } catch {
     return NextResponse.json({ ok: false }, { status: 204 });

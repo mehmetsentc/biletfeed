@@ -1,6 +1,10 @@
 # BiletFeed — Güncel Durum
 
-**Son güncelleme:** 2026-12-08 (GÖREV 03.1) — P1 iyzico V1 iade hotfix'i ayrı dalda (`fix/iyzico-v1-refund-item-transactions`, `454a798`, migration yok), production onayı bekliyor. Önceki: GÖREV 01/01.1/01.2 **production'da** (`83f6044`, `dpl_DsJFRuDgxmx2PvQ8Hnap7Z4NiPsE`). GÖREV 02 + 02.1 (finansal bütünlük) dal `claude/gorev-02-finansal-butunluk` (`f20fa9a`): **production yayını BLOCKED** (Neon geri yükleme/PITR doğrulanamadı). GÖREV 03 (iyzico mutabakatı + finansal kontrol merkezi) dal `claude/dazzling-gates-ob9pb1` (GÖREV 02 dalından zincirli), production'a ALINMADI (ayrı onay).
+**Son güncelleme:** 2026-12-09 (LAUNCH EXECUTION 01). Önceki: 2026-12-07 (GÖREV 01 + 01.1 + 01.2 güvenlik/izolasyon, dal `claude/dazzling-gates-ob9pb1`, production'a ALINMADI — kullanıcı onayı bekliyor)
+
+> GÖREV 02 dalı: 2026-12-07 — GÖREV 01/01.1/01.2 **production'da** (`83f6044`, GÖREV 01.3). GÖREV 02 (finansal bütünlük) dal `claude/gorev-02-finansal-butunluk` üzerinde, **production'a ALINMADI** (ayrı onay + migration onayı gerekir).
+
+> GÖREV 03 dalı (geçmiş not): 2026-12-08 (GÖREV 03.1) — P1 iyzico V1 iade hotfix'i ayrı dalda (`fix/iyzico-v1-refund-item-transactions`, `454a798`, migration yok), production onayı bekliyor. Önceki: GÖREV 01/01.1/01.2 **production'da** (`83f6044`, `dpl_DsJFRuDgxmx2PvQ8Hnap7Z4NiPsE`). GÖREV 02 + 02.1 (finansal bütünlük) dal `claude/gorev-02-finansal-butunluk` (`f20fa9a`): **production yayını BLOCKED** (Neon geri yükleme/PITR doğrulanamadı). GÖREV 03 (iyzico mutabakatı + finansal kontrol merkezi) dal `claude/dazzling-gates-ob9pb1` (GÖREV 02 dalından zincirli), production'a ALINMADI (ayrı onay).
 
 > **2026-12-08 production notu:** main = `7835bcb` (iyzico V1 iade hotfix `f2cd70f`, GÖREV 05 marka `95d5252`, purge-all koruması `7835bcb`; üçünde de "No pending migrations"). Bu daldaki GÖREV 01/02/03 ve finansal migration'lar main'de DEĞİL; birleştirmeden önce main'e rebase edilmeli. Ayrıntı: `feat/gorev-06-discovery-engine` dalı `docs/kb/06-gorev-06-kesif-motoru.md`.
 
@@ -9,6 +13,8 @@
 > **GÖREV 07.1 (2026-12-08):** Production'da `FEED_DAILY_AUTOPUBLISH=off` + main yeniden dağıtım ile onaysız otomatik yayın ve cron görsel aynalaması **durduruldu** (`dpl_5AtyK6GCNQ5hKGrxFYeeJoTqx6CX`). Önceki "72 haber" sayısı yanlıştı: yayında **720** onaysız haber var (706'sı 06.12'de admin toplu işlemiyle). Salt okunur inceleme: `docs/reports/feed-icerik-incelemesi-2026-12-08.md` — içerik değiştirilmedi, karar kullanıcıda. Kod sertleştirmesi dalda (AI yayın yasağı, onay parmak izi, hak matrisi, bütçe rezervasyonu, cron AI pasif, SSRF/prompt injection). Ayrıntı: KB 05 → GÖREV 07.1.
 
 > **GÖREV 07 (2026-12-08, dal `feat/gorev-07-ai-entertainment-feed`, production'a ALINMADI):** Feed AI haber motoru editoryal onay kapısı, izin sınıfları, AI bütçesi ve kaynak merkeziyle yeniden yapılandırıldı; migration yok. **Production bulgusu:** mevcut production AI haberlerini onaysız otomatik yayınlıyor (12-06: 58, 12-07: 6, 12-08: 8) ve üçüncü taraf görsellerini kopyalıyor; `FEED_DAILY_AUTOPUBLISH=off` önerilir. Ayrıntı: `docs/kb/05-feed-haber-motoru.md`.
+
+> **LAUNCH EXECUTION 01 (2026-12-09):** Ticari açılış durumu: 20 zorunlu kriterden 6 PASS (QR ve biletleme/muhasebe yalnızca yerel), 2 aday hazır, 7 BLOCKED, 4 NOT TESTED, 1 NOT_IMPLEMENTED (etkinlik iptalinde toplu iade). **Canlı satış hâlâ güvenli değil:** GÖREV 02 production'da değil, iyzico Sandbox doğrulaması yok. Main ile uyumlu adaylar: `fix/launch-01-security` (çıkış temizliği, session no-store, iletişim formu, kabul testi; auth E2E 32 PASS/5 NA), `feat/launch-01-editorial-ops` (C grubu + SSRF logu, migration yok), GÖREV 02 `f5a6521` (hotfix korumaları taşındı, kart iadesi varsayılan kapalı), GÖREV 03 `e9322d1`. Production `14f0585`'te 38 migration uygulanmış, bekleyen yok. Engeller: Neon bağlayıcısı, iyzico Sandbox ortamı, tarayıcı (S1–S8), PG18 yerel sunucusu (izin), MERSİS numarası. Rapor: `docs/reports/launch-execution-01-2026-12-09.md`.
 
 Durum etiketleri: **ÇALIŞIYOR (doğrulandı)** · **UYGULANDI, DOĞRULANMADI** · **KISMİ** · **PLANLI** · **EKSİK** · **BOZUK**
 
