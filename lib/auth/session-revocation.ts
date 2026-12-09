@@ -24,6 +24,18 @@ export type RevocationSubject = {
   sid?: string;
   /** Oturumun oluşturulma zamanı (ms). Eski çerezlerde tahmini değer. */
   iat: number;
+  /**
+   * Firebase kimlik doğrulama zamanı (ms, ID token `auth_time`). Yenilenen ID
+   * token'ın yeni `iat` değeri değil, ilk kimlik doğrulama anı esas alınır.
+   */
+  authAt?: number;
+  /** Sürüm öncesi çerezden türetilmiş oturum */
+  legacy?: boolean;
+};
+
+export type RevocationCheckOptions = {
+  /** Firebase durumu taze (≤ FIREBASE_CHECK_TTL_MS) doğrulanmalı; eski önbellek kabul edilmez */
+  requireFresh?: boolean;
 };
 
 export type RevocationUserRow = {
@@ -40,9 +52,23 @@ export function newSessionId(): string {
 
 // ── Firebase Admin kontrolü (uid başına önbellek) ─────────────────────────────
 
-const FIREBASE_CHECK_TTL_MS = 60_000;
-/** Firebase erişilemezken son başarılı kontrolün kabul edilebileceği azami yaş */
-const FIREBASE_STALE_GRACE_MS = 15 * 60_000;
+/** Firebase durumu uid başına bu süre önbellekte tutulur (Firebase dışı iptallerin azami gecikmesi) */
+export const FIREBASE_CHECK_TTL_MS = 60_000;
+/**
+ * Firebase ERİŞİLEMEZKEN, yalnızca standart kullanıcı oturumlarında son başarılı
+ * kontrolün kabul edilebileceği azami yaş. Yetkili roller, panel ve kapı (QR)
+ * oturumlarında sıfırdır (requireFresh).
+ */
+export const FIREBASE_STALE_GRACE_MS = 5 * 60_000;
+
+/**
+ * Acil durum anahtarı: `SESSION_REVOCATION_FIREBASE_CHECK=off` yalnızca Firebase
+ * kontrolünü kapatır; DB tabanlı iptal (çıkış, tüm cihazlar) her zaman çalışır.
+ * Güvenli geri dönüş adayı — eski deployment'a dönmek iptalleri yok sayar.
+ */
+function isFirebaseCheckDisabled(): boolean {
+  return process.env.SESSION_REVOCATION_FIREBASE_CHECK === 'off';
+}
 
 type FirebaseState = { checkedAt: number; validAfterMs: number; disabled: boolean };
 const firebaseCache = new Map<string, FirebaseState>();
@@ -78,7 +104,11 @@ async function defaultFirebaseLookup(
  * Firebase durumuna göre oturum iptal edilmiş mi?
  * `null` → Admin SDK yapılandırılmamış (yerel / izole olmayan Preview): kontrol yok.
  */
-async function isRevokedByFirebase(subject: RevocationSubject): Promise<boolean | null> {
+async function isRevokedByFirebase(
+  subject: RevocationSubject,
+  opts: RevocationCheckOptions = {}
+): Promise<boolean | null> {
+  if (isFirebaseCheckDisabled()) return null;
   const now = Date.now();
   const cached = firebaseCache.get(subject.uid);
   let state: FirebaseState | undefined =
@@ -92,7 +122,7 @@ async function isRevokedByFirebase(subject: RevocationSubject): Promise<boolean 
       state = { checkedAt: now, ...result };
       firebaseCache.set(subject.uid, state);
     } catch {
-      if (cached && now - cached.checkedAt < FIREBASE_STALE_GRACE_MS) {
+      if (!opts.requireFresh && cached && now - cached.checkedAt < FIREBASE_STALE_GRACE_MS) {
         state = cached;
       } else {
         throw new Error('firebase_revocation_check_unavailable');
@@ -101,7 +131,17 @@ async function isRevokedByFirebase(subject: RevocationSubject): Promise<boolean 
   }
 
   if (state.disabled) return true;
-  return subject.iat < state.validAfterMs;
+  return isBeforeFirebaseValidSince(subject.authAt ?? subject.iat, state.validAfterMs);
+}
+
+/**
+ * Firebase semantiği (Admin SDK `checkRevoked` ile aynı): `tokensValidAfterTime`
+ * saniye hassasiyetindedir; kimlik doğrulama saniyesi bundan küçükse iptal.
+ * Aynı saniyede, iptalden önce yapılmış kimlik doğrulama Firebase'de de
+ * geçerli sayılır (≤1 sn pencere); DB tabanlı kesmeler milisaniye hassasiyetindedir.
+ */
+export function isBeforeFirebaseValidSince(authMs: number, validAfterMs: number): boolean {
+  return Math.floor(authMs / 1000) < Math.floor(validAfterMs / 1000);
 }
 
 // ── Doğrulama ─────────────────────────────────────────────────────────────────
@@ -111,7 +151,8 @@ async function isRevokedByFirebase(subject: RevocationSubject): Promise<boolean 
  */
 export async function isSessionRevoked(
   subject: RevocationSubject,
-  user: RevocationUserRow | null
+  user: RevocationUserRow | null,
+  opts: RevocationCheckOptions = {}
 ): Promise<boolean> {
   if (user?.sessionsValidAfter && subject.iat < user.sessionsValidAfter.getTime()) {
     return true;
@@ -125,7 +166,7 @@ export async function isSessionRevoked(
     if (row) return true;
   }
 
-  const byFirebase = await isRevokedByFirebase(subject);
+  const byFirebase = await isRevokedByFirebase(subject, opts);
   return byFirebase === true;
 }
 
@@ -144,14 +185,15 @@ async function findUserIdForUid(uid: string, email?: string): Promise<string | n
 export async function isIdTokenBeforeUserCutoff(
   uid: string,
   email: string | undefined,
-  issuedAtMs: number
+  /** ID token `auth_time` (ms) — yenilenen token'ın `iat` değeri DEĞİL */
+  authTimeMs: number
 ): Promise<boolean> {
   if (!isDatabaseConfigured()) return false;
   const { resolveDbUserForSession } = await import('@/lib/auth/session-user-resolve');
   const user = await resolveDbUserForSession(uid, email?.trim().toLowerCase());
   const cutoff = user?.sessionsValidAfter?.getTime();
   // JWT iat saniye hassasiyetinde: kesme ile aynı saniyede alınan yeni token reddedilmesin
-  return typeof cutoff === 'number' && issuedAtMs < Math.floor(cutoff / 1000) * 1000;
+  return typeof cutoff === 'number' && authTimeMs < Math.floor(cutoff / 1000) * 1000;
 }
 
 /** Firebase refresh token'larını iptal eder (diğer cihazlarda yeni ID token alınamaz). */
@@ -177,6 +219,8 @@ export type ParsedSessionToken = {
   email?: string;
   sid?: string;
   exp: number;
+  /** sid/iat taşımayan veya sürüm öncesi çerezden türetilmiş */
+  legacy: boolean;
 };
 
 /** İmzası geçerli çerez değerini çözer (süresi dolmuş olsa da) — çıkışta iptal için. */
@@ -189,14 +233,17 @@ export function parseSessionTokenForRevocation(token: string | undefined): Parse
     uid: payload.uid,
     email: typeof payload.email === 'string' ? payload.email : undefined,
     sid: typeof payload.sid === 'string' ? payload.sid : undefined,
-    exp: payload.exp
+    exp: payload.exp,
+    legacy: typeof payload.iat !== 'number' || payload.lg === 1
   };
 }
 
 /**
  * Çıkış: verilen çerez değerlerinin oturumlarını sunucu tarafında iptal eder.
- * `sid` taşımayan (bu sürüm öncesi) çerezlerde tekil iptal mümkün olmadığından
- * kullanıcının tüm eski oturumları kesme zamanıyla iptal edilir.
+ * Sürüm öncesi çerezler (sid yok) ve onlardan türetilmiş oturumlar (`lg`) için
+ * tekil iptal yeterli değildir: aynı eski çerezin önceden alınmış kopyası
+ * yenilemede FARKLI bir sid alabilir. Bu yüzden kullanıcı kesme zamanı da
+ * uygulanır; bütün eski kökenli kopyalar (iat ≤ şimdi) geçersiz olur.
  * DB yapılandırılmamışsa sessizce geçer (yerel geliştirme).
  */
 export async function revokeSessionTokens(
@@ -212,7 +259,7 @@ export async function revokeSessionTokens(
   let userWide = 0;
   const seen = new Set<string>();
   for (const t of parsed) {
-    const key = t.sid ?? `legacy:${t.uid}`;
+    const key = t.legacy ? `legacy:${t.uid}` : (t.sid as string);
     if (seen.has(key)) continue;
     seen.add(key);
 
@@ -232,7 +279,8 @@ export async function revokeSessionTokens(
         update: {}
       });
       revoked += 1;
-    } else {
+    }
+    if (t.legacy || !t.sid) {
       await revokeAllSessionsForUserId(userId);
       userWide += 1;
     }

@@ -37,15 +37,26 @@ export interface SessionUser {
   sid?: string;
   /** Oturumun ilk oluşturulma zamanı (ms); yenilemelerde korunur */
   iat?: number;
+  /** Firebase kimlik doğrulama zamanı (ms, ID token `auth_time`) — Firebase iptal kontrolü */
+  aat?: number;
+  /** Bu sürüm öncesi (sid/iat taşımayan) çerezden türetilmiş oturum */
+  legacy?: boolean;
 }
 
 /** Yenilemede korunan oturum kimliği — iptal edilmiş oturum yeni kimlikle canlandırılamaz */
-export type SessionContinuity = { sid?: string; iat?: number };
+export type SessionContinuity = { sid?: string; iat?: number; aat?: number; legacy?: boolean };
 
 type ResolveOptions = {
   /** Kapı kodu (scanner) oturumlarını kabul et — yalnızca tarama uçları */
   allowScanner?: boolean;
+  /** Firebase iptal durumunu güncel doğrula (eski önbelleği kabul etme) */
+  requireFresh?: boolean;
 };
+
+/** Oturum yenilemede korunacak kimlik alanları */
+export function sessionContinuityOf(session: SessionUser): SessionContinuity {
+  return { sid: session.sid, iat: session.iat, aat: session.aat, legacy: session.legacy };
+}
 
 export function buildSessionCookie(
   uid: string,
@@ -56,13 +67,17 @@ export function buildSessionCookie(
 ): string {
   const now = Date.now();
   const iat = continuity.iat ?? now;
+  // Eski (sürüm öncesi) oturumlar uzatılmaz: mevcut 5 günlük süreleriyle sona erer.
+  const maxLifetime = continuity.legacy ? SESSION_EXPIRES_MS : SESSION_ABSOLUTE_MAX_MS;
   return buildSignedSessionToken({
     uid,
     email,
     role,
     sid: continuity.sid ?? newSessionId(),
     iat,
-    exp: Math.min(now + expiresMs, iat + SESSION_ABSOLUTE_MAX_MS)
+    ...(typeof continuity.aat === 'number' ? { aat: continuity.aat } : {}),
+    ...(continuity.legacy ? { lg: 1 } : {}),
+    exp: Math.min(now + expiresMs, iat + maxLifetime)
   });
 }
 
@@ -107,6 +122,8 @@ function verifySimpleSession(token: string): SessionUser | null {
       role?: string;
       exp?: number;
       iat?: number;
+      aat?: number;
+      lg?: number;
       sid?: string;
       scope?: string;
       sOrg?: string;
@@ -122,13 +139,17 @@ function verifySimpleSession(token: string): SessionUser | null {
     // Eski çerezlerde iat yok → en erken olası oluşturulma zamanı (iptal kesmelerine karşı ihtiyatlı)
     const legacyIat =
       parsed.exp - (parsed.scope === SCANNER_SESSION_SCOPE ? SCANNER_SESSION_MAX_MS : SESSION_EXPIRES_MS);
-    const iat = typeof parsed.iat === 'number' && Number.isFinite(parsed.iat) ? parsed.iat : legacyIat;
-    if (Date.now() > iat + SESSION_ABSOLUTE_MAX_MS) return null;
+    const hasIat = typeof parsed.iat === 'number' && Number.isFinite(parsed.iat);
+    const iat = hasIat ? (parsed.iat as number) : legacyIat;
+    const legacy = !hasIat || parsed.lg === 1;
+    if (Date.now() > iat + (legacy ? SESSION_EXPIRES_MS : SESSION_ABSOLUTE_MAX_MS)) return null;
     const base: SessionUser = {
       uid: parsed.uid,
       email: parsed.email,
       role: (parsed.role as UserRole) ?? ROLES.USER,
       iat,
+      ...(typeof parsed.aat === 'number' && Number.isFinite(parsed.aat) ? { aat: parsed.aat } : {}),
+      ...(legacy ? { legacy: true } : {}),
       ...(typeof parsed.sid === 'string' && parsed.sid ? { sid: parsed.sid } : {})
     };
     if (parsed.scope !== undefined) {
@@ -164,9 +185,16 @@ export async function resolveSessionFromToken(
     const access = await resolveSessionAccess(parsed.uid, parsed.email);
     if (access) {
       // Sunucu taraflı iptal: kopyalanmış / çıkış yapılmış / şifresi değişmiş oturumlar
+      // Yetkili roller (admin/organizatör), kapı (QR) oturumları ve panel: Firebase
+      // durumu güncel doğrulanmadan kabul edilmez (eski önbellek toleransı yok).
+      const requireFresh =
+        opts.requireFresh === true ||
+        access.role !== ROLES.USER ||
+        parsed.scope === SCANNER_SESSION_SCOPE;
       const revoked = await isSessionRevoked(
-        { uid: parsed.uid, sid: parsed.sid, iat: parsed.iat ?? 0 },
-        access.user
+        { uid: parsed.uid, sid: parsed.sid, iat: parsed.iat ?? 0, authAt: parsed.aat, legacy: parsed.legacy },
+        access.user,
+        { requireFresh }
       );
       if (revoked) return null;
       return { ...parsed, role: access.role };
@@ -193,14 +221,18 @@ export async function isSessionContinuityValid(params: {
   email?: string;
   sid?: string;
   iat: number;
+  aat?: number;
+  legacy?: boolean;
 }): Promise<boolean> {
-  if (Date.now() > params.iat + SESSION_ABSOLUTE_MAX_MS) return false;
+  if (!params.sid) return false;
+  if (Date.now() > params.iat + (params.legacy ? SESSION_EXPIRES_MS : SESSION_ABSOLUTE_MAX_MS)) return false;
   try {
     const access = await resolveSessionAccess(params.uid, params.email);
     if (!access) return !isDatabaseConfigured() && process.env.NODE_ENV !== 'production';
     return !(await isSessionRevoked(
-      { uid: params.uid, sid: params.sid, iat: params.iat },
-      access.user
+      { uid: params.uid, sid: params.sid, iat: params.iat, authAt: params.aat, legacy: params.legacy },
+      access.user,
+      { requireFresh: true }
     ));
   } catch {
     return process.env.NODE_ENV !== 'production';
