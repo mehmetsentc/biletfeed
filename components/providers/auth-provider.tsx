@@ -693,8 +693,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
       await reauthenticateWithCredential(fbUser, credential);
       await updatePassword(fbUser, newPassword);
+      // Şifre değişimi Firebase'de tüm eski oturumları iptal eder (sunucu da
+      // `tokensValidAfterTime` ile eski çerezleri reddeder). Bu cihazda yeni
+      // ID token ile oturumu yeniden kur.
+      await fbUser.getIdToken(true);
+      await syncSession();
     },
-    []
+    [syncSession]
   );
 
   return (

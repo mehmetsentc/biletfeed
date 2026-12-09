@@ -449,6 +449,10 @@ export const en: TranslationKeys = {
     changePasswordHint: 'Click here to change your password.',
     signOut: 'Sign Out',
     signOutHint: 'Click to sign out of your account.',
+    signOutAllDevices: 'Sign out of all devices',
+    signOutAllDevicesHint: 'Ends every open session of this account, including other devices.',
+    signOutAllDevicesConfirm: 'All your sessions on every device will be ended. Continue?',
+    signOutAllDevicesFailed: 'Sessions could not be ended. Please try again.',
     deleteAccount: 'Delete Account',
     deleteAccountHint: 'Click here to delete your account.',
     deleteAccountReceived:
