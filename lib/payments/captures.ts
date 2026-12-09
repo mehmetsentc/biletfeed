@@ -68,29 +68,46 @@ export async function recordCapture(params: {
   status?: Extract<PaymentCaptureStatus, 'captured' | 'manual_review'>;
   reason?: string;
 }): Promise<{ id: string; status: PaymentCaptureStatus; attempts: number; orderId: string }> {
-  const row = await prisma.paymentCapture.upsert({
-    where: {
-      provider_providerPaymentId: {
-        provider: params.provider,
-        providerPaymentId: params.providerPaymentId
-      }
-    },
-    create: {
-      orderId: params.orderId,
+  const select = { id: true, status: true, attempts: true, orderId: true } as const;
+  const where = {
+    provider_providerPaymentId: {
       provider: params.provider,
-      providerPaymentId: params.providerPaymentId,
-      amountMinor: toMinor(params.amount) ?? null,
-      currency: params.currency ?? 'TRY',
-      status: params.status ?? 'captured',
-      reason: params.reason ?? null,
-      source: params.source ?? 'callback',
-      items: (params.items ?? []) as unknown as Prisma.InputJsonValue,
-      metadata: (params.metadata ?? {}) as Prisma.InputJsonValue
-    },
-    update: {},
-    select: { id: true, status: true, attempts: true, orderId: true }
-  });
-  return row;
+      providerPaymentId: params.providerPaymentId
+    }
+  };
+  try {
+    return await prisma.paymentCapture.upsert({
+      where,
+      create: {
+        orderId: params.orderId,
+        provider: params.provider,
+        providerPaymentId: params.providerPaymentId,
+        amountMinor: toMinor(params.amount) ?? null,
+        currency: params.currency ?? 'TRY',
+        status: params.status ?? 'captured',
+        reason: params.reason ?? null,
+        source: params.source ?? 'callback',
+        items: (params.items ?? []) as unknown as Prisma.InputJsonValue,
+        metadata: (params.metadata ?? {}) as Prisma.InputJsonValue
+      },
+      update: {},
+      select
+    });
+  } catch (err) {
+    // Eşzamanlı callback'ler aynı anda INSERT'e düşerse kaybeden taraf benzersizlik
+    // ihlali (P2002) alır: Prisma bu upsert'i SELECT+INSERT olarak çalıştırır. Yazma
+    // tekrarlanmaz; kazanan satır okunur ve "var olan satırın durumunu ezmez"
+    // sözleşmesi korunur.
+    if (isUniqueViolation(err)) {
+      const existing = await prisma.paymentCapture.findUnique({ where, select });
+      if (existing) return existing;
+    }
+    throw err;
+  }
+}
+
+function isUniqueViolation(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 'P2002';
 }
 
 /** PSP'den gelen ve kalıcı saklanacak bilgi (kişisel/kart verisi yok) */
