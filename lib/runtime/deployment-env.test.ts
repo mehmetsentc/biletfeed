@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   assertPaymentCallAllowed,
+  isIyzicoSandboxCredential,
   getDeploymentEnv,
   isDatabaseWriteBlocked,
   isLiveInvoicingAllowed,
@@ -10,6 +11,7 @@ import {
 
 const LIVE = 'https://api.iyzipay.com';
 const SANDBOX = 'https://sandbox-api.iyzipay.com';
+const SBX_KEYS = { IYZICO_API_KEY: 'sandbox-test-api', IYZICO_SECRET_KEY: 'sandbox-test-secret' };
 
 describe('getDeploymentEnv', () => {
   it('VERCEL_ENV değerini kullanır; NODE_ENV tek başına production saymaz', () => {
@@ -29,7 +31,7 @@ describe('assertPaymentCallAllowed', () => {
   });
 
   it('preview: canlı iyzico adresi reddedilir, sandbox kabul edilir', () => {
-    const env = { VERCEL_ENV: 'preview', NODE_ENV: 'production' };
+    const env = { VERCEL_ENV: 'preview', NODE_ENV: 'production', ...SBX_KEYS };
     expect(() => assertPaymentCallAllowed('iyzico', LIVE, env)).toThrow(LiveOperationBlockedError);
     expect(() => assertPaymentCallAllowed('iyzico', SANDBOX, env)).not.toThrow();
   });
@@ -155,3 +157,29 @@ describe('e-posta ve push', () => {
     fetchSpy.mockRestore();
   });
 });
+
+describe('iyzico sandbox anahtar koruması (L05)', () => {
+  it('sandbox- öneki yoksa (canlı anahtar) sandbox adresine bile çağrı yapılmaz', () => {
+    const base = { VERCEL_ENV: 'preview' };
+    expect(() => assertPaymentCallAllowed('iyzico', SANDBOX, base)).toThrow(LiveOperationBlockedError);
+    expect(() =>
+      assertPaymentCallAllowed('iyzico', SANDBOX, { ...base, IYZICO_API_KEY: 'live-key', IYZICO_SECRET_KEY: 'sandbox-x' })
+    ).toThrow(LiveOperationBlockedError);
+    expect(() =>
+      assertPaymentCallAllowed('iyzico', SANDBOX, { ...base, IYZICO_API_KEY: 'sandbox-x', IYZICO_SECRET_KEY: 'live-secret' })
+    ).toThrow(LiveOperationBlockedError);
+    expect(() => assertPaymentCallAllowed('iyzico', SANDBOX, { ...base, ...SBX_KEYS })).not.toThrow();
+  });
+  it('production anahtar önekine bakmaz', () => {
+    expect(() =>
+      assertPaymentCallAllowed('iyzico', LIVE, { VERCEL_ENV: 'production', IYZICO_API_KEY: 'live', IYZICO_SECRET_KEY: 'live' })
+    ).not.toThrow();
+  });
+  it('önek kontrolü boşlukları kırpar, boş değeri reddeder', () => {
+    expect(isIyzicoSandboxCredential('  sandbox-abc ')).toBe(true);
+    expect(isIyzicoSandboxCredential('')).toBe(false);
+    expect(isIyzicoSandboxCredential(undefined)).toBe(false);
+    expect(isIyzicoSandboxCredential('xsandbox-abc')).toBe(false);
+  });
+});
+

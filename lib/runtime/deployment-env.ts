@@ -54,6 +54,11 @@ function hostOf(url: string | undefined): string | null {
   }
 }
 
+/** iyzico sandbox API/secret anahtarı mı? (iyzico sandbox anahtarları `sandbox-` ile başlar) */
+export function isIyzicoSandboxCredential(value: string | undefined): boolean {
+  return Boolean(value?.trim().startsWith('sandbox-'));
+}
+
 /**
  * Ödeme sağlayıcısına (oturum açma, doğrulama, iade) çağrı yapılmadan önce.
  * - production: her sağlayıcıya izin.
@@ -69,11 +74,22 @@ export function assertPaymentCallAllowed(
   if (isProductionDeployment(env)) return;
   if (provider === 'iyzico') {
     const host = hostOf(endpoint);
-    if (host && IYZICO_SANDBOX_HOSTS.has(host)) return;
-    throw new LiveOperationBlockedError(
-      `payment:${provider}`,
-      `${getDeploymentEnv(env)} ortamında yalnızca iyzico sandbox kullanılabilir`
-    );
+    if (!host || !IYZICO_SANDBOX_HOSTS.has(host)) {
+      throw new LiveOperationBlockedError(
+        `payment:${provider}`,
+        `${getDeploymentEnv(env)} ortamında yalnızca iyzico sandbox kullanılabilir`
+      );
+    }
+    // L05: canlı anahtar sandbox adresine bile gönderilmez. iyzico sandbox
+    // anahtarları `sandbox-` önekiyle üretilir; önek yoksa anahtar canlı kabul
+    // edilir ve çağrı yapılmaz (fail-closed).
+    if (!isIyzicoSandboxCredential(env.IYZICO_API_KEY) || !isIyzicoSandboxCredential(env.IYZICO_SECRET_KEY)) {
+      throw new LiveOperationBlockedError(
+        `payment:${provider}`,
+        `${getDeploymentEnv(env)} ortamında yalnızca sandbox- önekli iyzico anahtarları kullanılabilir`
+      );
+    }
+    return;
   }
   throw new LiveOperationBlockedError(
     `payment:${provider}`,
@@ -123,3 +139,4 @@ const READ_ONLY_RAW_OPERATIONS = new Set(['$queryRaw', '$queryRawUnsafe']);
 export function isAllowedInReadOnlyMode(operation: string, isReadOperation: (op: string) => boolean): boolean {
   return isReadOperation(operation) || READ_ONLY_RAW_OPERATIONS.has(operation);
 }
+
