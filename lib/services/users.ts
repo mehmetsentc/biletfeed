@@ -2,7 +2,8 @@ import type { UserRole } from '@/types';
 import { prisma, isDatabaseConfigured, ensureDbConnection } from '@/lib/db/prisma';
 import { ROLES } from '@/lib/auth/roles';
 import { bootstrapRoleForEmail, isBootstrapSuperAdminEmail } from '@/lib/auth/bootstrap-admins';
-import { getAdminAuth, isFirebaseAdminConfigured } from '@/lib/firebase/admin';
+import { getAdminAuth, getAdminProjectId, isFirebaseAdminConfigured } from '@/lib/firebase/admin';
+import { isFirebaseAdminWriteAllowed } from '@/lib/runtime/deployment-env';
 
 export interface DbUser {
   uid: string;
@@ -81,6 +82,8 @@ export async function syncFirebaseCustomClaims(
   role: UserRole
 ): Promise<void> {
   if (!isFirebaseAdminConfigured()) return;
+  // L05: Preview production Auth kullanıcılarının claim'lerini değiştiremez.
+  if (!isFirebaseAdminWriteAllowed({ projectId: getAdminProjectId() })) return;
   try {
     const adminAuth = getAdminAuth();
     await adminAuth.setCustomUserClaims(firebaseUid, { role });

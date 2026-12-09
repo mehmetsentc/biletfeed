@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  assertFirebaseAdminWriteAllowed,
   assertPaymentCallAllowed,
+  isFirebaseAdminWriteAllowed,
+  isIyzicoSandboxCredential,
   getDeploymentEnv,
   isDatabaseWriteBlocked,
   isLiveInvoicingAllowed,
@@ -12,6 +15,7 @@ import {
 
 const LIVE = 'https://api.iyzipay.com';
 const SANDBOX = 'https://sandbox-api.iyzipay.com';
+const SBX_KEYS = { IYZICO_API_KEY: 'sandbox-test-api', IYZICO_SECRET_KEY: 'sandbox-test-secret' };
 
 describe('getDeploymentEnv', () => {
   it('VERCEL_ENV değerini kullanır; NODE_ENV tek başına production saymaz', () => {
@@ -31,7 +35,7 @@ describe('assertPaymentCallAllowed', () => {
   });
 
   it('preview: canlı iyzico adresi reddedilir, sandbox kabul edilir', () => {
-    const env = { VERCEL_ENV: 'preview', NODE_ENV: 'production' };
+    const env = { VERCEL_ENV: 'preview', NODE_ENV: 'production', ...SBX_KEYS };
     expect(() => assertPaymentCallAllowed('iyzico', LIVE, env)).toThrow(LiveOperationBlockedError);
     expect(() => assertPaymentCallAllowed('iyzico', SANDBOX, env)).not.toThrow();
   });
@@ -203,5 +207,63 @@ describe('isPushMessagingAllowed', () => {
   it('production ve yerel açık', () => {
     expect(isPushMessagingAllowed({ VERCEL_ENV: 'production' })).toBe(true);
     expect(isPushMessagingAllowed({})).toBe(true);
+  });
+});
+
+describe('iyzico sandbox anahtar koruması (L05)', () => {
+  it('sandbox- öneki yoksa (canlı anahtar) sandbox adresine bile çağrı yapılmaz', () => {
+    const base = { VERCEL_ENV: 'preview' };
+    expect(() => assertPaymentCallAllowed('iyzico', SANDBOX, base)).toThrow(LiveOperationBlockedError);
+    expect(() =>
+      assertPaymentCallAllowed('iyzico', SANDBOX, { ...base, IYZICO_API_KEY: 'live-key', IYZICO_SECRET_KEY: 'sandbox-x' })
+    ).toThrow(LiveOperationBlockedError);
+    expect(() =>
+      assertPaymentCallAllowed('iyzico', SANDBOX, { ...base, IYZICO_API_KEY: 'sandbox-x', IYZICO_SECRET_KEY: 'live-secret' })
+    ).toThrow(LiveOperationBlockedError);
+    expect(() => assertPaymentCallAllowed('iyzico', SANDBOX, { ...base, ...SBX_KEYS })).not.toThrow();
+  });
+  it('production anahtar önekine bakmaz', () => {
+    expect(() =>
+      assertPaymentCallAllowed('iyzico', LIVE, { VERCEL_ENV: 'production', IYZICO_API_KEY: 'live', IYZICO_SECRET_KEY: 'live' })
+    ).not.toThrow();
+  });
+  it('önek kontrolü boşlukları kırpar, boş değeri reddeder', () => {
+    expect(isIyzicoSandboxCredential('  sandbox-abc ')).toBe(true);
+    expect(isIyzicoSandboxCredential('')).toBe(false);
+    expect(isIyzicoSandboxCredential(undefined)).toBe(false);
+    expect(isIyzicoSandboxCredential('xsandbox-abc')).toBe(false);
+  });
+});
+
+describe('Firebase Admin yazma koruması (L05)', () => {
+  const prod = { projectId: 'biletfeed', bucket: 'biletfeed.firebasestorage.app' };
+  const stg = { projectId: 'biletfeed-staging', bucket: 'biletfeed-staging.firebasestorage.app' };
+  it('production ve yerel: değişmez', () => {
+    expect(isFirebaseAdminWriteAllowed(prod, { VERCEL_ENV: 'production' })).toBe(true);
+    expect(isFirebaseAdminWriteAllowed(prod, {})).toBe(true);
+  });
+  it('preview: bayrak yoksa staging projesine bile yazmaz', () => {
+    expect(isFirebaseAdminWriteAllowed(stg, { VERCEL_ENV: 'preview' })).toBe(false);
+  });
+  it('preview + bayrak: production proje/bucket reddedilir, staging kabul edilir', () => {
+    const env = { VERCEL_ENV: 'preview', PREVIEW_FIREBASE_ISOLATED: 'true', NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'biletfeed-staging' };
+    expect(isFirebaseAdminWriteAllowed(prod, env)).toBe(false);
+    expect(isFirebaseAdminWriteAllowed({ projectId: 'BILETFEED' }, env)).toBe(false);
+    expect(isFirebaseAdminWriteAllowed({ projectId: 'biletfeed-staging', bucket: 'biletfeed.appspot.com' }, env)).toBe(false);
+    expect(isFirebaseAdminWriteAllowed({ projectId: null }, env)).toBe(false);
+    expect(isFirebaseAdminWriteAllowed({ projectId: 'biletfeed-staging', bucket: '' }, env)).toBe(false);
+    expect(isFirebaseAdminWriteAllowed(stg, env)).toBe(true);
+    expect(isFirebaseAdminWriteAllowed({ projectId: 'biletfeed-staging' }, env)).toBe(true);
+  });
+  it('preview: karma yapılandırma (istemci ≠ Admin SDK projesi) reddedilir', () => {
+    const base = { VERCEL_ENV: 'preview', PREVIEW_FIREBASE_ISOLATED: 'true' };
+    expect(isFirebaseAdminWriteAllowed(stg, base)).toBe(false);
+    expect(isFirebaseAdminWriteAllowed(stg, { ...base, NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'biletfeed' })).toBe(false);
+    expect(isFirebaseAdminWriteAllowed(stg, { ...base, NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'baska-proje' })).toBe(false);
+  });
+  it('assert: reddedilince LiveOperationBlockedError', () => {
+    expect(() => assertFirebaseAdminWriteAllowed('storage.upload', prod, { VERCEL_ENV: 'preview' })).toThrow(
+      LiveOperationBlockedError
+    );
   });
 });
