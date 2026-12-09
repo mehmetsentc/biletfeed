@@ -108,15 +108,15 @@ function recipientMatches(address: string, allowlist: string[]): boolean {
   const addr = address.trim().toLowerCase();
   const at = addr.lastIndexOf('@');
   if (at <= 0 || at === addr.length - 1) return false;
-  const domain = addr.slice(at);
-  return allowlist.some((entry) => (entry.startsWith('@') ? entry === domain : entry === addr));
+  // Yalnızca tam adres eşleşmesi: `@alan` gibi joker girdiler dikkate alınmaz.
+  return allowlist.some((entry) => entry.includes('@') && !entry.startsWith('@') && entry === addr);
 }
 
 /**
  * E-posta alıcı kontrolü. Production ve yerel geliştirmede yalnızca genel
  * kurala (`isOutboundMessagingAllowed`) bakılır. Preview'da genel engel
  * açılsa bile her alıcı `PREVIEW_EMAIL_ALLOWLIST` içinde olmalıdır
- * (virgülle ayrılmış tam adres ya da `@alanadi`). Liste boşsa hiçbir alıcıya
+ * (virgülle ayrılmış TAM adresler; alan adı jokeri desteklenmez). Liste boşsa hiçbir alıcıya
  * gönderilmez (fail-closed) — staging gerçek müşteriye e-posta atamaz.
  */
 export function isEmailRecipientAllowed(

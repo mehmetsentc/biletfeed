@@ -169,13 +169,16 @@ describe('isEmailRecipientAllowed (L04 staging alıcı listesi)', () => {
     expect(isEmailRecipientAllowed('qa@test.example', on)).toBe(false);
     expect(isEmailRecipientAllowed('qa@test.example', { ...on, PREVIEW_EMAIL_ALLOWLIST: ' , ' })).toBe(false);
   });
-  it('preview: tam adres ve @alan eşleşmesi, büyük/küçük harf duyarsız', () => {
+  it('preview: yalnızca tam adres eşleşir (büyük/küçük harf duyarsız); alan jokeri yok sayılır', () => {
     const env = { ...on, PREVIEW_EMAIL_ALLOWLIST: 'QA@Test.Example, @staging.example' };
     expect(isEmailRecipientAllowed('qa@test.example', env)).toBe(true);
-    expect(isEmailRecipientAllowed('Biri@STAGING.example', env)).toBe(true);
+    expect(isEmailRecipientAllowed('Biri@STAGING.example', env)).toBe(false);
     expect(isEmailRecipientAllowed('musteri@gmail.com', env)).toBe(false);
-    expect(isEmailRecipientAllowed('x@sub.staging.example', env)).toBe(false);
-    expect(isEmailRecipientAllowed('x@staging.example.evil.com', env)).toBe(false);
+    expect(isEmailRecipientAllowed('qa@test.example.evil.com', env)).toBe(false);
+    expect(isEmailRecipientAllowed('xqa@test.example', env)).toBe(false);
+  });
+  it('preview: yalnızca joker içeren liste fiilen boştur → gönderim yok', () => {
+    expect(isEmailRecipientAllowed('a@staging.example', { ...on, PREVIEW_EMAIL_ALLOWLIST: '@staging.example' })).toBe(false);
   });
   it('preview: çoklu alıcıda biri bile listede değilse tamamı reddedilir', () => {
     const env = { ...on, PREVIEW_EMAIL_ALLOWLIST: 'qa@test.example' };
