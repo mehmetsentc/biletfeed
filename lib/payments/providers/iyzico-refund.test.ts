@@ -28,6 +28,25 @@ vi.mock('iyzipay', () => {
         sdk.refundImpl(r, cb);
       }
     };
+    // Production hotfix (f2cd70f) korunur: iade öncesi sağlayıcı geçmiş sorgusu (temiz)
+    reportingTransactionDetails = {
+      retrieve: (_r: unknown, cb: (e: Error | null, res: unknown) => void) =>
+        cb(null, {
+          status: 'success',
+          payments: [
+            {
+              paymentId: 12345,
+              paymentStatus: 1,
+              paymentRefundStatus: 'NOT_REFUNDED',
+              cancels: [],
+              itemTransactions: (sdk.retrieveItems as Array<Record<string, unknown>>).map((i) => ({
+                paymentTransactionId: i.paymentTransactionId,
+                refunds: []
+              }))
+            }
+          ]
+        })
+    };
     refundV2 = {
       create: (r: Record<string, unknown>, cb: (e: Error | null, res: unknown) => void) => {
         sdk.lastRefundRequest = r;
@@ -58,6 +77,7 @@ describe('iyzico refundPayment sonuç eşlemesi', () => {
     vi.stubEnv('IYZICO_API_KEY', 'test-key');
     vi.stubEnv('IYZICO_SECRET_KEY', 'test-secret');
     vi.stubEnv('IYZICO_REFUND_API', '');
+    vi.stubEnv('IYZICO_V1_REFUND_ENABLED', 'true');
     sdk.retrieveItems = [{ paymentTransactionId: '999', itemId: 'tt-1', paidPrice: 100 }];
     sdk.refundImpl = (_r, cb) =>
       cb(null, { status: 'success', paymentId: '12345', paymentTransactionId: '999', price: 100, currency: 'TRY' });
@@ -131,10 +151,19 @@ describe('iyzico refundPayment sonuç eşlemesi', () => {
   });
 
   it('çağıran kırılımı verirse retrieve yapılmadan o kırılım iade edilir', async () => {
-    sdk.retrieveItems = [];
+    // Raporlama (geçmiş kontrolü) kırılımı tanır; checkout retrieve gerekmez
+    sdk.retrieveItems = [{ paymentTransactionId: '777', itemId: 'tt-1', paidPrice: 100 }];
     const r = await iyzicoPaymentProvider.refundPayment!({ ...input, paymentTransactionId: '777' });
     expect(r.outcome).toBe('succeeded');
     expect(sdk.lastRefundRequest?.paymentTransactionId).toBe('777');
+  });
+
+  it('çağıranın verdiği kırılım sağlayıcı raporlamasında yoksa istek gönderilmez', async () => {
+    sdk.retrieveItems = [];
+    const r = await iyzicoPaymentProvider.refundPayment!({ ...input, paymentTransactionId: '777' });
+    expect(r.outcome).toBe('failed');
+    expect(r.errorCode).toBe('PROVIDER_HISTORY_UNVERIFIED');
+    expect(sdk.lastRefundRequest).toBeNull();
   });
 
   it('kırılım tutarını aşan iade gönderilmez (AMOUNT_EXCEEDS_ITEM)', async () => {

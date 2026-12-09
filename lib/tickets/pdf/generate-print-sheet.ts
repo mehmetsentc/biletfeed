@@ -9,6 +9,7 @@ import {
   PRINT_TICKETS_PER_SHEET,
   groupIntoSheets
 } from '@/lib/tickets/print/constants';
+import { brandColors } from '@/lib/config/design-tokens';
 
 type PdfDoc = InstanceType<typeof PDFDocument>;
 
@@ -17,7 +18,7 @@ const LOGO_ON_LIGHT = path.join(process.cwd(), 'public/brand/logo-dark.png');
 const LOGO_ON_DARK = path.join(process.cwd(), 'public/brand/logo-light.png');
 const INK = '#111111';
 const PAPER = '#FFFFFF';
-const LIME = '#DFFF00';
+const LIME = brandColors.neonLime;
 
 type BrandLogos = { onLight: string | null; onDark: string | null };
 

@@ -18,8 +18,20 @@ export interface AiProviderConfig {
   enabled: boolean;
 }
 
+/** Sağlayıcının bildirdiği token kullanımı (bildirmezse null). */
+export interface AiUsage {
+  inputTokens: number | null;
+  outputTokens: number | null;
+}
+
+export interface AiProviderResponse {
+  content: string;
+  usage: AiUsage;
+}
+
 export interface AiChatResult {
   content: string;
   provider: AiProviderId;
   model: string;
+  usage?: AiUsage;
 }

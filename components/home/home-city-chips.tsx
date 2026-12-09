@@ -19,7 +19,12 @@ export function HomeCityChips() {
     .filter((city) => (city.count ?? 0) > 0)
     .sort((a, b) => (b.count ?? 0) - (a.count ?? 0));
 
-  if (activeCities.length === 0 && !detectingLocation) return null;
+  /**
+   * Aktif şehir yoksa bar hiç render edilmez — konum tespiti sürerken bile.
+   * Aksi hâlde SSR'da boş olan alan, istemcide "konum tespit ediliyor" ile ~75px
+   * açılıp kapanıyor ve tüm sayfayı kaydırıyordu (masaüstü CLS ≈ 0.97, GÖREV 08).
+   */
+  if (activeCities.length === 0) return null;
 
   return (
     <section className="border-b border-border/80 bg-background">

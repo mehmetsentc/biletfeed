@@ -397,10 +397,10 @@ const ADMIN_FEED_UUID_RE =
 
 /**
  * Admin alt alanında Feed CMS yolları — public `/feed/[slug]` ile karışmasın.
- * /feed, /feed/yeni, /feed/<uuid> → admin; diğer /feed/* → ana site.
+ * /feed, /feed/yeni, /feed/kaynaklar, /feed/<uuid> → admin; diğer /feed/* → ana site.
  */
 function isAdminFeedCmsPath(pathname: string): boolean {
-  if (pathname === '/feed' || pathname === '/feed/yeni') return true;
+  if (pathname === '/feed' || pathname === '/feed/yeni' || pathname === '/feed/kaynaklar') return true;
   const match = pathname.match(/^\/feed\/([^/]+)\/?$/);
   if (!match) return false;
   return ADMIN_FEED_UUID_RE.test(match[1]);

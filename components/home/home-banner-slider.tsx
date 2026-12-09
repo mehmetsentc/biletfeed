@@ -1,6 +1,6 @@
 'use client';
 
-import Image from 'next/image';
+import Image, { getImageProps } from 'next/image';
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, Ticket } from 'lucide-react';
@@ -26,6 +26,32 @@ function slideImage(slide: HeroBannerSlide, variant: 'mobile' | 'tablet' | 'desk
   return slide.coverImage;
 }
 
+function SlidePicture({ slide, priority }: { slide: HeroBannerSlide; priority?: boolean }) {
+  const variant = (v: 'mobile' | 'tablet' | 'desktop') => {
+    const src = slideImage(slide, v);
+    return getImageProps({
+      src,
+      alt: slide.title,
+      fill: true,
+      sizes: '100vw',
+      unoptimized: src.startsWith('/api/'),
+      loading: priority ? 'eager' : 'lazy',
+      fetchPriority: priority ? 'high' : 'auto'
+    }).props;
+  };
+  const desktop = variant('desktop');
+  const tablet = variant('tablet');
+  const { srcSet: mobileSrcSet, ...mobile } = variant('mobile');
+  return (
+    <picture>
+      <source media="(min-width: 1280px)" srcSet={desktop.srcSet ?? desktop.src} sizes="100vw" />
+      <source media="(min-width: 640px)" srcSet={tablet.srcSet ?? tablet.src} sizes="100vw" />
+      {/* alt, getImageProps çıktısında (slide.title) */}
+      <img {...mobile} srcSet={mobileSrcSet} className="object-cover object-center" />
+    </picture>
+  );
+}
+
 function BannerSlide({
   slide,
   priority,
@@ -37,38 +63,14 @@ function BannerSlide({
 }) {
   const content = (
     <>
-      <div className="relative block aspect-[16/9] w-full sm:hidden">
-        <Image
-          src={slideImage(slide, 'mobile')}
-          alt={slide.title}
-          fill
-          priority={priority}
-          unoptimized={slideImage(slide, 'mobile').startsWith('/api/')}
-          className="object-cover object-center"
-          sizes="100vw"
-        />
-      </div>
-      <div className="relative hidden aspect-[21/9] w-full sm:block xl:hidden">
-        <Image
-          src={slideImage(slide, 'tablet')}
-          alt={slide.title}
-          fill
-          priority={priority}
-          unoptimized={slideImage(slide, 'tablet').startsWith('/api/')}
-          className="object-cover object-center"
-          sizes="100vw"
-        />
-      </div>
-      <div className="relative hidden aspect-[21/9] w-full xl:block">
-        <Image
-          src={slideImage(slide, 'desktop')}
-          alt={slide.title}
-          fill
-          priority={priority}
-          unoptimized={slideImage(slide, 'desktop').startsWith('/api/')}
-          className="object-cover object-center"
-          sizes="100vw"
-        />
+      {/*
+        GÖREV 08 — Sanat yönetimi (art direction): tek <img> + <picture> kaynakları. Önceden üç
+        ayrı <Image> (mobil/tablet/masaüstü) vardı; CSS ile gizlenen görseller de indiriliyordu
+        ve hiçbiri fetchpriority taşımıyordu. Tarayıcı artık yalnızca uygun kaynağı indirir;
+        ilk slayt LCP adayıdır → fetchpriority=high + eager.
+      */}
+      <div className="relative block aspect-[16/9] w-full sm:aspect-[21/9]">
+        <SlidePicture slide={slide} priority={priority} />
       </div>
 
       {/* BiletFeed marka katmanı */}

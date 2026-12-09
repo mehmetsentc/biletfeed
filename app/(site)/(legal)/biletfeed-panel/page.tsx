@@ -26,7 +26,7 @@ export default function BiletFeedPanelPage() {
             Vergi No: 5901381024<br />
             Adres: HURMA MAH. 246 SK. ADALIN PARK NO: 9 İÇ KAPI NO: 2 KONYAALTI / ANTALYA<br />
             E-posta:{' '}
-            <a href="mailto:destek@biletfeed.com" className="text-primary">
+            <a href="mailto:destek@biletfeed.com" className="font-medium text-accent-ink underline underline-offset-2">
               destek@biletfeed.com
             </a>
           </p>
@@ -102,7 +102,7 @@ export default function BiletFeedPanelPage() {
           </ul>
           <p>
             Bu haklarınızı kullanmak için{' '}
-            <a href="mailto:destek@biletfeed.com" className="text-primary">
+            <a href="mailto:destek@biletfeed.com" className="font-medium text-accent-ink underline underline-offset-2">
               destek@biletfeed.com
             </a>{' '}
             adresine yazılı başvuru yapabilirsiniz.
@@ -112,7 +112,7 @@ export default function BiletFeedPanelPage() {
           <p>
             BiletFeed Panel, oturum yönetimi ve güvenlik amacıyla zorunlu çerezler kullanır.
             Performans ve analiz çerezleri hakkında ayrıntılı bilgi için{' '}
-            <Link href="/cerezler" className="text-primary">
+            <Link href="/cerezler" className="font-medium text-accent-ink underline underline-offset-2">
               Çerez Politikası
             </Link>
             &apos;na başvurabilirsiniz.
@@ -128,7 +128,7 @@ export default function BiletFeedPanelPage() {
           <h2>11. İletişim</h2>
           <p>
             Gizlilik politikasına ilişkin sorularınız için:{' '}
-            <a href="mailto:destek@biletfeed.com" className="text-primary">
+            <a href="mailto:destek@biletfeed.com" className="font-medium text-accent-ink underline underline-offset-2">
               destek@biletfeed.com
             </a>
           </p>

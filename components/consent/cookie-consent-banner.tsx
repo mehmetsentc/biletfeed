@@ -20,6 +20,7 @@ export function CookieConsentBanner({
     <div
       className="fixed inset-x-0 bottom-0 z-[100] p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] md:p-4"
       role="dialog"
+      data-cookie-banner
       aria-labelledby="cookie-consent-title"
       aria-describedby="cookie-consent-desc"
     >

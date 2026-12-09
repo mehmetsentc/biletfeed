@@ -4,9 +4,21 @@
 
 > **2026-12-08 production notu:** main = `7835bcb` (iyzico V1 iade hotfix `f2cd70f`, GÖREV 05 marka `95d5252`, purge-all koruması `7835bcb`; üçünde de "No pending migrations"). Bu daldaki GÖREV 01/02/03 ve finansal migration'lar main'de DEĞİL; birleştirmeden önce main'e rebase edilmeli. Ayrıntı: `feat/gorev-06-discovery-engine` dalı `docs/kb/06-gorev-06-kesif-motoru.md`.
 
+> **GÖREV 07.2 (2026-12-08, dallar `feat/gorev-07-2-editorial-recovery` + `fix/gorev-07-2-ssrf-dns-pinning`, production'a ALINMADI):** 720 haber kesin kapsamla doğrulandı (720/720 yayında, publishedAt eşleşiyor; A 706 / B 14). Dry-run + grup bazında onaylı toplu `review`'a alma hazır — **uygulanmadı, onay bekliyor**. Production'da herkese açık feed kapısında durum kısıtının ezildiği bir hata bulundu ve düzeltildi (release ile gelir). Kapsam dışı: aynı 06.12 toplu işleminden 548 haber daha (ayrı karar). DNS rebinding penceresi IP sabitleme ile kapatıldı. Ayrıntı: `docs/reports/feed-kurtarma-dry-run-2026-12-08.md`, `docs/security/ssrf-dns-pinning.md` (SSRF dalı).
+
+> **GÖREV 07.1 (2026-12-08):** Production'da `FEED_DAILY_AUTOPUBLISH=off` + main yeniden dağıtım ile onaysız otomatik yayın ve cron görsel aynalaması **durduruldu** (`dpl_5AtyK6GCNQ5hKGrxFYeeJoTqx6CX`). Önceki "72 haber" sayısı yanlıştı: yayında **720** onaysız haber var (706'sı 06.12'de admin toplu işlemiyle). Salt okunur inceleme: `docs/reports/feed-icerik-incelemesi-2026-12-08.md` — içerik değiştirilmedi, karar kullanıcıda. Kod sertleştirmesi dalda (AI yayın yasağı, onay parmak izi, hak matrisi, bütçe rezervasyonu, cron AI pasif, SSRF/prompt injection). Ayrıntı: KB 05 → GÖREV 07.1.
+
+> **GÖREV 07 (2026-12-08, dal `feat/gorev-07-ai-entertainment-feed`, production'a ALINMADI):** Feed AI haber motoru editoryal onay kapısı, izin sınıfları, AI bütçesi ve kaynak merkeziyle yeniden yapılandırıldı; migration yok. **Production bulgusu:** mevcut production AI haberlerini onaysız otomatik yayınlıyor (12-06: 58, 12-07: 6, 12-08: 8) ve üçüncü taraf görsellerini kopyalıyor; `FEED_DAILY_AUTOPUBLISH=off` önerilir. Ayrıntı: `docs/kb/05-feed-haber-motoru.md`.
+
 Durum etiketleri: **ÇALIŞIYOR (doğrulandı)** · **UYGULANDI, DOĞRULANMADI** · **KISMİ** · **PLANLI** · **EKSİK** · **BOZUK**
 
 > `npm test` birim testleridir (vitest 5); `npm run test:integration` yalnızca yerel PostgreSQL ile çalışan DB/ödeme entegrasyon testleridir (E2E yok). "Doğrulandı" yalnızca birim testi olan saf mantık veya canlıda gözlenen davranış için kullanılır.
+
+## GÖREV 08 — Mobil, SEO, performans (2026-12-08, Preview, production'a alınmadı)
+- Dal `feat/gorev-08-mobile-seo-performance`, Preview `dpl_Hhm5mBjuuUj6ryJz1vj5cTpv7wN4` READY. Migration yok.
+- Doğrulandı (lab): ana sayfa CLS düzeltmesi, mobil TBT düşüşü (ör. sanatçı 410→199 ms), bot dili `tr`, gizli sayfalar noindex.
+- **Production'da açık:** ana sayfa masaüstü CLS 0.974; botlar İngilizce HTML alıyor; Upstash eski istemcisi her soğuk başlatmada uyarı veriyor (`lib/redis.ts` `redis` dışa aktarımı yanlış env adlarını okuyor).
+- Saha verisi (Speed Insights/Search Console) bu turda okunmadı.
 
 ## Canlı ortam (2026-12-06 gözlemi)
 - biletfeed.com ayakta; alt alanlar (panel, giris, admin, destek) yanıt veriyor.
@@ -166,11 +178,12 @@ Ayrıntı: [`CHANGELOG.md`](CHANGELOG.md).
 | Feed görüntülenme sayacı | UYGULANDI (prod, 2026-12-07 ~23:36 UTC) | Ziyaretçi sekmesi başına bir kez; öncesiyle karşılaştırılamaz |
 
 ## Bilinen açık riskler
+- **Feed (GÖREV 07):** production'da AI haberleri editör onayı olmadan yayınlanıyor ve kaynak görselleri izin kontrolsüz kopyalanıyor (dal production'a alınınca kapanır; o zamana kadar `FEED_DAILY_AUTOPUBLISH=off` önerilir). Haber kaynaklarının kullanım izinleri değerlendirilmedi; tüm üçüncü taraf kaynaklar kapalı/sinyal. Sanatçı-etkinlik ilişkisi yalnızca tam ad eşleşmesiyle; AI maliyetleri tahmini.
 - **Storage kuralları:** production'da (`biletfeed`) yayınlı kural zaten "her şey kapalı"; repo dosyası bununla eşitlendi (2026-12-06 Firebase'den doğrulandı). İstemci Storage kullanmıyor; yeni istemci yüklemesi eklenirse kural da açılmalı.
 - **Mevcut bozuk feed kapakları** yeniden üretilmeli (admin → feed → kapak yeniden üret; `force`).
 - **Daha önce verilmiş kapı kodu oturumları** (eski tam yetkili token'lar) en fazla 5 gün geçerli kalır; acil iptal için `NEXTAUTH_SECRET` rotasyonu tüm oturumları düşürür.
 - Para alanları Float; baseline migration yok.
-- **Marka rengi:** resmi Neon Lime `#D9F61A` (2026-12-07 kararı); kod hâlâ `#DFFF00` kullanıyor — GÖREV 05.
+- **Marka rengi:** resmi Neon Lime `#D9F61A` (2026-12-07 kararı). GÖREV 05 dalı (`feat/gorev-05-brand-design-system`) tokenları, favicon setini ve sabit renkleri taşıdı; production onayı bekliyor. Açık: açık temada orijinal logo görselindeki neon "feed" (marka kararı).
 - `gate-open-reminders`: e-posta bildirimi kapalı kullanıcılar aynı etkinlik için 2 uygulama içi bildirim alabilir (20 dk pencere / 10 dk cron); `email_deliveries.order_id` index'i yok.
 - Her sayfada oturumsuz ziyaretçi için 2 adet 401 (`/api/auth/me`, `panel-me`) — API sözleşmesi değişmeden düzeltilemedi.
 - **24 saat hatırlatması kapsama boşluğu (main'de de var):** cron 07:00 ve 15:00 UTC'de, 23–25 saat penceresiyle çalışıyor → yalnızca ertesi gün 06–08 ve 14–16 UTC'de başlayan etkinlikler hatırlatma (e-posta + uygulama içi) alıyor. Ayrıca bildirim sipariş başına (aynı etkinlikte 2 siparişi olan kullanıcı 2 bildirim alır) ve `take` (200/100) üstü sessizce atlanır; yarıda kesilen çalıştırmanın kalanı telafi edilmez. ROADMAP P1.

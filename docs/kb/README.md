@@ -10,5 +10,6 @@
 | [03-muhasebe-ve-fatura.md](03-muhasebe-ve-fatura.md) | Gelir tanıma, komisyon, Paraşüt / GİB e-Fatura |
 | [04-admin-paneli.md](04-admin-paneli.md) | Admin sayfaları, 25 izin, API'ler |
 | [05-gorev-03-1-release-unblock.md](05-gorev-03-1-release-unblock.md) | Finansal release engelleri, iyzico hotfix, Neon/Preview/Sandbox kurulum adımları |
+| [05-feed-haber-motoru.md](05-feed-haber-motoru.md) | Feed AI eğlence haber motoru: kaynak izinleri, editoryal onay, AI bütçesi (GÖREV 07) |
 
 Güncel durum ve açık işler için: [`/STATUS.md`](../../STATUS.md), [`/ROADMAP.md`](../../ROADMAP.md), [`/CHANGELOG.md`](../../CHANGELOG.md).

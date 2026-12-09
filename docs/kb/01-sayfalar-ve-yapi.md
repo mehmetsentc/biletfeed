@@ -341,7 +341,7 @@ Küçük etkinlik/davetiye planlayıcı. Veri **tarayıcı localStorage**'ında 
 (site) keşif 19 + satın alma 15 + bilet/davetiye 3 + print 3 + auth 4 + hesap 13 + yasal 15 + panel 21 + kapı 2 + admin 24 + destek 4 + eventjoy 17 + deneme 1 + dashboard 11 = **152** ✔
 
 ### 2.16 Kök düzey özel dosyalar
-`app/not-found.tsx` (404 + `NotFoundTracker`), `app/error.tsx`, `app/global-error.tsx`, `app/(site)/loading.tsx`, `app/(site)/template.tsx` (fade-in), `app/deneme/hot-tickets/error.tsx`, `app/robots.ts` (EventJoy kapalıyken `/eventjoy/` disallow), `app/sitemap.ts` (statik + kategoriler + şehirler + etkinlik/organizatör/feed — Prisma), `app/manifest.ts`, `app/globals.css`, `app/theme.css`, ikonlar. (Not: `app/favicon 2.ico`, `apple-icon 2.png`, `icon 2.png` kopya dosyalar.)
+`app/not-found.tsx` (404 + `NotFoundTracker`), `app/error.tsx`, `app/global-error.tsx`, `app/(site)/loading.tsx`, `app/(site)/template.tsx` (fade-in), `app/deneme/hot-tickets/error.tsx`, `app/robots.ts` (EventJoy kapalıyken `/eventjoy/` disallow), `app/sitemap.ts` (statik + kategoriler + şehirler + etkinlik/organizatör/feed — Prisma), `app/manifest.ts`, `app/globals.css`, `app/theme.css`, ikonlar. (Favicon seti: `scripts/brand/generate-favicons.py`; kopya `* 2.*` dosyaları GÖREV 05'te silindi.)
 
 ---
 
@@ -377,7 +377,9 @@ Not: Panel/admin/destek/kapı layout'ları `(site)` grubunun dışında olduğu 
 - `metadata`: `createPageMetadata` (`lib/seo/metadata`), favicon'lar `brandAssetUrl`, iOS Smart App Banner (`apple-itunes-app`, `APPLE_APP_STORE_NUMERIC_ID`).
 - `viewport`: light/dark themeColor, `viewportFit: cover`.
 - Gövde: `ThemeInitScript` (head, ilk boyamadan önce `dark` sınıfı: çerez > localStorage > sistem), `CapacitorSplashOverlay`, `AppUpdateChecker`, `InstallAppBanner`, Organization+WebSite JSON-LD, `<Providers locale>`, `SiteTracker` (Suspense), `AppSpeedInsights`, `GoogleAnalytics`.
-- Dil: `getServerLocale()` (`lib/i18n/server.ts:17`) — `x-bf-locale` başlığı → `Accept-Language` → `bf_locale` çerezi. Diller: `tr, en, de, ru` (`lib/i18n/*.ts`). Dil seçici yok; cihaz dili.
+- Dil: `getServerLocale()` (`lib/i18n/server.ts:17`) — `x-bf-locale` başlığı → `Accept-Language` → `bf_locale` çerezi. Diller: `tr, en, de, ru` (`lib/i18n/*.ts`). Dil seçici yok; cihaz dili. `Accept-Language` yoksa (botlar) `tr` (`PRIMARY_LOCALE`); desteklenmeyen dil → `en`.
+- Çerez onayı: band SSR'da render edilir; `ThemeInitScript` `bf_cookie_consent` çerezi varsa `html[data-consent]` koyar, CSS bandı ilk boyamadan önce gizler. Kök layout çerez okumaz.
+- Performans bütçesi: `npm run perf:budget` (build sonrası). Ölçüm raporu: `docs/reports/gorev-08-mobil-seo-performans-2026-12-08.md`.
 
 ### 3.3 Provider zinciri (`components/providers/index.tsx`)
 `ThemeProvider` (next-themes, `attribute="class"`, `enableSystem`, + `ThemePersistenceSync`) → `LocaleProvider` (`useTranslations`, `useLocale`) → `AuthProvider` (708 satır; Firebase `onAuthStateChanged`, sunucu oturum çerezi kurulumu `/api/auth/session` veya panel bağlamında `/api/auth/panel-session`, profil `/api/auth/me` / `/api/auth/panel-me`) → `AuthSessionSync` → `CookieConsentProvider` (banner + tercih diyaloğu) → `CartProvider` (localStorage `CART_STORAGE_KEY`, sekmeler arası `storage` event) → `NotificationPrefsSync` → children.

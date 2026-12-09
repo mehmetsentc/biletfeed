@@ -43,7 +43,7 @@ export function IyzicoCheckoutPageClient({
   }, [useSrcDoc]);
 
   return (
-    <div className="relative flex h-dvh max-h-dvh flex-col overflow-hidden bg-[#050505] text-white">
+    <div className="relative flex h-dvh max-h-dvh flex-col overflow-hidden bg-black text-white">
       {context.coverImage ? (
         <div className="pointer-events-none absolute inset-0" aria-hidden>
           <Image
@@ -54,11 +54,11 @@ export function IyzicoCheckoutPageClient({
             sizes="100vw"
             priority
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-[#050505]/70 via-[#050505]/92 to-[#050505]" />
+          <div className="absolute inset-0 bg-gradient-to-b from-black/70 via-black/92 to-black" />
         </div>
       ) : (
         <div
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(223,255,0,0.07),_transparent_50%)]"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top,_rgba(217,246,26,0.07),_transparent_50%)]"
           aria-hidden
         />
       )}
@@ -118,10 +118,10 @@ export function IyzicoCheckoutPageClient({
         </header>
 
         <main className="flex min-h-0 flex-1 flex-col justify-start px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-3 sm:justify-center sm:px-4">
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#0b0b0b] shadow-[0_0_0_1px_rgba(223,255,0,0.12),0_20px_50px_rgba(0,0,0,0.55)] sm:h-[min(640px,calc(100dvh-13rem))] sm:flex-none">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#0b0b0b] shadow-[0_0_0_1px_rgba(217,246,26,0.12),0_20px_50px_rgba(0,0,0,0.55)] sm:h-[min(640px,calc(100dvh-13rem))] sm:flex-none">
             <div className="flex shrink-0 items-center justify-between gap-2 border-b border-white/10 bg-[#111] px-3 py-2.5">
               <div className="flex min-w-0 items-center gap-2">
-                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[var(--bf-neon)] text-[#050505]">
+                <span className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[var(--bf-neon)] text-[var(--bf-neon-on)]">
                   <Lock className="size-3.5" aria-hidden />
                 </span>
                 <div className="min-w-0">

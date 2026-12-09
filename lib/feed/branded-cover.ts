@@ -101,7 +101,7 @@ export async function renderBrandedFeedCover(input: BrandedCoverInput): Promise<
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0%" stop-color="${BG}"/>
       <stop offset="55%" stop-color="#111111"/>
-      <stop offset="100%" stop-color="#050505"/>
+      <stop offset="100%" stop-color="#000000"/>
     </linearGradient>
     <radialGradient id="glow" cx="12%" cy="88%" r="55%">
       <stop offset="0%" stop-color="${BRAND}" stop-opacity="0.28"/>

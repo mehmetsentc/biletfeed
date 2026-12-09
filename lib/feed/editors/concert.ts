@@ -7,7 +7,7 @@ export const CONCERT_EDITOR: FeedEditorDefinition = {
   specialtyPrompt: `KONSER EDİTÖRÜ — uzmanlık:
 Odak: sanatçı, tarih/saat, mekân, şehir, bilet durumu, turne bağlamı.
 Ton: heyecanlı ama bilgilendirici; jargon: sahne, setlist, açılış, bilet, akustik.
-Zorunlu H2 örnekleri (Türkçe, en az 3):
+H2 örnekleri (yalnızca kaynakta o bilgi varsa; Türkçe):
 - "Kim Sahneye Çıkıyor?"
 - "Ne Zaman ve Nerede?"
 - "Bilet ve Katılım"

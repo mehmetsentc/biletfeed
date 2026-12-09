@@ -3,6 +3,8 @@
  */
 import type { DiscoveredItem } from '@/lib/feed/ai-editor';
 import type { RssSource } from './sources';
+import { fetchPublicText, safeExternalLink } from '@/lib/security/safe-url';
+import { hostAllowlistFor } from '@/lib/security/pinned-fetch';
 
 interface RssItem {
   title: string;
@@ -28,10 +30,12 @@ function parseRssXml(xml: string): RssItem[] {
       extractTag(block, 'summary') ||
       extractTag(block, 'content:encoded');
 
-    if (title && link) {
+    // Kaynak içeriği güvenilmezdir: yalnızca http(s) bağlantılar (javascript:, data: vb. reddedilir)
+    const safeLink = link ? safeExternalLink(decodeBasicEntities(link)) : null;
+    if (title && safeLink) {
       items.push({
-        title: stripHtml(title),
-        link: link.trim(),
+        title: stripHtml(title).slice(0, 300),
+        link: safeLink,
         description: stripHtml(description).slice(0, 600)
       });
     }
@@ -57,6 +61,10 @@ function extractTag(xml: string, tag: string): string {
   return '';
 }
 
+function decodeBasicEntities(value: string): string {
+  return value.replace(/&amp;/g, '&').trim();
+}
+
 function stripHtml(html: string): string {
   return html
     .replace(/<[^>]+>/g, ' ')
@@ -72,16 +80,48 @@ function stripHtml(html: string): string {
 
 /** Tek bir RSS kaynağını çek */
 async function fetchRssFeed(source: RssSource): Promise<RssItem[]> {
-  const response = await fetch(source.url, {
-    headers: { 'User-Agent': 'BiletFeed-Bot/1.0 (news aggregator)' },
-    signal: AbortSignal.timeout(10_000)
+  const xml = await fetchRssXml(source);
+  return parseRssXml(xml);
+}
+
+/**
+ * Ham RSS (GÖREV 07.1): SSRF korumalı indirme (https, iç ağ/DNS, yönlendirme
+ * doğrulaması, akışta 2 MB sınırı, 10 sn). DOCTYPE/ENTITY içeren belgeler
+ * reddedilir (XXE / "billion laughs"); ayrıştırıcı zaten varlık genişletmez.
+ */
+async function fetchRssXml(source: RssSource): Promise<string> {
+  const xml = await fetchPublicText(source.url, {
+    userAgent: 'BiletFeed-Bot/1.0 (news aggregator)',
+    timeoutMs: 10_000,
+    maxBytes: 2_000_000,
+    // Kaynak bazlı izin listesi: yönlendirme başka bir ana bilgisayara giderse reddedilir.
+    allowedHosts: hostAllowlistFor(source.url, source.allowedHosts)
   });
+  assertSafeFeedXml(xml);
+  return xml;
+}
 
-  if (!response.ok) {
-    throw new Error(`RSS ${response.status}: ${source.url}`);
-  }
+export function assertSafeFeedXml(xml: string): void {
+  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) throw new Error('RSS belgesi DOCTYPE/ENTITY içeriyor — reddedildi');
+  if (!/<(rss|feed|rdf:RDF)[\s>]/i.test(xml)) throw new Error('Geçersiz RSS yanıtı');
+}
 
-  const xml = await response.text();
+/**
+ * GÖREV 07: tek kaynak, anahtar kelime filtresi YOK (kapsam ön filtresi
+ * `lib/feed/scope.ts` ile ayrıca uygulanır). Başlıksız/bağlantısız öğeler atlanır.
+ */
+export async function fetchRssSourceItems(source: RssSource, limit = 15): Promise<DiscoveredItem[]> {
+  const items = await fetchRssFeed(source);
+  return items.slice(0, limit).map((item) => ({
+    sourceUrl: item.link,
+    sourceTitle: item.title,
+    sourceSnippet: item.description || undefined,
+    sourceName: source.name
+  }));
+}
+
+/** Test için: ham XML ayrıştırıcı */
+export function parseRssForTest(xml: string): RssItem[] {
   return parseRssXml(xml);
 }
 

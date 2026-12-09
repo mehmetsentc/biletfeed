@@ -3,33 +3,30 @@
  * Başarısız olursa null döner — çağıran taraf fallback uygular.
  */
 import { resolveImageUrl } from '@/lib/images/normalize-remote-image';
+import { pinnedFetch } from '@/lib/security/pinned-fetch';
+import { isPrivateHostname } from '@/lib/security/safe-url';
 
 export async function fetchOgImage(url: string): Promise<string | null> {
   try {
-    const response = await fetch(url, {
+    // GÖREV 07.2: ham fetch yerine IP sabitlemeli, iç ağ/metadata korumalı istemci (SSRF + DNS rebinding).
+    const response = await pinnedFetch(url, {
+      timeoutMs: 8_000,
+      maxBytes: 1_000_000,
+      maxRedirects: 3,
       headers: {
         'User-Agent': 'BiletFeed-Bot/1.0 (news aggregator)',
         Accept: 'text/html'
       },
-      signal: AbortSignal.timeout(8_000)
+      acceptContentType: (t) => t === 'text/html' || t === 'application/xhtml+xml',
+      validateUrl: (u) => {
+        if (isPrivateHostname(u.hostname)) throw new Error('İç ağ adresi reddedildi');
+      }
     });
-    if (!response.ok) return null;
-
-    // Sadece ilk 50KB'ı oku — <head> kısmı için yeterli
-    const reader = response.body?.getReader();
-    if (!reader) return null;
-
-    let html = '';
-    let bytes = 0;
-    while (bytes < 50_000) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      html += new TextDecoder().decode(value);
-      bytes += value?.length ?? 0;
-      // </head> görününce dur
-      if (html.includes('</head>')) break;
-    }
-    reader.cancel().catch(() => {});
+    if (response.status < 200 || response.status >= 300) return null;
+    // Yalnızca <head> kısmı gerekli
+    const full = response.body.toString('utf8');
+    const headEnd = full.indexOf('</head>');
+    const html = headEnd >= 0 ? full.slice(0, headEnd) : full.slice(0, 50_000);
 
     // og:image
     const ogMatch =

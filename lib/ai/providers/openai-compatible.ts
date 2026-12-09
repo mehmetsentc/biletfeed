@@ -1,9 +1,10 @@
-import type { AiChatMessage, AiChatOptions, AiProviderConfig } from '@/lib/ai/types';
+import type { AiChatMessage, AiChatOptions, AiProviderConfig, AiProviderResponse } from '@/lib/ai/types';
 
 interface ChatCompletionResponse {
   choices?: Array<{
     message?: { content?: string };
   }>;
+  usage?: { prompt_tokens?: number; completion_tokens?: number };
   error?: { message?: string };
 }
 
@@ -32,6 +33,15 @@ export async function openAiCompatibleChat(
   messages: AiChatMessage[],
   options?: AiChatOptions
 ): Promise<string> {
+  return (await openAiCompatibleChatWithUsage(provider, messages, options)).content;
+}
+
+/** Yanıt + sağlayıcının bildirdiği token kullanımı (maliyet takibi için). */
+export async function openAiCompatibleChatWithUsage(
+  provider: AiProviderConfig,
+  messages: AiChatMessage[],
+  options?: AiChatOptions
+): Promise<AiProviderResponse> {
   if (!provider.apiKey) {
     throw new Error(`${provider.id} API anahtarı tanımlı değil`);
   }
@@ -65,5 +75,11 @@ export async function openAiCompatibleChat(
     throw new Error(`${provider.id} yanıtı boş`);
   }
 
-  return content;
+  return {
+    content,
+    usage: {
+      inputTokens: typeof data.usage?.prompt_tokens === 'number' ? data.usage.prompt_tokens : null,
+      outputTokens: typeof data.usage?.completion_tokens === 'number' ? data.usage.completion_tokens : null
+    }
+  };
 }

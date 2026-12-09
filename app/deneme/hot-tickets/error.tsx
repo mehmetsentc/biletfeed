@@ -14,7 +14,7 @@ export default function HotTicketsError({
       <button
         type="button"
         onClick={reset}
-        className="rounded-xl bg-[#DFFF00] px-5 py-3 text-sm font-bold text-[#050505]"
+        className="rounded-xl bg-primary px-5 py-3 text-sm font-bold text-primary-foreground"
       >
         Tekrar dene
       </button>

@@ -10,6 +10,7 @@ import { ArtistFollowButton } from '@/components/artists/artist-follow-button';
 import { EventCoverFrame } from '@/components/events/event-cover-media';
 import { createPageMetadata } from '@/lib/seo/metadata';
 import { siteConfig } from '@/lib/config/site';
+import { RelatedFeedPosts } from '@/components/feed/related-feed-posts';
 
 interface Props {
   params: Promise<{ slug: string }>;
@@ -294,6 +295,8 @@ export default async function ArtistPage({ params }: Props) {
           </div>
         </section>
       )}
+
+      <RelatedFeedPosts artistId={artist.id} title={`${artist.name} Haberleri`} />
 
       {artist.events.length === 0 && (
         <div className="rounded-xl border border-dashed p-10 text-center text-muted-foreground">

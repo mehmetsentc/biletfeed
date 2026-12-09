@@ -4,29 +4,30 @@ import { companyLegal } from '@/lib/config/company';
 import { platformContact } from '@/lib/config/contact';
 import { getSiteUrl } from '@/lib/config/domain';
 import { formatTurkeyDateTimeLong } from '@/lib/datetime/istanbul';
+import { brandColors, designTokens } from '@/lib/config/design-tokens';
 
 /**
  * Transactional e-postalar — açık tema (teslimat + kontrast).
- * Neon Lime (#DFFF00) yalnızca düğme/çizgi aksanı; üzerine her zaman siyah yazı.
+ * Neon Lime (#D9F61A) yalnızca düğme/çizgi aksanı; üzerine her zaman siyah yazı.
  * Metin/linklerde neon kullanılmaz (beyaz zemin + sarı yazı okunmaz).
  */
 export const EMAIL_BRAND = {
   pageBg: '#F4F4F5',
   cardBg: '#FFFFFF',
   headerBg: '#FFFFFF',
-  text: '#050505',
+  text: brandColors.black,
   textSecondary: '#555555',
-  textMuted: '#777777',
+  textMuted: '#737373',
   border: '#E4E4E7',
   /** Neon Lime — yalnızca büyük yüzey (CTA zemin, ince bar) */
   accent: brandTheme.orange,
   /** Neon üzerinde yazı — siyah (beyaz asla kullanma) */
-  onAccent: '#050505',
+  onAccent: brandColors.black,
   /**
-   * Açık zeminde okunabilir koyu olive — link, etiket, fiyat, kod.
-   * (brandTheme.orangeHover = #F0FF33; e-postada metin olarak kullanılmamalı)
+   * Açık zeminde okunabilir koyu olive (neon'un %50 siyah karışımı, beyazda
+   * 4,7:1) — link, etiket, fiyat, kod. Neon'un kendisi e-postada metin olmaz.
    */
-  accentDark: '#5C6E00',
+  accentDark: designTokens.color.orange[800],
   accentSoft: brandTheme.orangeSoft,
   success: '#059669'
 } as const;

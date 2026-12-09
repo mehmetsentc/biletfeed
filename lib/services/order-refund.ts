@@ -6,6 +6,7 @@ import {
   finalizeFailed,
   handoffToBankRefund,
   NOT_SENT_ERROR_CODES,
+  NO_BANK_FALLBACK_ERROR_CODES,
   openTicketRefund
 } from '@/lib/payments/refunds';
 
@@ -223,7 +224,18 @@ export async function processOrderRefund(
   if (exec.outcome === 'failed') {
     // İstek hiç gönderilmediyse (kırılım bilinmiyor, kart iadesi kapalı vb.) banka yolu doğaldır
     const providerLacksRefund = NOT_SENT_ERROR_CODES.has(exec.errorCode ?? '');
-    const wantsBank = providerLacksRefund || params.fallbackBankRefund || Boolean(params.bankDetails);
+    const blockBank = NO_BANK_FALLBACK_ERROR_CODES.has(exec.errorCode ?? '');
+    const wantsBank =
+      !blockBank && (providerLacksRefund || params.fallbackBankRefund || Boolean(params.bankDetails));
+    if (blockBank) {
+      await finalizeFailed(refundRow.id, { errorCode: exec.errorCode, error: exec.error }, ['processing']);
+      return {
+        ok: false,
+        message: `${exec.error ?? 'Sağlayıcı iade geçmişi doğrulanamadı'}. Banka iadesine otomatik düşülmedi; iyzico panelinden kontrol edip manuel inceleyin.`,
+        refundId: refundRow.id,
+        outcome: 'failed'
+      };
+    }
     if (wantsBank && params.bankDetails?.iban && params.bankDetails.accountHolder) {
       bankRefundRequestId =
         (await handoffToBankRefund({

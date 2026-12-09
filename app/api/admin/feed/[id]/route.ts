@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidatePublicFeedSurfaces } from '@/lib/feed/revalidate-public';
 import { z } from 'zod';
 import { FeedPostType, FeedPostStatus } from '@prisma/client';
 import { guardAdminMutation, guardAdminRead } from '@/lib/auth/guard-admin-api';
@@ -7,6 +8,7 @@ import { isMissingFeedCoverImage } from '@/lib/feed/constants';
 import { normalizeCoverImageUrl } from '@/lib/images/normalize-remote-image';
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { zodErrorMessage } from '@/lib/api/zod-validation';
+import { validateFeedMediaUrl } from '@/lib/feed/embed';
 
 const mediaSchema = z.object({
   type: z.enum(['image', 'video', 'embed', 'reel']),
@@ -14,6 +16,10 @@ const mediaSchema = z.object({
   thumbnail: z.string().url().optional().nullable(),
   alt: z.string().max(200).optional().nullable(),
   caption: z.string().max(500).optional().nullable()
+}).superRefine((m, ctx) => {
+  // Gömme yalnızca izinli platform oynatıcısı; harici video dosyası hotlink edilmez
+  const problem = validateFeedMediaUrl(m.type, m.url);
+  if (problem) ctx.addIssue({ code: 'custom', message: problem, path: ['url'] });
 });
 
 const updateSchema = z.object({
@@ -89,7 +95,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         if (normalized) data.coverImage = normalized;
       }
     }
-    const result = await updateAdminFeedPost(id, data);
+    const result = await updateAdminFeedPost(id, data, guard.ctx.session.uid);
+    revalidatePublicFeedSurfaces([result.slug]);
     return NextResponse.json({ success: true, slug: result.slug });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Güncellenemedi';
@@ -107,5 +114,6 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     where: { id },
     data: { deletedAt: new Date(), status: 'archived' }
   });
+  revalidatePublicFeedSurfaces();
   return NextResponse.json({ success: true });
 }

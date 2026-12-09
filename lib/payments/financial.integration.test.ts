@@ -310,6 +310,26 @@ suite('GÖREV 02 finansal bütünlük (gerçek PostgreSQL)', () => {
     expect((await admin.ticketType.findUniqueOrThrow({ where: { id: tt.id } })).sold).toBe(1);
   }, 30_000);
 
+  it('sağlayıcı iade geçmişi doğrulanamadı: IBAN verilse bile banka iadesine düşülmez (çift ödeme yok)', async () => {
+    const { __setRefundProviderResolverForTests } = await import('./refunds');
+    const { processOrderRefund } = await import('@/lib/services/order-refund');
+    const fake = fakeProvider({
+      refund: async () => ({ ok: false, outcome: 'failed', errorCode: 'PROVIDER_HISTORY_UNVERIFIED', error: 'panelde iade var' })
+    });
+    __setRefundProviderResolverForTests(() => fake.provider);
+    const { order } = await paidOrder(1);
+    const r = await processOrderRefund({
+      orderId: order.id,
+      fallbackBankRefund: true,
+      bankDetails: { accountHolder: 'Test Kişi', iban: 'TR330006100519786457841326' }
+    });
+    expect(r).toMatchObject({ ok: false, outcome: 'failed' });
+    expect(r.bankRefundRequestId).toBeUndefined();
+    expect(await admin.bankRefundRequest.count({ where: { orderId: order.id } })).toBe(0);
+    expect((await admin.paymentRefund.findUniqueOrThrow({ where: { id: r.refundId! } })).status).toBe('failed');
+    expect(await admin.purchasedTicket.count({ where: { orderId: order.id, status: 'VALID' } })).toBe(1);
+  }, 30_000);
+
   it('kısmi iade: 4 biletlik 400 TL siparişte 2+2 iade toplam 400 TL (eski hesap 600 TL üretirdi)', async () => {
     const { __setRefundProviderResolverForTests } = await import('./refunds');
     const { processOrderRefund } = await import('@/lib/services/order-refund');

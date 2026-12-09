@@ -5,6 +5,7 @@ import { isEventJoyEnabled } from '@/lib/config/features';
 import { isDatabaseConfigured } from '@/lib/db/prisma';
 import { prisma } from '@/lib/db/prisma';
 import { getCategories, getCities } from '@/lib/services/events';
+import { publishedWithImageWhere } from '@/lib/services/feed';
 
 // Build anında dondurulmasın: geçmiş etkinlikler saatlik düşsün
 export const revalidate = 3600;
@@ -88,8 +89,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
         where: { deletedAt: null, status: 'approved' },
         select: { slug: true, updatedAt: true }
       }),
+      // Sayfa 404 veren (kapaksız) haberler sitemap'e girmez — aynı kapı
       prisma.feedPost.findMany({
-        where: { status: 'published', deletedAt: null },
+        where: publishedWithImageWhere(),
         select: { slug: true, updatedAt: true, publishedAt: true }
       })
     ]);
@@ -111,7 +113,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       })),
       ...feedPosts.map((p) => ({
         url: `${baseUrl}/feed/${p.slug}`,
-        lastModified: p.publishedAt ?? p.updatedAt,
+        // Güncellenen haberin son değişiklik tarihi arama motoruna iletilir
+        lastModified: p.updatedAt ?? p.publishedAt,
         changeFrequency: 'daily' as const,
         priority: 0.8
       }))

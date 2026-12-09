@@ -137,12 +137,12 @@ export default function CerezlerPage() {
           </p>
           <ul>
             <li>
-              <a href="https://www.allaboutcookies.org" target="_blank" rel="noopener noreferrer" className="text-primary">
+              <a href="https://www.allaboutcookies.org" target="_blank" rel="noopener noreferrer" className="font-medium text-accent-ink underline underline-offset-2">
                 www.allaboutcookies.org
               </a>
             </li>
             <li>
-              <a href="https://www.youronlinechoices.eu" target="_blank" rel="noopener noreferrer" className="text-primary">
+              <a href="https://www.youronlinechoices.eu" target="_blank" rel="noopener noreferrer" className="font-medium text-accent-ink underline underline-offset-2">
                 www.youronlinechoices.eu
               </a>
             </li>
@@ -156,11 +156,11 @@ export default function CerezlerPage() {
           <p>
             Çerezler aracılığıyla toplanan veriler kişisel veri niteliği taşıyabilir.
             Ayrıntılı bilgi için{' '}
-            <Link href="/gizlilik" className="text-primary">
+            <Link href="/gizlilik" className="font-medium text-accent-ink underline underline-offset-2">
               Gizlilik Politikası
             </Link>{' '}
             ve{' '}
-            <Link href="/acik-riza-beyani" className="text-primary">
+            <Link href="/acik-riza-beyani" className="font-medium text-accent-ink underline underline-offset-2">
               Açık Rıza Beyanı
             </Link>{' '}
             sayfalarımızı inceleyebilirsiniz.
@@ -168,7 +168,7 @@ export default function CerezlerPage() {
 
           <h2>İletişim</h2>
           <p>
-            <a href="mailto:destek@biletfeed.com" className="text-primary">
+            <a href="mailto:destek@biletfeed.com" className="font-medium text-accent-ink underline underline-offset-2">
               destek@biletfeed.com
             </a>
           </p>

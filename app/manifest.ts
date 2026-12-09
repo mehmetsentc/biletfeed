@@ -1,6 +1,7 @@
 import type { MetadataRoute } from 'next';
 import { brandAssetUrl, brandLogos } from '@/lib/config/brand-theme';
 import { siteConfig } from '@/lib/config/site';
+import { brandColors } from '@/lib/config/design-tokens';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
@@ -11,8 +12,8 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: '/',
     scope: '/',
     display: 'standalone',
-    background_color: '#000000',
-    theme_color: '#DFFF00',
+    background_color: brandColors.black,
+    theme_color: brandColors.neonLime,
     lang: 'tr',
     dir: 'ltr',
     orientation: 'portrait-primary',
@@ -41,26 +42,11 @@ export default function manifest(): MetadataRoute.Manifest {
         src: brandAssetUrl('/brand/favicon-192.png'),
         sizes: '192x192',
         type: 'image/png',
-        purpose: 'maskable'
-      }
-    ],
-    screenshots: [
-      {
-        src: brandAssetUrl('/brand/favicon-192.png'),
-        sizes: '390x844',
-        type: 'image/png',
-        form_factor: 'narrow',
-        label:
-          'BiletFeed mobil — public/brand/screenshot-mobile.png ile değiştirin'
-      },
-      {
-        src: brandAssetUrl(brandLogos.favicon),
-        sizes: '1280x720',
-        type: 'image/png',
-        form_factor: 'wide',
-        label:
-          'BiletFeed masaüstü — public/brand/screenshot-desktop.png ile değiştirin'
+        // Favicon güvenli alan (safe zone) içermediği için maskable beyan edilmez
+        purpose: 'any'
       }
     ]
+    // GÖREV 08: sahte ekran görüntüleri kaldırıldı (favicon, yanlış boyut beyanı). Gerçek
+    // public/brand/screenshot-*.png eklendiğinde screenshots yeniden tanımlanabilir.
   };
 }

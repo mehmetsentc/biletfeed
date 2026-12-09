@@ -23,8 +23,8 @@ function normalizeMarkdownBody(content: string, title?: string | null): string {
 
 function renderInline(text: string): ReactNode[] {
   const nodes: ReactNode[] = [];
-  // [label](https://...) — temel markdown link
-  const re = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g;
+  // [label](https://...) — temel markdown link; **kalın** — strong (ham HTML hiçbir zaman işlenmez)
+  const re = /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)|\*\*([^*\n]+?)\*\*/g;
   let last = 0;
   let match: RegExpExecArray | null;
   let key = 0;
@@ -32,6 +32,15 @@ function renderInline(text: string): ReactNode[] {
   while ((match = re.exec(text)) !== null) {
     if (match.index > last) {
       nodes.push(text.slice(last, match.index));
+    }
+    if (match[3] !== undefined) {
+      nodes.push(
+        <strong key={`b-${key++}`} className="font-semibold text-foreground">
+          {match[3]}
+        </strong>
+      );
+      last = match.index + match[0].length;
+      continue;
     }
     nodes.push(
       <a

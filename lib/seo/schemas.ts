@@ -244,6 +244,7 @@ export function buildFeedNewsArticleSchema(post: {
   updatedAt?: string | null;
   authorName?: string | null;
   seo?: { title?: string; description?: string } | null;
+  articleSection?: string | null;
 }) {
   const url = `${siteConfig.url}/feed/${post.slug}`;
   const headline = post.seo?.title?.trim() || post.title;
@@ -264,9 +265,11 @@ export function buildFeedNewsArticleSchema(post: {
     image,
     ...(datePublished ? { datePublished } : {}),
     ...(dateModified ? { dateModified } : {}),
+    // Gerçek kişi olmayan editör masası Person olarak gösterilmez (sahte yazar profili yok)
     author: {
-      '@type': 'Person',
-      name: authorName
+      '@type': 'Organization',
+      name: authorName,
+      url: siteConfig.url
     },
     publisher: {
       '@type': 'Organization',
@@ -280,6 +283,32 @@ export function buildFeedNewsArticleSchema(post: {
       '@type': 'WebPage',
       '@id': url
     },
+    inLanguage: 'tr-TR',
+    ...(post.articleSection ? { articleSection: post.articleSection } : {}),
     url
+  };
+}
+
+/**
+ * Haberdeki resmî platform gömmesi için VideoObject. Videonun platformdaki
+ * yükleme tarihi bilinmediğinden uploadDate UYDURULMAZ (alan eklenmez).
+ */
+export function buildFeedVideoObjectSchema(params: {
+  name: string;
+  description: string;
+  embedUrl: string;
+  contentUrl: string;
+  thumbnailUrl: string | null;
+  pageUrl: string;
+}) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'VideoObject',
+    name: params.name,
+    description: params.description,
+    embedUrl: params.embedUrl,
+    url: params.contentUrl,
+    ...(params.thumbnailUrl ? { thumbnailUrl: [params.thumbnailUrl] } : {}),
+    isPartOf: { '@type': 'WebPage', '@id': params.pageUrl }
   };
 }

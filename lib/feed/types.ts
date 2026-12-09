@@ -47,6 +47,8 @@ export type FeedPostDetail = FeedPostCard & {
     caption: string | null;
   }>;
   relatedPosts: FeedPostCard[];
+  /** Editoryal şeffaflık: AI destekli mi, editör onaylı mı, son güncelleme */
+  editorial: { aiAssisted: boolean; editorApproved: boolean; lastUpdateAt: string | null };
   seo: { title?: string; description?: string; keywords?: string[] | string; [key: string]: unknown };
 };
 

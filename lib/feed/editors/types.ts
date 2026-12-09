@@ -46,6 +46,8 @@ export type AiEditorDraft = {
     editorLabel: string;
     provider: AiProviderId | string;
     model: string;
+    /** Sağlayıcının bildirdiği token kullanımı (maliyet takibi) */
+    usage?: { inputTokens: number | null; outputTokens: number | null };
   };
 };
 

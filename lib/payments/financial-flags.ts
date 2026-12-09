@@ -3,15 +3,24 @@
  *
  * Varsayılanların TAMAMI güvenli taraftadır: yeni ve iyzico sandbox'ında
  * doğrulanmamış para hareketi yolları, açıkça `true` verilmedikçe kapalıdır.
- * Mevcut yetkili manuel iade akışı (admin sipariş iadesi / organizatör iade
- * talebi onayı → tek kırılımlı iyzico v1) açık kalır; acil durum için
- * `IYZICO_CARD_REFUND_DISABLED=true` ile tüm kart iadeleri istek gönderilmeden
- * durdurulur (banka/EFT yoluna düşer).
+ * Kart iadesi (iyzico) `IYZICO_V1_REFUND_ENABLED=true` olmadıkça gönderilmez;
+ * yetkili manuel iade akışı kapalıyken banka/EFT yoluna düşer. Acil durum için
+ * ayrıca `IYZICO_CARD_REFUND_DISABLED=true` tüm kart iadelerini durdurur.
  */
 import { isProductionDeployment } from '@/lib/runtime/deployment-env';
 
 type Env = NodeJS.ProcessEnv;
 const on = (v: string | undefined) => (v ?? '').trim().toLowerCase() === 'true';
+
+/**
+ * Kart iadesi gönderimi — varsayılan KAPALI (kullanıcı kararı 2026-12-08,
+ * production hotfix f2cd70f ile aynı ad). Sandbox doğrulaması ve ayrı onay
+ * olmadan `true` yapılmaz; kapalıyken iade isteği gönderilmez, mevcut banka
+ * (IBAN) iadesi / manuel inceleme yolu kullanılır.
+ */
+export function isCardRefundEnabled(env: Env = process.env): boolean {
+  return on(env.IYZICO_V1_REFUND_ENABLED);
+}
 
 /** Acil durdurma: hiçbir kart iadesi PSP'ye gönderilmez */
 export function isCardRefundKillSwitchOn(env: Env = process.env): boolean {
@@ -67,6 +76,7 @@ export function isReconciliationRepairEnabled(env: Env = process.env): boolean {
 /** Açık finansal yolların özeti (sağlık/rapor; değer değil yalnızca durum) */
 export function financialFlagsSummary(env: Env = process.env) {
   return {
+    cardRefund: isCardRefundEnabled(env),
     cardRefundKillSwitch: isCardRefundKillSwitchOn(env),
     captureRefund: isCaptureRefundEnabled(env),
     autoRefund: isAutoRefundEnabled(env),

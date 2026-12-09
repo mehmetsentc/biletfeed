@@ -55,7 +55,7 @@ export default function AcikRizaPage() {
             <li><strong>Ödeme ve Finans Bilgileri:</strong> Banka kredi kartı, banka hesabı ve banka kartı gibi banka hesap bilgileri, ödeme yöntem bilgileri, ödeme belgesi, dekont, fatura bilgileri.</li>
             <li><strong>Lokasyon Bilgileri:</strong> Seçilen bölge, şehir gibi lokasyon verileri.</li>
             <li><strong>Müşteri İşlemlerine Dair Bilgiler:</strong> Ürün/Hizmet sipariş, fatura bilgileri, talep ve şikayet bilgileri, IP adresi, Mac ID, gezinme bilgileri, kullanıcı adı, şifre bilgileri, ticari iletişim izinleri, pazarlama faaliyetlerine ilişkin veriler.</li>
-            <li><strong>Çerez Bilgileri:</strong> BiletFeed web sitesi çerezleri; internet vasıtası ile topladığı bilgileri tercihlerinizle ilgili bir özet oluşturmak amacıyla depolar. www.biletfeed.com web sitesi size özel tanıtım yapmak, promosyonlar ve pazarlama teklifleri sunmak, web sitesinin içeriğini size göre iyileştirmek ve/veya tercihlerinizi belirlemek, hizmet kalitesini arttırmak, internet kullanım alışkanlıklarınızı depolamak amacıyla site üzerinde gezinme bilgilerinizi ve/veya kullanım geçmişinizi izleyebilmekte ve saklayabilmektedir. Detaylı bilgiye <Link href="/cerezler" className="text-primary">Çerez Politikası</Link>&apos;ndan ulaşabilirsiniz.</li>
+            <li><strong>Çerez Bilgileri:</strong> BiletFeed web sitesi çerezleri; internet vasıtası ile topladığı bilgileri tercihlerinizle ilgili bir özet oluşturmak amacıyla depolar. www.biletfeed.com web sitesi size özel tanıtım yapmak, promosyonlar ve pazarlama teklifleri sunmak, web sitesinin içeriğini size göre iyileştirmek ve/veya tercihlerinizi belirlemek, hizmet kalitesini arttırmak, internet kullanım alışkanlıklarınızı depolamak amacıyla site üzerinde gezinme bilgilerinizi ve/veya kullanım geçmişinizi izleyebilmekte ve saklayabilmektedir. Detaylı bilgiye <Link href="/cerezler" className="font-medium text-accent-ink underline underline-offset-2">Çerez Politikası</Link>&apos;ndan ulaşabilirsiniz.</li>
           </ul>
 
           <p>
@@ -96,7 +96,7 @@ export default function AcikRizaPage() {
             <strong>Veri Sorumlusu:</strong> HURMA MAH. 246 SK. ADALIN PARK NO: 9 İÇ KAPI NO: 2
             KONYAALTI / ANTALYA adresli, 5901381024 vergi numaralı KSD ORGANİZASYON SANAYİ VE
             TİC LTD ŞTİ —{' '}
-            <a href="mailto:destek@biletfeed.com" className="text-primary">
+            <a href="mailto:destek@biletfeed.com" className="font-medium text-accent-ink underline underline-offset-2">
               destek@biletfeed.com
             </a>
           </p>
@@ -120,7 +120,7 @@ export default function AcikRizaPage() {
             olduğu kamu kurum ve kuruluşlarına, Türkiye&apos;de veya yurt dışında mukim olan 3.kişi
             hizmet sağlayıcılarına, tedarikçi firmalara, yurtdışına aktarılmasına ve yukarıda
             belirtilen ve{' '}
-            <Link href="/gizlilik" className="text-primary">
+            <Link href="/gizlilik" className="font-medium text-accent-ink underline underline-offset-2">
               Kişisel Verilerin Korunması Politikası – Aydınlatma Metni
             </Link>
             &apos;nde yer alan açıklamalar kapsamında işlenmesine, konu hakkında tereddüde yer

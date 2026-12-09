@@ -1,8 +1,9 @@
 import sharp from 'sharp';
 import { BANNER_DIMENSIONS } from '@/lib/banners/hero-slide-types';
 import { fetchPublicImageBuffer } from '@/lib/security/safe-url';
+import { brandColors } from '@/lib/config/design-tokens';
 
-const BRAND_ORANGE = '#DFFF00';
+const BRAND_ORANGE = brandColors.neonLime;
 
 async function fetchImageBuffer(url: string): Promise<Buffer> {
   // SSRF koruması: organizatör kapak URL'si iç ağa / metadata servisine gidemez

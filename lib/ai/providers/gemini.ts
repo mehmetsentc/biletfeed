@@ -1,4 +1,4 @@
-import type { AiChatMessage, AiChatOptions, AiProviderConfig } from '@/lib/ai/types';
+import type { AiChatMessage, AiChatOptions, AiProviderConfig, AiProviderResponse } from '@/lib/ai/types';
 
 interface GeminiResponse {
   candidates?: Array<{
@@ -6,6 +6,7 @@ interface GeminiResponse {
       parts?: Array<{ text?: string }>;
     };
   }>;
+  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
   error?: {
     message?: string;
   };
@@ -22,7 +23,7 @@ export async function geminiChat(
   provider: AiProviderConfig,
   messages: AiChatMessage[],
   options?: AiChatOptions
-): Promise<string> {
+): Promise<AiProviderResponse> {
   if (!provider.apiKey) {
     throw new Error('GEMINI_API_KEY tanımlı değil');
   }
@@ -66,5 +67,12 @@ export async function geminiChat(
     throw new Error('gemini yanıtı boş');
   }
 
-  return content;
+  const usage = data.usageMetadata;
+  return {
+    content,
+    usage: {
+      inputTokens: typeof usage?.promptTokenCount === 'number' ? usage.promptTokenCount : null,
+      outputTokens: typeof usage?.candidatesTokenCount === 'number' ? usage.candidatesTokenCount : null
+    }
+  };
 }

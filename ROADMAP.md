@@ -5,8 +5,16 @@
 ## Yayına alma (bu dal)
 - [x] `claude/beautiful-goldberg-saldk7` → `main` (production, 2026-12-06)
 - [ ] Bozuk feed kapaklarını yeniden üret (admin)
-- [ ] Admin → Feed → "Son 30 günü oluştur ve yayınla" çalıştır
+- [x] ~~Admin → Feed → "Son 30 günü oluştur ve yayınla" çalıştır~~ — GÖREV 07.1: bu işlem 06.12'de 706 haberi onaysız yayınladı; artık yalnızca taslak üretir. ÇALIŞTIRMAYIN (editör onayı olmadan).
 - [ ] Production'da `EINVOICE_PROVIDER` değerini doğrula (gib + kimlik bilgisi yoksa faturalar artık "skipped")
+
+## GÖREV 08 sonrası (onay bekliyor)
+- [ ] GÖREV 08 dalının production'a alınması (kullanıcı onayı)
+- [ ] P1 Firebase Auth SDK'sını kök layout'tan tembel yüklemeye almak (her sayfada ~40–45 KiB gzip; auth + native regresyon testi şart)
+- [ ] P2 Upstash eski `redis` dışa aktarımını kaldır (`lib/subdomains.ts`, `lib/eventjoy/invitations.ts` → `getRedisClient()`)
+- [ ] P2 Web font stratejisi (Inter alt küme önyükleme / `display: optional`) — tasarımla
+- [ ] P2 Neon bölgesini doğrula (fra1 fonksiyonlarla aynı bölge mi)
+- [ ] P2 Search Console Alan mülkü + sitemap gönderimi (sahibi)
 
 ## Görev sırası (kullanıcı onaylı, 2026-12-07)
 - [x] **GÖREV 01** — P2024/P1017 DB stabilizasyonu (production, 2026-12-07)
@@ -28,10 +36,31 @@
   - [ ] Muhasebe sayfasındaki eski "Mutabakat (eşleşen)" etiketini (tahmini komisyon kaydı) yeniden adlandır
   - [ ] SDK `reportingTransactionDetails` paymentId eşlemiyor: siparişsiz ödeme için paymentId ile detay sorgusu gerekirse resmi API istemcisi değerlendir
 - [ ] **GÖREV 04** — Baseline migration ve şema güvenliği
-- [ ] **GÖREV 05** — Marka kimliği ve merkezi design system standardizasyonu (P2, aşağıda)
+- [~] **GÖREV 05** — Marka kimliği ve merkezi design system standardizasyonu (P2, aşağıda) — dal hazır, production onayı bekliyor
 - [ ] **GÖREV 06** — Harici etkinlik toplama, güncelleme ve doğrulama
-- [ ] **GÖREV 07** — Feed ve AI haber ajanının yeniden aktifleştirilmesi
-- [ ] **GÖREV 08** — Mobil, masaüstü, SEO, erişilebilirlik ve performans denetimi
+- [~] **GÖREV 07** — Feed AI eğlence haber motoru — dal `feat/gorev-07-ai-entertainment-feed` hazır (migration yok), Preview + production onayı bekliyor
+  - [x] Production'da `FEED_DAILY_AUTOPUBLISH=off` (GÖREV 07.1, 2026-12-08; `dpl_5AtyK6GCNQ5hKGrxFYeeJoTqx6CX`)
+  - [x] GÖREV 07.1 güvenlik hotfix'i: AI yayın yasağı, onay parmak izi, hak matrisi, bütçe rezervasyonu, cron AI pasif, SSRF, prompt injection
+  - [x] **720 yayındaki haber için karar:** kullanıcı geçici yayından kaldırma + editoryal inceleme onayladı; dry-run ve araç hazır (GÖREV 07.2)
+  - [ ] **P0 — 07.2 release onayı** (görünürlük düzeltmesi + kurtarma servisi + SSRF dalı), ardından production dry-run → grup A uygulama onayı → grup B uygulama onayı
+  - [ ] **Kapsam dışı 548 haber** (06.12 17:54–17:55, `docs/reports/feed-kapsam-disi-548-2026-12-06.csv`): ayrı inceleme ve karar
+  - [ ] Token'lı Firebase kapak URL'leri yayından kalksa da erişilebilir: token iptali / karantina / değiştirme için ayrı rapor + onay
+  - [ ] Aynalanmış üçüncü taraf kapakların marka kapağıyla değiştirilmesi (onaydan sonra; Firebase dosyası silinmeden önce referans kontrolü)
+  - [ ] **Basın bülteni akışı boşluğu:** organizatör/PR için bülten gönderme yolu yok; bülten yalnızca admin "yeni haber"/brief ile girilebiliyor. Yeni organizatör paneli YAPILMADI (kapsam dışı); öneri: admin'de "bülten" kaynak türü + görsel hakkı beyanı alanı. GÖREV 06'ya bağımlı değil
+  - [ ] Production DB doğrulama sorguları (Neon erişimi gelince; KB 05 → GÖREV 07.1)
+  - [x] RSS: DNS rebinding penceresi IP sabitlemeli istemciyle kapatıldı (GÖREV 07.2, dal `fix/gorev-07-2-ssrf-dns-pinning`)
+  - [ ] GÖREV 06 `discoveryFetch` → `pinnedFetch` entegrasyonu (06 main'e alınırken; `docs/security/ssrf-dns-pinning.md`)
+  - [ ] Haber kaynakları için kullanım koşulu / robots / lisans değerlendirmesi (Türk RSS'leri, Pitchfork, Rolling Stone, NME, Billboard, Variety, MBW, Mixmag, RA, EDM.com, Beatport); ortaklık/lisans görüşmeleri
+  - [ ] Basın bülteni gelen kutusu → `press_release` kaynağı
+  - [ ] Feed bölüm kategorileri (Elektronik Müzik, Gece Hayatı, Kültür ve Sanat, Videolar, Magazin) admin tarafından açılması; şu an varsayılan kategorilere eşleniyor
+  - [ ] Sosyal medya paylaşımı (X, Instagram, TikTok, Threads): yalnızca taslak metin mimarisi var; API anahtarı, hesap izni ve onay akışı gerekiyor
+  - [ ] Ticketmaster Discovery API anahtarı (kullanıcı sağlayacak) — GÖREV 06 dalı
+  - [ ] Production'dan önce mevcut AI haberlerinin olgu/görsel hakkı açısından gözden geçirilmesi (silme değil, gerekiyorsa arşiv)
+- [ ] **GÖREV 08** — Mobil, masaüstü, SEO, erişilebilirlik ve performans denetimi (yalnızca yol haritası; kod başlamadı)
+  - [ ] Feed: liste/detay sayfalarında LCP (kapak görseli boyutları, `sizes`), CLS (embed yer tutucuları), mobil tipografi
+  - [ ] SEO: NewsArticle/VideoObject şema doğrulaması, arşivlenen haberlerin sitemap ve 410/redirect davranışı, kanonik URL
+  - [ ] Erişilebilirlik: admin hak düğmeleri (aria-pressed, kontrast), klavye ile kaynak merkezi
+  - [ ] Performans: `/api/feed` imleç sayfalama önbelleği, ISR süreleri, görsel CDN
 
 ## GÖREV 03.1 — Release engellerini kaldırma (2026-12-08)
 - [x] Bağımsız iyzico V1 iade hotfix'i (`fix/iyzico-v1-refund-item-transactions`, migration yok) — testler yeşil

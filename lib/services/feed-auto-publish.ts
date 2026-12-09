@@ -1,11 +1,9 @@
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { isMissingFeedCoverImage } from '@/lib/feed/constants';
 import { generateBrandedCoverForPost, publishFeedPost } from '@/lib/services/feed';
-import {
-  isAlreadyNormalized,
-  normalizeRemoteImageToStorage
-} from '@/lib/images/normalize-remote-image';
+import { isAlreadyNormalized } from '@/lib/images/normalize-remote-image';
 import { processEditorialQueueItem } from '@/lib/services/feed-editorial';
+import { resolveAutoPublishPolicy } from '@/lib/feed/publish-policy';
 
 export const AUTO_PUBLISH_DEFAULT_DAYS = 30;
 const MAX_QUEUE_PER_CALL = 10;
@@ -23,21 +21,13 @@ function isDurableCover(url: string): boolean {
 }
 
 /**
- * Harici (ör. Instagram CDN) kapakları kalıcı hale getir: önce Firebase'e
- * WebP olarak aynala, olmazsa BiletFeed marka kapağı üret.
- * Süresi dolan imzalı CDN URL'leri ve next/image izinli olmayan hostlar
- * yayında kırık görsele dönüşür; bu adım bunu engeller.
+ * Harici kapakları kalıcı hale getir. GÖREV 07: üçüncü taraf görseli
+ * kullanım hakkı doğrulanmadan kendi depomuza KOPYALANMAZ; bunun yerine
+ * BiletFeed marka kapağı (kendi üretimimiz) kullanılır.
  */
 async function ensureDurableCover(post: { id: string; coverImage: string }): Promise<boolean> {
   if (isMissingFeedCoverImage(post.coverImage)) return false;
   if (isDurableCover(post.coverImage)) return true;
-
-  const mirrored = await normalizeRemoteImageToStorage(post.coverImage.trim(), 'feed').catch(() => null);
-  if (mirrored && isDurableCover(mirrored)) {
-    await prisma.feedPost.update({ where: { id: post.id }, data: { coverImage: mirrored } });
-    return true;
-  }
-
   const branded = await generateBrandedCoverForPost(post.id, { force: true }).catch(() => null);
   return Boolean(branded?.ok);
 }
@@ -55,6 +45,8 @@ export type AutoPublishResult = {
   coversRepaired: number;
   /** Pencere içinde harici kapakla yayında kalan haberler */
   remainingExternalCovers: number;
+  /** Otomatik yayın politikası kapalıysa nedeni (yayın adımı atlanır) */
+  autoPublishBlocked?: string;
   errors: string[];
 };
 
@@ -97,8 +89,11 @@ export async function autoPublishRecentFeed(
     }
   }
 
-  // 2) Kapaklı review taslaklarını yayınla
-  const reviewPosts = await prisma.feedPost.findMany({
+  // 2) Kapaklı review taslaklarını yayınla — yalnızca otomatik yayın açıkça açıksa.
+  //    Varsayılan: kapalı; taslaklar editör onayını bekler.
+  const policy = resolveAutoPublishPolicy();
+  const autoPublishBlocked = policy.enabled ? undefined : policy.reason;
+  const reviewPosts = !policy.enabled ? [] : await prisma.feedPost.findMany({
     where: { status: 'review', deletedAt: null, createdAt: { gte: since } },
     select: { id: true, coverImage: true, title: true, content: true },
     orderBy: { createdAt: 'asc' }
@@ -118,7 +113,7 @@ export async function autoPublishRecentFeed(
         skippedNoCover += 1;
         continue;
       }
-      await publishFeedPost(post.id);
+      await publishFeedPost(post.id, { kind: 'automation' });
       published += 1;
     } catch (err) {
       errors.push(`${post.title}: ${err instanceof Error ? err.message : String(err)}`);
@@ -169,6 +164,7 @@ export async function autoPublishRecentFeed(
     remainingQueue,
     coversRepaired,
     remainingExternalCovers,
+    ...(autoPublishBlocked ? { autoPublishBlocked } : {}),
     errors: errors.slice(0, 20)
   };
 }
