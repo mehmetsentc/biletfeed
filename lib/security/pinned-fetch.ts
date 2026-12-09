@@ -24,6 +24,7 @@ import dns from 'node:dns';
 import { BlockList, isIP } from 'node:net';
 import zlib from 'node:zlib';
 import type { Readable } from 'node:stream';
+import { logSsrfEvent, type SsrfLogContext } from '@/lib/security/ssrf-log';
 
 export class SsrfBlockedError extends Error {
   constructor(message: string) {
@@ -176,6 +177,8 @@ export type PinnedFetchOptions = {
   resolver?: Resolver;
   /** Test için taşıma katmanı (varsayılan https.request). */
   transport?: typeof https.request;
+  /** Yapılandırılmış red/hata logu bağlamı (GÖREV 08.2 §13). Kişisel veri içermemeli. */
+  log?: SsrfLogContext;
 };
 
 export type PinnedResponse = {
@@ -308,9 +311,26 @@ function requestOnce(url: URL, opts: PinnedFetchOptions, deadline: number, maxBy
  * yönlendirmeler izlenir ve her adım baştan doğrulanır.
  */
 export async function pinnedFetch(raw: string, opts: PinnedFetchOptions = {}): Promise<PinnedResponse> {
+  const timeoutMs = opts.timeoutMs ?? 10_000;
+  const state: { url: URL | string; hop: number } = { url: raw, hop: 0 };
+  try {
+    return await pinnedFetchInner(raw, opts, timeoutMs, state);
+  } catch (err) {
+    // Yalnızca gözlem: karar değişmez, hata aynen yeniden atılır.
+    logSsrfEvent(err, { url: state.url, redirectCount: state.hop, timeoutMs, context: opts.log });
+    throw err;
+  }
+}
+
+async function pinnedFetchInner(
+  raw: string,
+  opts: PinnedFetchOptions,
+  timeoutMs: number,
+  state: { url: URL | string; hop: number }
+): Promise<PinnedResponse> {
   const maxRedirects = Math.min(Math.max(opts.maxRedirects ?? 3, 0), 5);
   const maxBytes = opts.maxBytes ?? 2_000_000;
-  const deadline = Date.now() + (opts.timeoutMs ?? 10_000);
+  const deadline = Date.now() + timeoutMs;
   let current: URL;
   try {
     current = new URL(raw);
@@ -318,6 +338,8 @@ export async function pinnedFetch(raw: string, opts: PinnedFetchOptions = {}): P
     throw new SsrfBlockedError('Geçersiz adres');
   }
   for (let hop = 0; hop <= maxRedirects; hop++) {
+    state.url = current;
+    state.hop = hop;
     assertUrlShape(current, opts);
     const res = await requestOnce(current, opts, deadline, maxBytes);
     if (res.status >= 300 && res.status < 400) {
@@ -328,5 +350,6 @@ export async function pinnedFetch(raw: string, opts: PinnedFetchOptions = {}): P
     }
     return res;
   }
+  state.hop = maxRedirects + 1;
   throw new Error('Çok fazla yönlendirme');
 }

@@ -12,6 +12,7 @@ export async function fetchHtml(
   return fetchPublicText(url, {
     timeoutMs,
     maxBytes: 5_000_000,
+    log: { policy: 'scraper-html' },
     userAgent: 'Mozilla/5.0 (compatible; BiletFeedBot/1.0; +https://biletfeed.com)',
     accept: /^(text\/html|application\/xhtml\+xml)/i,
     acceptHeader: 'text/html,application/xhtml+xml;q=0.9'

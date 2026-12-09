@@ -94,6 +94,7 @@ async function fetchRssXml(source: RssSource): Promise<string> {
     userAgent: 'BiletFeed-Bot/1.0 (news aggregator)',
     timeoutMs: 10_000,
     maxBytes: 2_000_000,
+    log: { policy: 'feed-rss', sourceId: source.name },
     // Kaynak bazlı izin listesi: yönlendirme başka bir ana bilgisayara giderse reddedilir.
     allowedHosts: hostAllowlistFor(source.url, source.allowedHosts)
   });

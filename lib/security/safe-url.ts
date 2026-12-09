@@ -1,4 +1,5 @@
 import { pinnedFetch, SsrfBlockedError } from '@/lib/security/pinned-fetch';
+import { logSsrfEvent, type SsrfLogContext } from '@/lib/security/ssrf-log';
 
 const PRIVATE_HOST =
   /^(localhost|127\.|10\.|0\.|169\.254\.|::1$|\[::1\])|^(172\.(1[6-9]|2\d|3[01])\.)|^(192\.168\.)/i;
@@ -86,6 +87,7 @@ export async function fetchAllowedImageAsBase64(
       timeoutMs: options?.timeoutMs ?? 10_000,
       maxBytes,
       maxRedirects: 1,
+      log: { policy: 'map-image' },
       headers: { Accept: 'image/*' },
       validateUrl: (u) => {
         assertSafePublicImageUrl(u.toString());
@@ -115,11 +117,14 @@ const MAX_REDIRECTS = 3;
  */
 export async function fetchPublicImageBuffer(
   raw: string,
-  init: { timeoutMs?: number; userAgent?: string; allowedHosts?: string[] } = {}
+  init: { timeoutMs?: number; userAgent?: string; allowedHosts?: string[]; log?: SsrfLogContext } = {}
 ): Promise<Buffer> {
-  if (isPrivateHostnameSafe(raw)) throw new SsrfBlockedError('İç ağ adresi reddedildi');
+  const timeoutMs = init.timeoutMs ?? 12_000;
+  const log: SsrfLogContext = { policy: 'public-image', ...init.log };
+  if (isPrivateHostnameSafe(raw)) rejectPrivateEarly(raw, timeoutMs, log);
   const res = await pinnedFetch(raw, {
-    timeoutMs: init.timeoutMs ?? 12_000,
+    timeoutMs,
+    log,
     maxBytes: MAX_REMOTE_IMAGE_BYTES,
     maxRedirects: MAX_REDIRECTS,
     allowedHosts: init.allowedHosts,
@@ -131,6 +136,13 @@ export async function fetchPublicImageBuffer(
   });
   if (res.status < 200 || res.status >= 300) throw new Error(`Görsel indirilemedi: ${res.status}`);
   return res.body;
+}
+
+/** Ağa çıkmadan önceki iç ağ reddi — pinnedFetch'e ulaşmadığı için burada loglanır. */
+function rejectPrivateEarly(raw: string, timeoutMs: number, log: SsrfLogContext): never {
+  const err = new SsrfBlockedError('İç ağ adresi reddedildi');
+  logSsrfEvent(err, { url: raw, redirectCount: 0, timeoutMs, context: log });
+  throw err;
 }
 
 function isPrivateHostnameSafe(raw: string): boolean {
@@ -150,12 +162,15 @@ function isPrivateHostnameSafe(raw: string): boolean {
  */
 export async function fetchPublicText(
   raw: string,
-  init: { timeoutMs?: number; userAgent?: string; maxBytes?: number; accept?: RegExp; acceptHeader?: string; allowedHosts?: string[] } = {}
+  init: { timeoutMs?: number; userAgent?: string; maxBytes?: number; accept?: RegExp; acceptHeader?: string; allowedHosts?: string[]; log?: SsrfLogContext } = {}
 ): Promise<string> {
   const accept = init.accept ?? /^(text\/|application\/(rss\+xml|atom\+xml|xml|rdf\+xml))/i;
-  if (isPrivateHostnameSafe(raw)) throw new SsrfBlockedError('İç ağ adresi reddedildi');
+  const timeoutMs = init.timeoutMs ?? 10_000;
+  const log: SsrfLogContext = { policy: 'public-text', ...init.log };
+  if (isPrivateHostnameSafe(raw)) rejectPrivateEarly(raw, timeoutMs, log);
   const res = await pinnedFetch(raw, {
-    timeoutMs: init.timeoutMs ?? 10_000,
+    timeoutMs,
+    log,
     maxBytes: init.maxBytes ?? 2_000_000,
     maxRedirects: MAX_REDIRECTS,
     allowedHosts: init.allowedHosts,
