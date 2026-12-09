@@ -38,9 +38,23 @@ Prisma: 6.19.3 · Neon projesi `wandering-cake-65664818`, production dalı `br-f
 
 ## Geri dönüş
 
-- Migration'dan sonra eski deployment'a doğrudan dönme: eski kod yeni kolonu/tabloyu yok sayar ama oturum iptali çalışmaz.
-- Sorun olursa forward-fix. `SESSION_REVOCATION_FIREBASE_CHECK=off` normal rollback değildir; yalnızca Firebase kesintisinde acil durum anahtarı.
-- Migration'ı geri almak gerekirse (yalnızca eklemeli olduğu için veri kaybı yok): ayrı onayla `DROP TABLE auth_session_revocations; ALTER TABLE users DROP COLUMN sessions_valid_after;` + `prisma migrate resolve --rolled-back`.
+Uygulanmış bu migration geri alınmaz. Oturum iptal kayıtları (`auth_session_revocations`) ve kullanıcı kesme zamanları (`users.sessions_valid_after`) güvenlik verisidir; silinmez.
+
+Öncelik sırası:
+
+1. **Forward-fix:** Hata, oturum iptal kontrolünü koruyan bir kod düzeltmesiyle giderilir (yeni commit → Preview → test → Production).
+2. **Kontrollü bakım modu:** Forward-fix hazırlanana kadar etkilenen yüzey bakım moduna alınır; iptal kontrolü devre dışı bırakılmaz.
+3. **Telafi migration'ı (yalnızca şema geri dönüşü gerçekten zorunluysa):** Ayrı onayla, mevcut güvenlik verisini koruyan yeni bir migration hazırlanır ve normal `migrate deploy` ile uygulanır.
+
+Yapılmayacaklar:
+
+- `DROP TABLE auth_session_revocations` / `ALTER TABLE users DROP COLUMN sessions_valid_after`.
+- Başarıyla uygulanmış migration için `prisma migrate resolve --rolled-back`.
+- `_prisma_migrations` tablosuna elle INSERT/UPDATE.
+- Migration öncesi bir deployment'a doğrudan dönmek: eski kod iptal tablosunu okumaz, iptal edilmiş oturumlar yeniden geçerli olur.
+- `SESSION_REVOCATION_FIREBASE_CHECK=off` ile rollback: bu yalnızca Firebase kesintisinde, ayrı kararla kullanılacak acil durum anahtarıdır; Firebase kaynaklı iptal güvenliğini kaldırır.
+
+Ayrı onay gerektirenler: toplu oturum iptali, `NEXTAUTH_SECRET` (signing secret) rotasyonu, telafi migration'ı, production restore.
 
 ## Açık
 
