@@ -22,6 +22,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 type BillingProfile = {
   id: string;
   label: string;
@@ -366,7 +367,7 @@ export function OrganizationPanel({ initial }: { initial: OrganizationData }) {
             <p className="mb-5 text-sm text-muted-foreground">
               Hakediş ödemelerinde kullanılacak banka hesap sahibi adı veya unvanı.
             </p>
-            <form onSubmit={saveAccountHolder} className="grid max-w-xl gap-4">
+            <form {...SAFE_FORM_PROPS} onSubmit={saveAccountHolder} className="grid max-w-xl gap-4">
               <div className="space-y-2">
                 <Label htmlFor="account-holder">Hesap Sahibi Adı Soyadı / Unvan</Label>
                 <Input
@@ -533,7 +534,7 @@ export function OrganizationPanel({ initial }: { initial: OrganizationData }) {
               <h3 className="text-lg font-semibold">
                 {editingId ? 'Bilgileri Düzenle' : 'Yeni Banka & Fatura Bilgisi'}
               </h3>
-              <form onSubmit={saveProfile} className="mt-5 grid gap-4 sm:grid-cols-2">
+              <form {...SAFE_FORM_PROPS} onSubmit={saveProfile} className="mt-5 grid gap-4 sm:grid-cols-2">
                 <div className="space-y-2">
                   <Label>Hesap Etiketi</Label>
                   <Input

@@ -28,6 +28,7 @@ import { formatTurkeyDateLong } from '@/lib/datetime/istanbul';
 import { invitationFetchErrorMessage } from '@/lib/organizator/invitation-fetch-error';
 import { resolveSelectedTicketTypeId } from '@/lib/organizator/invitation-ticket-type';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 type OrganizerEvent = {
   id: string;
   title: string;
@@ -590,7 +591,7 @@ export function InvitationsPanel({
         />
       ) : (
       <div className="grid gap-6 lg:grid-cols-2">
-        <form
+        <form {...SAFE_FORM_PROPS}
           onSubmit={handleSendInvitation}
           className="rounded-xl border border-border bg-card p-5 md:p-6"
         >

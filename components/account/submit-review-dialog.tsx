@@ -16,6 +16,7 @@ import type {
 } from '@/lib/services/user-reviews';
 import { cn } from '@/lib/utils';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 type SubmitReviewDialogProps = {
   event: PendingReviewEvent | null;
   open: boolean;
@@ -121,7 +122,7 @@ export function SubmitReviewDialog({
           )}
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-5 px-6 py-5">
+        <form {...SAFE_FORM_PROPS} onSubmit={handleSubmit} className="space-y-5 px-6 py-5">
           <div>
             <p className="mb-2 text-sm font-medium">Puanınız</p>
             <div className="flex gap-1">

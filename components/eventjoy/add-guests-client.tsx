@@ -7,6 +7,7 @@ import { EventJoyHeader } from '@/components/eventjoy/mobile-shell';
 import { useEventJoy } from '@/components/providers/eventjoy-provider';
 import { cn } from '@/lib/utils';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 export function AddGuestsClient({ eventId }: { eventId: string }) {
   const { contacts, addContact, addGuestsToEvent } = useEventJoy();
   const [query, setQuery] = useState('');
@@ -80,7 +81,7 @@ export function AddGuestsClient({ eventId }: { eventId: string }) {
       </div>
 
       {showAdd && (
-        <form
+        <form {...SAFE_FORM_PROPS}
           onSubmit={handleAddContact}
           className="mx-4 mb-3 space-y-2 rounded-xl border border-border bg-card p-4"
         >

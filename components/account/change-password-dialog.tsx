@@ -12,6 +12,7 @@ import { useAuth } from '@/components/providers/auth-provider';
 import { useTranslations } from '@/components/providers';
 import { cn } from '@/lib/utils';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 type PasswordFieldProps = {
   label: string;
   value: string;
@@ -165,7 +166,7 @@ export function ChangePasswordDialog({
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="px-6 py-5">
+        <form {...SAFE_FORM_PROPS} onSubmit={handleSubmit} className="px-6 py-5">
           {!hasPasswordProvider ? (
             <p className="rounded-xl bg-muted px-4 py-3 text-sm text-muted-foreground">
               {t.account.socialAccountNoPassword}

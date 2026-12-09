@@ -7,6 +7,7 @@ import { useTranslations } from '@/components/providers';
 import { useCity } from '@/components/providers/city-provider';
 import { cn } from '@/lib/utils';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 interface NewsletterFormProps {
   variant?: 'default' | 'figma';
   onSubscribed?: () => void;
@@ -89,7 +90,7 @@ export function NewsletterForm({ variant = 'default', onSubscribed }: Newsletter
   if (isFigma) {
     return (
       <div className="w-full max-w-md space-y-2">
-        <form
+        <form {...SAFE_FORM_PROPS}
           onSubmit={handleSubmit}
           className="flex w-full overflow-hidden rounded-lg shadow-md"
         >
@@ -120,7 +121,7 @@ export function NewsletterForm({ variant = 'default', onSubscribed }: Newsletter
 
   return (
     <div className="w-full max-w-md space-y-2">
-      <form onSubmit={handleSubmit} className="flex w-full gap-2">
+      <form {...SAFE_FORM_PROPS} onSubmit={handleSubmit} className="flex w-full gap-2">
         <Input
           type="email"
           name="email"

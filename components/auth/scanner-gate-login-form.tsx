@@ -18,6 +18,7 @@ import { girisHref, isOnGirisHost } from '@/lib/config/domain';
 import { storeScannerBearerTokens } from '@/lib/auth/scanner-bearer';
 import { sanitizeRedirectPath } from '@/lib/auth/safe-redirect';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 function defaultScannerRedirect(): string {
   if (typeof window !== 'undefined' && isOnGirisHost(window.location.hostname)) {
     return '/tarayici';
@@ -141,7 +142,7 @@ export function ScannerGateLoginForm() {
             )}
           </div>
         )}
-        <form onSubmit={handleSubmit} className="space-y-3">
+        <form {...SAFE_FORM_PROPS} onSubmit={handleSubmit} className="space-y-3">
           <div className="space-y-2">
             <Label htmlFor="scanner-gate-code">{t.gate.codeLabel}</Label>
             <Input
