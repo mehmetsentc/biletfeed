@@ -83,7 +83,7 @@ Gerekenler: Vercel token (`api.vercel.com` network secret, §5 adım 1). Neon AP
 - **1 iptal edilmiş iyzico siparişinde** (2.800 TL) kesilmiş e-Arşiv, mutabakat ve **2.632 TL planlı hakediş** var.
 - 2 iade edilmiş siparişte mutabakat yok. 1 iade edilmiş siparişte iade faturası var ama mutabakat durumu uyuşmuyor.
 
-Hakedişler: 26 planlı, net 67.191,70 TL. **Hiçbiri "ödendi" işaretli değil ve vadelerin tamamı geçmiş** (son vade 03.10.2026). Sistem dışı banka ödemesi yapılıp yapılmadığı kullanıcıdan teyit edilmeli. Yinelenen ödeme referansı yok.
+Hakedişler: 27 planlı, net 67.191,70 TL (L06 düzeltmesi: önceki sürümde 26 yazıyordu; 27 kaydın 1'i iptal edilmiş siparişe ait 2.632 TL, ödenmiş siparişlerin 26 kaydı 64.559,70 TL). **Hiçbiri "ödendi" işaretli değil ve vadelerin tamamı geçmiş** (son vade 03.10.2026). Sistem dışı banka ödemesi yapılıp yapılmadığı kullanıcıdan teyit edilmeli. Yinelenen ödeme referansı yok.
 
 Dry-run mutabakat kapsamı: yukarıdaki 31 ödenmiş, 3 iade edilmiş ve 1 "iptal ama faturalı" sipariş, G03 `dry_run` modunda; iyzico raporlama referansıyla eşleştirme yapılacak, hiçbir yazma olmayacak. G03 production'da olmadığı için bugün çalıştırılamaz. Repair kapalı. Yeni tahsilat, hakediş, kayıt veya fatura oluşturulmadı.
 
@@ -124,7 +124,7 @@ Not (düzeltilmedi, karar sizde): ilk ziyarette ödeme sayfasında art arda üç
 | 3 | iyzico sandbox `IYZICO_API_KEY` ve `IYZICO_SECRET_KEY` (`sandbox-` önekli) anahtarlarını **Preview + Git branch `staging/launch-03`** için Sensitive olarak ekleyin. | sandbox-merchant.iyzipay.com + Vercel | 16 sandbox senaryosu, kriter 6 |
 | 4 | Paraşüt destekten test/demo şirketi teyidi alın. | Paraşüt | Kriter 14 |
 | 5 | Test e-posta adresleri (tam adres), staging `RESEND_API_KEY`, doğrulanmış gönderen. | Vercel (branch kapsamı) | Kriter 15, 18 |
-| 6 | 26 planlı hakediş (67.191,70 TL): sistem dışında ödendi mi? | Banka kayıtları | Tarihsel finans sınıflandırması |
+| 6 | 27 planlı hakediş (67.191,70 TL; iptal siparişi hariç 26 / 64.559,70 TL): sistem dışında ödendi mi? | Banka kayıtları | Tarihsel finans sınıflandırması |
 | 7 | Komisyon/fatura modeli kararları (§7) | Mali müşavir | Paraşüt fatura kalemleri |
 | 8 | Pilot organizatörün doğrulanmış şirket bilgileri ve MERSİS belgesi | — | Kriter 16, §8 |
 | 9 | Sürüm onayları: `fix/launch-04-preview-email-allowlist`, `fix/launch-05-preview-provider-guards` (migration yok, production davranışı değişmiyor) ve `fix/launch-05-city-picker-checkout` (alıcıyı ödeme sayfasından koparan hata) | — | Preview korumaları main'e girer |
