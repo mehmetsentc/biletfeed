@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 type Settings = {
   name: string;
   description: string;
@@ -60,7 +61,7 @@ export function OrganizerSettingsForm({ initial }: { initial: Settings }) {
         <CardTitle className="text-base">Organizasyon Ayarları</CardTitle>
       </CardHeader>
       <CardContent>
-        <form onSubmit={save} className="grid max-w-xl gap-4">
+        <form {...SAFE_FORM_PROPS} onSubmit={save} className="grid max-w-xl gap-4">
           <div className="space-y-2">
             <Label>Organizasyon Adı</Label>
             <Input

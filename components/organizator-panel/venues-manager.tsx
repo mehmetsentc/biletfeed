@@ -13,6 +13,7 @@ import {
 } from '@/lib/config/image-dimensions';
 import type { SeatPlan } from '@/lib/services/organizer-panel';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 type City = { slug: string; name: string };
 type VenueRow = {
   id: string;
@@ -182,7 +183,7 @@ export function VenuesManager({
           <CardTitle className="text-base">Yeni Mekan Ekle</CardTitle>
         </CardHeader>
         <CardContent>
-          <form onSubmit={createVenue} className="grid gap-4 sm:grid-cols-2">
+          <form {...SAFE_FORM_PROPS} onSubmit={createVenue} className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label>Mekan Adı</Label>
               <Input value={name} onChange={(e) => setName(e.target.value)} required />

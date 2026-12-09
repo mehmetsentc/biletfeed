@@ -22,6 +22,7 @@ import { readStoredGoogleAuthError } from '@/components/auth/google-auth-init';
 import { readStoredAppleAuthError } from '@/components/auth/apple-auth-init';
 import { AppleSignInButton } from '@/components/auth/apple-sign-in-button';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 export function RegisterForm() {
   const t = useTranslations();
   const { signUp, signInWithGoogle, signInWithApple, isConfigured, sessionError } = useAuth();
@@ -126,7 +127,7 @@ export function RegisterForm() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <form {...SAFE_FORM_PROPS} onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="displayName">{t.auth.displayName}</Label>
             <Input

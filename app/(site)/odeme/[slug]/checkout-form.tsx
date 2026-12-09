@@ -36,6 +36,7 @@ import {
 import { useTranslations } from '@/components/providers';
 import { sanitizePhoneInput } from '@/lib/validation/phone';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 type TicketTypeRow = {
   id: string;
   name: string;
@@ -563,7 +564,7 @@ export function CheckoutForm({
 
             {/* ——— Adım 3: Ödeme ——— */}
             {step === 3 && (
-              <form
+              <form {...SAFE_FORM_PROPS}
                 onSubmit={handleCheckout}
                 className="overflow-hidden rounded-2xl border border-border bg-card text-card-foreground shadow-sm"
               >
