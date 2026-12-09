@@ -148,3 +148,48 @@ Kullanıcı onayıyla, Neon API ve Vercel API üzerinden (ortamın Network secre
 **Güvenlik olayı (owner parolası sızıntı riski): KAPANDI.** Eski parola geçersiz, runtime en dar yetkili rolde, owner bağlantısı Vercel'de yok.
 
 Notlar: Genel Preview deployment'larının artık veritabanı yok (yalnızca `staging/launch-03` kendi Neon branch'ine bağlı). G02 migration'ı için owner bağlantısı onaylı bakım penceresinde geçici `DIRECT_DATABASE_URL` olarak verilecek, sonra silinecek. Vercel token'ı 7 gün geçerli.
+
+---
+
+## Ek 3 — Firebase staging doğrulaması (gerçek tarayıcı + gerçek gelen kutusu)
+
+Ortam: staging deployment `dpl_GXybFTo2LWSisutLki2XuByTzLXJ` (`staging/launch-03` @ `919a70b` = main `3ea898c` + çerez düzeltmesi), Chromium/Playwright, Vercel paylaşım bağlantısı. Test hesapları yalnızca `biletfeed-staging` Firebase projesinde ve staging Neon dalında.
+
+| Kontrol | Sonuç | Kanıt |
+|---|---|---|
+| İstemci projesi | GEÇTİ | İstemci yalnızca `identitytoolkit`/`securetoken` çağırıyor; kullanıcılar `biletfeed-staging` Auth'ta (firebase auth_get_users) |
+| Admin SDK aynı projede | BEKLİYOR | Preview'da servis hesabı yok; yalnızca Production'da `FIREBASE_SERVICE_ACCOUNT_JSON` var → Preview'ın production Firebase'e Admin yazma yolu yok. `PREVIEW_FIREBASE_ISOLATED` **etkinleştirilmedi** |
+| Production Firebase / DB'ye test yazması | GEÇTİ | Production `users` tablosunda `bf-stg-%` = 0; staging dalında tüm test kullanıcıları mevcut |
+| Preview → production DB | GEÇTİ | Genel Preview (`dpl_Fv98Z5…`) `/api/health/ready` = 503 `database: fail`; staging hazır uç 200 (staging dalı) |
+| E-posta/şifre kayıt | GEÇTİ | `POST /api/auth/session` 200, `session`+`panel_session` (HttpOnly, Secure, Lax) |
+| E-posta doğrulama (gerçek gelen kutusu) | GEÇTİ | Doğrulama e-postası gerçek Gmail kutusuna geldi, bağlantı açıldı → `emailVerified: true` |
+| Şifre sıfırlama (tam döngü) | GEÇTİ | UI isteği 200 → e-posta geldi → yeni şifre kaydedildi → eski şifre 400, yeni şifre 200, UI girişi 200 |
+| Hesap değiştirme | GEÇTİ | A → çıkış → B kayıt → çıkış → A giriş; `/api/auth/me` her adımda doğru e-posta |
+| Yanlış şifre | GEÇTİ | Oturum oluşmadı, `me` 401 |
+| Çıkış (UI) | GEÇTİ | `/giris`'e yönlendirme, çerezler silindi, `me` 401 |
+| Google ile giriş | BEKLİYOR | Staging alanı Firebase Authorized domains listesinde değil (yalnızca `*.firebaseapp.com`, `*.web.app`) |
+| Alt alan cookie davranışı | **HATA BULUNDU → düzeltildi (release onayı bekliyor)** | aşağıda |
+
+### Bulgu 1 — Production'da çıkış `.biletfeed.com` çerezini silmiyordu
+`NextResponse.cookies.set` aynı ada sahip ikinci çağrıda ilkini eziyor. Çıkış uçları (`logout-all`, `session` DELETE, `panel-session` DELETE) önce Domain'li, sonra host-only silme yazdığı için yalnızca host-only silme gönderiliyordu. Production yanıt başlıklarında doğrulandı (`Set-Cookie: session=; Path=/; Max-Age=0` — Domain yok). Girişte `Domain=.biletfeed.com` ile yazılan oturum çerezi çıkıştan sonra tarayıcıda kalıyordu.
+- Düzeltme: `fix/auth-cookie-domain-clear` @ `4bf6caa` — `appendClearedAuthCookie` iki ayrı Set-Cookie başlığı ekler. Migration yok.
+- Test: 5 yeni regresyon testi düzeltme olmadan kırılıyor, düzeltmeyle geçiyor; `tsc` temiz, 554 test geçti.
+- Preview `dpl_Fv98Z5rc3uewo2Qn3nBWzjuEAKcm` READY. **Production release ayrı onay bekliyor.**
+
+### Bulgu 2 — Durumsuz oturum çerezi çıkıştan sonra yeniden kullanılabilir (bilinen tasarım sınırı)
+Çıkıştan önce kopyalanan `session` çerezi başka bir tarayıcıda `/api/auth/me` 200 döndürdü. HMAC imzalı çerezin sunucu tarafı iptali yok; ömür 5 gün. Şifre sıfırlama da eski çerezleri geçersiz kılmıyor. Düzeltme oturum sürümü alanı ve migration gerektirir; bu fazda yapılmadı, risk olarak kayıtlı.
+
+### Bulgu 3 — Hydration öncesi form gönderimi
+`/kayit` formu JS yüklenmeden gönderilirse tarayıcı native GET yapıyor ve alanlar (şifre dahil) URL'ye yazılıyor. Staging testinde gözlendi. Düşük olasılık; forma `method="post"` eklenmesi önerilir (onay bekliyor).
+
+## Ek 4 — G02 yönetici DB bağlantı yolu
+- Bu oturumdan Neon'a TCP 5432 erişimi yok (yalnızca HTTPS proxy). `prisma migrate deploy` buradan çalıştırılamaz.
+- Doğrulanan yol: Neon API/MCP (HTTPS) üzerinden `neondb_owner` olarak SQL — `_prisma_migrations` INSERT=true, şema CREATE=true, uygulanmış migration 38, son `20260916150000_invitation_only_ticket_type`. Parola Neon dışına çıkmaz, Vercel'e owner bilgisi eklenmez.
+- Uygulama planı (onay sonrası): `prepare_database_migration` ile geçici dalda dene → doğrula → `complete_database_migration`; `_prisma_migrations` satırı Prisma checksum'ı (dosyanın SHA-256'sı) ile eklenir; ardından runtime (`biletfeed_app`) ile `migrate deploy` "No pending migrations" doğrulanır.
+- Owner parolası test için yalnızca 600 izinli geçici dosyaya alındı, hiçbir çıktıda gösterilmedi ve silindi.
+
+## Ek 5 — Resend / Paraşüt / iyzico ön durum
+- Resend: `RESEND_API_KEY` Production+Preview için **aynı anahtar**. Kod Preview'da fail-closed (`PREVIEW_OUTBOUND_MESSAGES` kapalı, `PREVIEW_EMAIL_ALLOWLIST` boş → gönderim yok). Staging testi için ayrı staging anahtarı gerekiyor.
+- Paraşüt / iyzico Sandbox: Preview'da kimlik bilgisi yok (yalnızca Production). Doğrulanmış test şirketi ve sandbox anahtarı gelmeden test yapılmadı.
+
+GO/NO-GO: **NO-GO** (Google girişi, Admin SDK izolasyonu, çerez düzeltmesi release'i, Resend/Paraşüt/iyzico sandbox bekliyor).
