@@ -42,7 +42,8 @@ Gerekenler: Vercel token (`api.vercel.com` network secret, §5 adım 1). Neon AP
 |---|---|
 | Admin SDK yazma koruması (fail-closed) | Branch `fix/launch-05-preview-provider-guards` (`94753de`). Preview'da `PREVIEW_FIREBASE_ISOLATED=true` yoksa ya da proje `biletfeed` / bucket production ise `setCustomUserClaims`, `updateUser` (avatar) ve tüm Storage yüklemeleri (`uploadPublicBuffer`) **engellenir**. Production davranışı değişmez. Unit testler: LOCAL PASS. Staging'e merge edildi (`ed5fd2e`, READY). |
 | İstemci kaydı / girişi | Preview istemcisi hâlâ production Firebase Auth'a gidiyor. Sunucu koruması istemci kaydını durduramaz. Ayrı proje gerekiyor. |
-| `biletfeed-staging` Spark projesi (onaylı) | **Bekliyor:** Firebase MCP oturumu yok. Giriş bağlantısı kullanıcıya iletildi (§5 adım 2). Proje oluşunca yalnızca Authentication (e-posta + Google) açılacak, `staging/launch-03` için `NEXT_PUBLIC_FIREBASE_*` ayarlanacak, `PREVIEW_FIREBASE_ISOLATED=true` ancak proje kimliği `biletfeed` olmadığı doğrulandıktan sonra verilecek. Storage açılmayacak (emülatör / yükleme engeli). Production'dan hiçbir şey kopyalanmayacak. |
+| `biletfeed-staging` Spark projesi (onaylı) | **Oluşturuldu** (proje no 457142605653, faturalandırma bağlı değil). Authentication: yalnızca e-posta/şifre ve Google açık. Storage, Firestore ve Analytics açılmadı. Web uygulaması `1:457142605653:web:1aaa…` eklendi. `staging/launch-03` için branch kapsamlı `NEXT_PUBLIC_FIREBASE_*` (6 değişken) ve `FIREBASE_STORAGE_BUCKET` staging projesine ayarlandı (istemci yapılandırması herkese açık değerlerdir, sır değil). Staging yeniden derlendi. Production'dan hiçbir şey kopyalanmadı. |
+| Sunucu tarafı (Admin SDK) | Staging'e ayrı servis hesabı **verilmedi**. Genel Preview yönetici kimliği production projesini gösterdiği için `PREVIEW_FIREBASE_ISOLATED` **ayarlanmadı** → staging'de custom claim, profil güncelleme ve Storage yazmaları koruma tarafından engelli kalır (fail-closed). Oturum oluşturma REST `accounts:lookup` ile staging API anahtarı üzerinden doğrulanır, Admin SDK gerekmez. |
 | Kurala uyum | Staging'de kayıt, giriş, yükleme ve bildirim testi **yapılmadı**. |
 
 ## 3. iyzico Sandbox
@@ -103,7 +104,7 @@ Dry-run mutabakat kapsamı: yukarıdaki 31 ödenmiş, 3 iade edilmiş ve 1 "ipta
 | # | İşlem | Nerede | Neyi açar |
 |---|---|---|---|
 | 1 | Vercel token oluşturun: takım kapsamı (`shenteam1`), 1 gün süreli. Ortam ayarlarına ekleyin: oturum başlığı → **biletfeed** ortamı → Edit → **Network secrets** → host `api.vercel.com`, `Authorization: Bearer`. | vercel.com/account/settings/tokens + Claude ortam ayarları | P0 rotasyonu ve 11 Preview kaydının silinmesi |
-| 2 | Firebase girişini tamamlayın (sohbetteki bağlantı ve oturum kimliği) ve yetki kodunu iletin. | auth.firebase.tools | `biletfeed-staging` Spark projesi |
+| 2 | ~~Firebase girişi~~ tamamlandı. Kalan: `biletfeed-staging` → Authentication → Settings → **Authorized domains** listesine `biletfeed-git-staging-launch-03-shenteam1.vercel.app` ekleyin (Google ile giriş için). | Firebase konsolu (staging projesi) | Staging'de Google girişi |
 | 3 | iyzico sandbox `IYZICO_API_KEY` ve `IYZICO_SECRET_KEY` (`sandbox-` önekli) anahtarlarını **Preview + Git branch `staging/launch-03`** için Sensitive olarak ekleyin. | sandbox-merchant.iyzipay.com + Vercel | 16 sandbox senaryosu, kriter 6 |
 | 4 | Paraşüt destekten test/demo şirketi teyidi alın. | Paraşüt | Kriter 14 |
 | 5 | Test e-posta adresleri (tam adres), staging `RESEND_API_KEY`, doğrulanmış gönderen. | Vercel (branch kapsamı) | Kriter 15, 18 |
