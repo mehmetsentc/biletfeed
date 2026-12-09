@@ -102,3 +102,26 @@ Test kapsamı (L06'dan): iPhone 13 / Pixel 7 (Instagram) / masaüstü — **emü
 
 ## 6. GO / NO-GO
 **NO-GO.** Canlı satış, gerçek tahsilat, otomatik iade ve production migration kapalı.
+
+---
+
+## Ek — FINAL ACTIVATION ONLY (2026-12-09)
+
+### Production release
+| Commit | İçerik | Deployment | Doğrulama | Rollback hedefi |
+|---|---|---|---|---|
+| `3ea898c` | Hakediş ekranı sınıflandırması (yalnız raporlama) | `dpl_8Q3w9okUAvvxX4jMSHtgDXP4NSxD` | READY, `/api/health/ready` 200 (database ok), 15 dk runtime hatası yok | `dpl_BwvZAVnx1NSNaJ7poc8jW5bVszoD` |
+
+- "Ödenebilir" → **"Ödeme incelemesine uygun"**; yeşil rozet yalnızca doğrulanmış ödemelerde.
+- Kartlar: Planlı hakediş kaydı (tümü, "banka mutabakatı yok"), Ödeme incelemesine uygun, İnceleme gerekli, İptal edilmiş sipariş, Tosla kaydı (inceleme), 1 TL test şüphesi (inceleme), Doğrulanmış ödeme.
+- Yayın sonrası production (salt okunur SQL): planlı 27 kayıt / 67.191,70 TL, Tosla 11 / 14.282,70 TL, 1 TL test 3, ödenmiş kayıt 0. Hiçbir finansal kayıt değişmedi. Migration yok; tsc temiz, 549 test, build 0.
+
+### DB güvenliği — bu turda yapılanlar
+- `ALTER ROLE biletfeed_app LOGIN` (parola yok → giriş hâlâ mümkün değil). Süper kullanıcı/CREATEROLE/CREATEDB/BYPASSRLS yok, üyelik 0.
+- **Migration ayrımı kararı (en dar yetki):** Owner bağlantısı Vercel'e kalıcı olarak konmayacak (`DIRECT_DATABASE_URL` eklenmeyecek). Yerel izole PostgreSQL'de aynı yetkilerle doğrulandı:
+  - Bekleyen migration yokken `prisma migrate deploy` runtime rolüyle başarılı ("No pending migrations") → normal production build'leri çalışır.
+  - Bekleyen migration varken runtime rolü `permission denied for table _prisma_migrations` ile durur; tablo oluşmaz, kayıt yazılmaz → build başarısız olur, production değişmez (fail-closed).
+  - G02 gibi onaylı migration'lar için owner bağlantısı yalnızca o bakım penceresinde `DIRECT_DATABASE_URL` olarak eklenir, deploy sonrası silinir.
+- Bağımlılıklar: CI (`ci.yml`) veritabanı kullanmıyor. Staging Neon branch'inin rolleri production branch'inden ayrı; owner rotasyonu staging'i etkilemez. Mevcut bağlantılar: 6 `neondb_owner` pgbouncer oturumu (5 boşta, 1 aktif).
+- Kesintisiz geçiş garanti değil: Vercel env değişikliği yeni deployment ile etkinleşir; geçiş düşük trafik saatinde ~10 dk kontrollü bakım penceresinde yapılmalı. Owner rotasyonu sonrası geçiş öncesi deployment'lar rollback hedefi olarak geçersizleşir.
+- Güvenlik olayı **açık**: eski owner parolası henüz geçersizleştirilmedi.
