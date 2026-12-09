@@ -1,6 +1,8 @@
 # BiletFeed — Güncel Durum
 
-**Son güncelleme:** 2026-12-09 (LAUNCH EXECUTION 01). Önceki: 2026-12-07 (GÖREV 01 + 01.1 + 01.2 güvenlik/izolasyon, dal `claude/dazzling-gates-ob9pb1`, production'a ALINMADI — kullanıcı onayı bekliyor)
+**Son güncelleme:** 2026-12-09 (LAUNCH EXECUTION 02 — `docs/reports/launch-execution-02-2026-12-09.md`). Production: main `38a6931` (güvenlik hotfix + editoryal-ops, migration yok), rollback hedefi `dpl_7vqJb1srjFPYtxjP6MtyEUEAEWCZ`. Onay bekleyen: `fix/launch-02-operations`, `fix/launch-02-accounting-estimate`, G02 migration (`1b17bde`), G03 (`e64e099`, dry-run). Canlı satış KAPALI tutulmalı (kriter 3–7, 9, 14, 15, 19 açık).
+
+Önceki: 2026-12-09 (LAUNCH EXECUTION 01). Önceki: 2026-12-07 (GÖREV 01 + 01.1 + 01.2 güvenlik/izolasyon, dal `claude/dazzling-gates-ob9pb1`, production'a ALINMADI — kullanıcı onayı bekliyor)
 
 > GÖREV 02 dalı: 2026-12-07 — GÖREV 01/01.1/01.2 **production'da** (`83f6044`, GÖREV 01.3). GÖREV 02 (finansal bütünlük) dal `claude/gorev-02-finansal-butunluk` üzerinde, **production'a ALINMADI** (ayrı onay + migration onayı gerekir).
 
