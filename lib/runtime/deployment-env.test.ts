@@ -7,7 +7,9 @@ import {
   getDeploymentEnv,
   isDatabaseWriteBlocked,
   isLiveInvoicingAllowed,
+  isEmailRecipientAllowed,
   isOutboundMessagingAllowed,
+  isPushMessagingAllowed,
   LiveOperationBlockedError
 } from './deployment-env';
 
@@ -157,6 +159,54 @@ describe('e-posta ve push', () => {
     expect(r).toEqual({ ok: false, error: 'outbound_disabled_in_preview' });
     expect(fetchSpy).not.toHaveBeenCalled();
     fetchSpy.mockRestore();
+  });
+});
+
+describe('isEmailRecipientAllowed (L04 staging alıcı listesi)', () => {
+  const on = { VERCEL_ENV: 'preview', PREVIEW_OUTBOUND_MESSAGES: 'true' };
+  it('preview: genel engel kapalıysa liste olsa bile gönderilmez', () => {
+    expect(
+      isEmailRecipientAllowed('qa@test.example', { VERCEL_ENV: 'preview', PREVIEW_EMAIL_ALLOWLIST: 'qa@test.example' })
+    ).toBe(false);
+  });
+  it('preview: bayrak açık ama liste boş → fail-closed', () => {
+    expect(isEmailRecipientAllowed('qa@test.example', on)).toBe(false);
+    expect(isEmailRecipientAllowed('qa@test.example', { ...on, PREVIEW_EMAIL_ALLOWLIST: ' , ' })).toBe(false);
+  });
+  it('preview: yalnızca tam adres eşleşir (büyük/küçük harf duyarsız); alan jokeri yok sayılır', () => {
+    const env = { ...on, PREVIEW_EMAIL_ALLOWLIST: 'QA@Test.Example, @staging.example' };
+    expect(isEmailRecipientAllowed('qa@test.example', env)).toBe(true);
+    expect(isEmailRecipientAllowed('Biri@STAGING.example', env)).toBe(false);
+    expect(isEmailRecipientAllowed('musteri@gmail.com', env)).toBe(false);
+    expect(isEmailRecipientAllowed('qa@test.example.evil.com', env)).toBe(false);
+    expect(isEmailRecipientAllowed('xqa@test.example', env)).toBe(false);
+  });
+  it('preview: yalnızca joker içeren liste fiilen boştur → gönderim yok', () => {
+    expect(isEmailRecipientAllowed('a@staging.example', { ...on, PREVIEW_EMAIL_ALLOWLIST: '@staging.example' })).toBe(false);
+  });
+  it('preview: çoklu alıcıda biri bile listede değilse tamamı reddedilir', () => {
+    const env = { ...on, PREVIEW_EMAIL_ALLOWLIST: 'qa@test.example' };
+    expect(isEmailRecipientAllowed(['qa@test.example', 'musteri@gmail.com'], env)).toBe(false);
+    expect(isEmailRecipientAllowed([], env)).toBe(false);
+  });
+  it('production ve yerel: liste dikkate alınmaz (davranış değişmez)', () => {
+    expect(isEmailRecipientAllowed('musteri@gmail.com', { VERCEL_ENV: 'production' })).toBe(true);
+    expect(isEmailRecipientAllowed('musteri@gmail.com', {})).toBe(true);
+  });
+});
+
+describe('isPushMessagingAllowed', () => {
+  it('preview: e-posta bayrağı push açmaz; ayrı bayrak gerekir', () => {
+    expect(isPushMessagingAllowed({ VERCEL_ENV: 'preview' })).toBe(false);
+    expect(isPushMessagingAllowed({ VERCEL_ENV: 'preview', PREVIEW_OUTBOUND_MESSAGES: 'true' })).toBe(false);
+    expect(
+      isPushMessagingAllowed({ VERCEL_ENV: 'preview', PREVIEW_OUTBOUND_MESSAGES: 'true', PREVIEW_PUSH_MESSAGES: 'true' })
+    ).toBe(true);
+    expect(isPushMessagingAllowed({ VERCEL_ENV: 'preview', PREVIEW_PUSH_MESSAGES: 'true' })).toBe(false);
+  });
+  it('production ve yerel açık', () => {
+    expect(isPushMessagingAllowed({ VERCEL_ENV: 'production' })).toBe(true);
+    expect(isPushMessagingAllowed({})).toBe(true);
   });
 });
 
