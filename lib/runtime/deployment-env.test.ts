@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  assertFirebaseAdminWriteAllowed,
   assertPaymentCallAllowed,
+  isFirebaseAdminWriteAllowed,
   isIyzicoSandboxCredential,
   getDeploymentEnv,
   isDatabaseWriteBlocked,
@@ -183,3 +185,29 @@ describe('iyzico sandbox anahtar koruması (L05)', () => {
   });
 });
 
+describe('Firebase Admin yazma koruması (L05)', () => {
+  const prod = { projectId: 'biletfeed', bucket: 'biletfeed.firebasestorage.app' };
+  const stg = { projectId: 'biletfeed-staging', bucket: 'biletfeed-staging.firebasestorage.app' };
+  it('production ve yerel: değişmez', () => {
+    expect(isFirebaseAdminWriteAllowed(prod, { VERCEL_ENV: 'production' })).toBe(true);
+    expect(isFirebaseAdminWriteAllowed(prod, {})).toBe(true);
+  });
+  it('preview: bayrak yoksa staging projesine bile yazmaz', () => {
+    expect(isFirebaseAdminWriteAllowed(stg, { VERCEL_ENV: 'preview' })).toBe(false);
+  });
+  it('preview + bayrak: production proje/bucket reddedilir, staging kabul edilir', () => {
+    const env = { VERCEL_ENV: 'preview', PREVIEW_FIREBASE_ISOLATED: 'true' };
+    expect(isFirebaseAdminWriteAllowed(prod, env)).toBe(false);
+    expect(isFirebaseAdminWriteAllowed({ projectId: 'BILETFEED' }, env)).toBe(false);
+    expect(isFirebaseAdminWriteAllowed({ projectId: 'biletfeed-staging', bucket: 'biletfeed.appspot.com' }, env)).toBe(false);
+    expect(isFirebaseAdminWriteAllowed({ projectId: null }, env)).toBe(false);
+    expect(isFirebaseAdminWriteAllowed({ projectId: 'biletfeed-staging', bucket: '' }, env)).toBe(false);
+    expect(isFirebaseAdminWriteAllowed(stg, env)).toBe(true);
+    expect(isFirebaseAdminWriteAllowed({ projectId: 'biletfeed-staging' }, env)).toBe(true);
+  });
+  it('assert: reddedilince LiveOperationBlockedError', () => {
+    expect(() => assertFirebaseAdminWriteAllowed('storage.upload', prod, { VERCEL_ENV: 'preview' })).toThrow(
+      LiveOperationBlockedError
+    );
+  });
+});

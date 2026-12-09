@@ -1,7 +1,8 @@
 import { fetchPublicImageBuffer } from '@/lib/security/safe-url';
 import { randomUUID } from 'crypto';
 import { getStorage } from 'firebase-admin/storage';
-import { getAdminApp, isFirebaseAdminConfigured } from '@/lib/firebase/admin';
+import { getAdminApp, getAdminProjectId, isFirebaseAdminConfigured } from '@/lib/firebase/admin';
+import { assertFirebaseAdminWriteAllowed } from '@/lib/runtime/deployment-env';
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
@@ -158,6 +159,11 @@ async function uploadPublicBuffer(
   buffer: Buffer,
   contentType: string
 ): Promise<string> {
+  // L05: Preview production bucket'ına dosya yazamaz (fail-closed).
+  assertFirebaseAdminWriteAllowed('storage.upload', {
+    projectId: getAdminProjectId(),
+    bucket: bucketName
+  });
   const bucket = getStorage(getAdminApp()).bucket(bucketName);
   const file = bucket.file(path);
   const downloadToken = randomUUID();

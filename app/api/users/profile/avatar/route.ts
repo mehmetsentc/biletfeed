@@ -103,7 +103,12 @@ export async function POST(request: NextRequest) {
     if (fbUser.displayName?.trim()) {
       displayName = fbUser.displayName.trim();
     }
-    await getAdminAuth().updateUser(session.uid, { photoURL });
+    const { getAdminProjectId } = await import('@/lib/firebase/admin');
+    const { isFirebaseAdminWriteAllowed } = await import('@/lib/runtime/deployment-env');
+    // L05: Preview production Auth profilini değiştirmez.
+    if (isFirebaseAdminWriteAllowed({ projectId: getAdminProjectId() })) {
+      await getAdminAuth().updateUser(session.uid, { photoURL });
+    }
   } catch (err) {
     console.error('[avatar upload] firebase auth profile', err);
   }

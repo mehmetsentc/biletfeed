@@ -140,3 +140,43 @@ export function isAllowedInReadOnlyMode(operation: string, isReadOperation: (op:
   return isReadOperation(operation) || READ_ONLY_RAW_OPERATIONS.has(operation);
 }
 
+/** Production Firebase projesi (Auth + Storage `biletfeed.firebasestorage.app`). */
+export const PRODUCTION_FIREBASE_PROJECT_ID = 'biletfeed';
+const PRODUCTION_FIREBASE_BUCKETS: ReadonlySet<string> = new Set([
+  'biletfeed.firebasestorage.app',
+  'biletfeed.appspot.com'
+]);
+
+/**
+ * Firebase Admin SDK ile kalıcı değişiklik (kullanıcı profili, custom claim,
+ * Storage yüklemesi). Production ve yerel geliştirmede davranış değişmez.
+ * Preview'da yalnızca `PREVIEW_FIREBASE_ISOLATED=true` VE production dışı bir
+ * proje/bucket ile izin verilir; aksi halde reddedilir (fail-closed). Preview
+ * şu an production Firebase servis hesabını gördüğü için varsayılan kapalıdır.
+ */
+export function isFirebaseAdminWriteAllowed(
+  target: { projectId?: string | null; bucket?: string | null },
+  env: Env = process.env
+): boolean {
+  if (getDeploymentEnv(env) !== 'preview') return true;
+  if (env.PREVIEW_FIREBASE_ISOLATED?.trim() !== 'true') return false;
+  const projectId = target.projectId?.trim().toLowerCase();
+  if (!projectId || projectId === PRODUCTION_FIREBASE_PROJECT_ID) return false;
+  if (target.bucket !== undefined) {
+    const bucket = target.bucket?.trim().toLowerCase();
+    if (!bucket || PRODUCTION_FIREBASE_BUCKETS.has(bucket)) return false;
+  }
+  return true;
+}
+
+export function assertFirebaseAdminWriteAllowed(
+  operation: string,
+  target: { projectId?: string | null; bucket?: string | null },
+  env: Env = process.env
+): void {
+  if (isFirebaseAdminWriteAllowed(target, env)) return;
+  throw new LiveOperationBlockedError(
+    `firebase:${operation}`,
+    `${getDeploymentEnv(env)} ortamında production Firebase kaynaklarına yazma kapalı`
+  );
+}
