@@ -204,6 +204,15 @@ export async function getAdminOrganizers() {
   });
 }
 
+/** İşletme doğrulaması — ücretli satış onayı için zorunlu (organizer-sales-readiness) */
+export async function updateOrganizerVerified(id: string, verified: boolean, adminUid: string) {
+  await ensureDbConnection();
+  const before = await prisma.organizer.findUniqueOrThrow({ where: { id }, select: { verified: true } });
+  const row = await prisma.organizer.update({ where: { id }, data: { verified } });
+  console.info('[organizer.verified]', JSON.stringify({ organizerId: id, before: before.verified, after: verified, adminUid }));
+  return row;
+}
+
 export async function updateOrganizerStatus(
   id: string,
   status: 'approved' | 'pending' | 'suspended'
