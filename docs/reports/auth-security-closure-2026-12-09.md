@@ -137,3 +137,64 @@ Gerçek tarayıcı, staging (`1ebcb1a`, izole staging Neon branch):
 - Oturum iptali migration onayını bekliyor.
 - Ödeme, fatura ve e-posta sağlayıcı testleri kimlik bilgisi bekliyor.
 - 15 Aralık hedefi için kritik yol: auth migration onayı (bugün) → iyzico Sandbox 16 senaryo + Resend → G02 → uçtan uca kabul.
+
+---
+
+## 6. Ek — AUTH FINAL RELEASE & PROVIDER ACTIVATION sonucu (2026-12-09)
+
+### Auth migration uygulandı mı?
+**Hayır.** Onaydaki ilk koşul ("önce biletfeed-staging Admin SDK bağlantısını tamamla") karşılanamadı.
+- Staging servis hesabı oluşturma girişimi otomatik izin denetiminde reddedildi.
+  - Girişim, Firebase CLI oturum belirteciyle Google IAM çağrısı yapmaktı.
+  - Red aşılmaya çalışılmadı.
+- Production migration uygulanmadı.
+- Production kodu `4b365a5`'te kaldı.
+
+### İzole kanıt (production'a dokunmadan)
+Ortam: yerel PG, Prisma 6.19.3, main'deki 38 migration'lık şemadan baseline.
+- Tek bekleyen migration bu migration'dı; checksum eşleşti.
+- `lock_timeout` (5 sn) devreye girdi ve hiçbir değişiklik kalıcı olmadı.
+  - Başarısız satır `resolve --rolled-back` ile temizlendi.
+  - Ardından deploy başarılı oldu.
+- Sonrasında:
+  - drift yok
+  - pending yok
+  - runtime rolü yeni tabloya arwd yetkisine sahip
+  - runtime rolü DDL çalıştıramıyor
+
+### Gerçek staging testleri
+Ortam: gerçek Firebase REST, staging Neon, yeni build. Birim testlerinden ayrı tutuldu (birim: 579/579).
+
+| Senaryo | Sonuç |
+|---|---|
+| Parola değişimi: eski ID token ve aynı auth_time'lı yenilenmiş token ile yeni oturum | 401 `SESSION_REVOKED` |
+| Parola değişimi: güncellemenin döndürdüğü token (aynı saniye) | 200 |
+| Silinmiş kullanıcının token'ı | 401 |
+| Tüm cihazlardan çıkış: A, B ve kopyalanmış çerez | 401 |
+| Tüm cihazlardan çıkış: yeni giriş | 200 |
+| Eski çerez geçişi: legacy kopya, saldırganın yükselttiği ve kullanıcının yükselttiği çerez (çıkış sonrası) | 401 |
+| Eşzamanlı yenileme + çıkış (5 tur): artakalan çerez ve çalınan çerez | 401 |
+| Handoff, iptal edilmiş çerezle | 401 |
+| Bridge, çıkış öncesi alınmış token ile (`e85b3e6` sonrası) | 307 → giriş sayfası, oturum çerezi yok |
+| Admin rolü kaldırıldı | 403 |
+| Organizatör askıya alındı | 403 |
+
+**Gerçek doğrulama sayılmayanlar:** Staging'de Firebase Admin kontrolü devre dışı. Bu nedenle aşağıdakiler doğrulanmadı:
+- Mevcut çerezin Firebase tarafında iptali (parola sıfırlama/değişimi, devre dışı ve silinmiş hesap)
+- Engelli hesabın QR personel oturumu
+- `revokeRefreshTokens`
+
+### Release prosedürü
+Staging servis hesabı eklendikten sonra uygulanacak:
+1. Çerez tarafı Firebase testlerini koş.
+2. Yetkili terminalden `prisma migrate deploy` (owner, yalnız bu migration) çalıştır.
+3. Kodu main'e merge et.
+4. Son kontrolleri yap:
+   - runtime erişimi
+   - DDL reddi
+   - migration kaydı
+   - pending yok
+   - giriş/çıkış
+   - iptal edilmiş oturum 401
+- **Geri dönüş:** `SESSION_REVOCATION_FIREBASE_CHECK=off` + redeploy. Bu yolda DB iptali korunur.
+- **Eski deployment'a dönüş:** İptal edilmiş çerezleri yeniden kabul eder. Bu yalnızca imza anahtarı rotasyonu veya bakım prosedürü ile yapılabilir; ikisi de ayrı onay gerektirir.
