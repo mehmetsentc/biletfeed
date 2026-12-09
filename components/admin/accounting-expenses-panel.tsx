@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 const CATEGORIES = [
   { value: 'psp_fee', label: 'Ödeme komisyonu' },
   { value: 'marketing', label: 'Pazarlama' },
@@ -98,7 +99,7 @@ export function AccountingExpensesPanel({ rows }: { rows: ExpenseRow[] }) {
 
   return (
     <div className="space-y-4">
-      <form
+      <form {...SAFE_FORM_PROPS}
         onSubmit={createExpense}
         className="grid gap-3 rounded-lg border p-4 sm:grid-cols-2 lg:grid-cols-3"
       >

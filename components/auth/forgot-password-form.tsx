@@ -21,6 +21,7 @@ import {
 } from '@/lib/validations/auth';
 import { useTranslations } from '@/components/providers';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 export function ForgotPasswordForm() {
   const t = useTranslations();
   const { resetPassword, isConfigured } = useAuth();
@@ -84,7 +85,7 @@ export function ForgotPasswordForm() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <form {...SAFE_FORM_PROPS} onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="email">{t.auth.email}</Label>
             <Input

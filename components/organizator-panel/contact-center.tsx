@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { platformContact } from '@/lib/config/contact';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 type TicketRow = {
   id: string;
   subject: string;
@@ -61,7 +62,7 @@ export function ContactCenter({ initialTickets }: { initialTickets: TicketRow[] 
               {platformContact.email}
             </a>
           </p>
-          <form onSubmit={submitTicket} className="space-y-4">
+          <form {...SAFE_FORM_PROPS} onSubmit={submitTicket} className="space-y-4">
             <div className="space-y-2">
               <Label>Konu</Label>
               <Input value={subject} onChange={(e) => setSubject(e.target.value)} required />

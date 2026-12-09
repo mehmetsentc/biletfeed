@@ -15,6 +15,7 @@ import { useTranslations } from '@/components/providers';
 import { SUPPORTED_CITIES } from '@/lib/location/cities';
 import { cn } from '@/lib/utils';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 type CategoryOption = {
   slug: string;
   name: string;
@@ -130,7 +131,7 @@ export function HomeEventSearchBar({
     'h-9 w-full appearance-none truncate rounded-lg border border-border/60 bg-muted/30 pl-8 pr-7 text-xs font-semibold text-foreground outline-none';
 
   return (
-    <form
+    <form {...SAFE_FORM_PROPS}
       onSubmit={handleSubmit}
       className={cn(
         'overflow-hidden rounded-2xl border border-border/80 bg-card shadow-[var(--shadow-lg)]',

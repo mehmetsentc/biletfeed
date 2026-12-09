@@ -9,6 +9,7 @@ import { useTranslations } from '@/components/providers';
 import { type SupportCategory } from '@/lib/support/subjects';
 import { cn } from '@/lib/utils';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 const MAX_LENGTH = 1000;
 
 export function SupportPageClient() {
@@ -101,7 +102,7 @@ export function SupportPageClient() {
           </p>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-6 px-5 py-6 md:px-6 md:py-8">
+        <form {...SAFE_FORM_PROPS} onSubmit={handleSubmit} className="space-y-6 px-5 py-6 md:px-6 md:py-8">
           <div ref={menuRef} className="space-y-2">
             <label className="text-sm font-medium text-foreground">
               {t.account.supportSubject}

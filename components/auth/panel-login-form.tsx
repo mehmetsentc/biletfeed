@@ -22,6 +22,7 @@ import { readStoredAppleAuthError } from '@/components/auth/apple-auth-init';
 import { AppleSignInButton } from '@/components/auth/apple-sign-in-button';
 import { siteHref } from '@/lib/config/domain';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 export function PanelLoginForm() {
   const {
     signIn,
@@ -126,7 +127,7 @@ export function PanelLoginForm() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+        <form {...SAFE_FORM_PROPS} onSubmit={handleSubmit(onSubmit)} className="space-y-4">
           <div className="space-y-2">
             <Label htmlFor="panel-email">E-posta</Label>
             <Input

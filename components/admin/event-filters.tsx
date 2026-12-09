@@ -4,6 +4,7 @@ import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { useCallback, useState } from 'react';
 import { Search } from 'lucide-react';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 const CATEGORIES = [
   { slug: 'muzik', label: '🎵 Konser' },
   { slug: 'tiyatro', label: '🎭 Tiyatro' },
@@ -53,7 +54,7 @@ export function EventFilters({
 
   return (
     <div className="space-y-3 rounded-lg border bg-muted/30 p-4">
-      <form onSubmit={submitSearch} className="relative max-w-md">
+      <form {...SAFE_FORM_PROPS} onSubmit={submitSearch} className="relative max-w-md">
         <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
         <input
           type="search"
