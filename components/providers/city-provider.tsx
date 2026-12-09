@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode
 } from 'react';
@@ -22,6 +23,7 @@ import {
 import { readCookieConsent } from '@/lib/cookies/consent';
 import { detectCityFromGeolocation } from '@/lib/location/detect-city';
 import { DEFAULT_CITY_SLUG, getCityNameOrDefault, isSupportedCitySlug } from '@/lib/location/cities';
+import { shouldStayOnPageAfterCityChoice } from '@/lib/location/city-navigation';
 
 type SetCityOptions = {
   /** Ana sayfada kalıp içeriği yenile */
@@ -66,6 +68,8 @@ export function CityProvider({
   const searchParams = useSearchParams();
   const [mounted, setMounted] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  /** Pencere ilk ziyaret için otomatik mi açıldı (kullanıcı açmadı) */
+  const autoPromptedRef = useRef(false);
   const [detectingLocation, setDetectingLocation] = useState(false);
   const [hasChosenCity, setHasChosenCity] = useState(Boolean(initialCitySlug));
   const [citySlug, setCitySlug] = useState(
@@ -80,7 +84,12 @@ export function CityProvider({
       setHasChosenCity(true);
       setPickerOpen(false);
 
-      const stayOnPage = options?.refreshOnly || pathname === '/';
+      const stayOnPage = shouldStayOnPageAfterCityChoice({
+        pathname,
+        refreshOnly: options?.refreshOnly,
+        autoPrompted: autoPromptedRef.current
+      });
+      autoPromptedRef.current = false;
       if (stayOnPage) {
         return;
       }
@@ -97,6 +106,7 @@ export function CityProvider({
 
   /** Çerez onayı tamamlanana kadar şehir seçim dialogunu ertele */
   const openPickerAfterConsent = useCallback(() => {
+    autoPromptedRef.current = true;
     if (readCookieConsent() !== null) {
       // Zaten onay verilmiş — hemen aç
       setPickerOpen(true);
@@ -165,7 +175,10 @@ export function CityProvider({
     [applyCity]
   );
 
-  const openCityPicker = useCallback(() => setPickerOpen(true), []);
+  const openCityPicker = useCallback(() => {
+    autoPromptedRef.current = false;
+    setPickerOpen(true);
+  }, []);
 
   const value = useMemo<CityContextValue>(
     () => ({
