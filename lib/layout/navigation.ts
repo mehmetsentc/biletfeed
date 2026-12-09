@@ -44,6 +44,18 @@ export const hideSiteFooterPrefixes = [
   '/bilet'
 ];
 
+/**
+ * Checkout Focus Mode: bilet seçimi, ödeme, 3D Secure ve sonuç ekranları.
+ * Bu yollarda şehir seçimi, bildirim izni, konum isteği gibi pencereler açılmaz.
+ */
+export function isCheckoutFocusPath(pathname: string | null | undefined): boolean {
+  if (!pathname) return false;
+  if (pathname === '/odeme' || pathname.startsWith('/odeme/')) return true;
+  if (pathname === '/sepet' || pathname.startsWith('/sepet/')) return true;
+  // /etkinlik/{slug}/bilet ve altı (seçim, koltuk, ödeme, başarılı)
+  return /^\/etkinlik\/[^/]+\/bilet(\/|$)/.test(pathname);
+}
+
 export function shouldHideBottomNav(pathname: string): boolean {
   return hideBottomNavPrefixes.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)

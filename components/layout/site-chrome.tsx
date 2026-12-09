@@ -9,6 +9,7 @@ import { NewsletterBanner } from '@/components/layout/newsletter-banner';
 import { NotificationPermissionPrompt } from '@/components/notifications/notification-permission-prompt';
 import { SkipToContent } from '@/components/layout/skip-to-content';
 import {
+  isCheckoutFocusPath,
   shouldHideBottomNav,
   shouldHideSiteFooter,
   shouldHideSiteHeader,
@@ -92,7 +93,9 @@ export function SiteChrome({
         </div>
       )}
 
-      {!hideSiteHeader && <NotificationPermissionPrompt />}
+      {!hideSiteHeader && !isCheckoutFocusPath(pathname) && (
+        <NotificationPermissionPrompt />
+      )}
     </div>
   );
 }

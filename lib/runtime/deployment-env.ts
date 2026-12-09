@@ -207,6 +207,9 @@ export function isFirebaseAdminWriteAllowed(
   if (env.PREVIEW_FIREBASE_ISOLATED?.trim() !== 'true') return false;
   const projectId = target.projectId?.trim().toLowerCase();
   if (!projectId || projectId === PRODUCTION_FIREBASE_PROJECT_ID) return false;
+  // Karma yapılandırma (istemci bir projede, Admin SDK başka projede) → kapalı
+  const clientProjectId = env.NEXT_PUBLIC_FIREBASE_PROJECT_ID?.trim().toLowerCase();
+  if (!clientProjectId || clientProjectId !== projectId) return false;
   if (target.bucket !== undefined) {
     const bucket = target.bucket?.trim().toLowerCase();
     if (!bucket || PRODUCTION_FIREBASE_BUCKETS.has(bucket)) return false;
