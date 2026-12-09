@@ -50,6 +50,8 @@ SKIP_MIGRATE=true npx next build   # DB'siz yerel build doğrulaması
 - `STATUS.md` — neyin çalıştığı / doğrulandığı, açık riskler
 - `ROADMAP.md` — öncelikli iş listesi (P0–P3)
 - `CHANGELOG.md` — yapılan değişiklikler
+- `docs/INFRASTRUCTURE.md` — altyapı envanteri (Firebase / Neon / Storage / Vercel ortamları, eksik erişimler)
+- `docs/testing/auth-emulator.md` — izole Firebase Auth Emulator testleri (demo proje, fail-closed)
 - `docs/kb/` — sayfa haritası, ödeme, muhasebe, admin, altyapı referansı
 - `docs/*.md` — eski konu bazlı dokümanlar (bir kısmı güncel olmayabilir; kodla doğrulayın)
 
