@@ -1,7 +1,13 @@
 import { prisma } from '@/lib/db/prisma';
 import { logAccountingAudit } from '@/lib/accounting/audit';
 
-/** Ödeme geçidi komisyon oranı tahmini — gerçek mutabakat raporuyla güncellenir */
+/**
+ * Ödeme geçidi komisyon oranı TAHMİNİ — gerçek PSP kesintisi değildir.
+ * Bu tablodaki feeAmount/netAmount kesin mali kayıt değildir; kayıt metadata'sında
+ * `feeSource: 'estimated'` ve `providerVerified: false` olarak işaretlenir. Gerçek
+ * kesinti sağlayıcı raporuyla (GÖREV 03 mutabakatı) doğrulanır. Oranlar mali
+ * müşavir onayı olmadan değiştirilmez.
+ */
 const PROVIDER_FEE_RATES: Record<string, number> = {
   iyzico: 0.0289,
   tosla: 0.0299,
@@ -44,7 +50,12 @@ export async function reconcilePayment(params: {
       netAmount,
       currency: params.currency ?? 'TRY',
       status,
-      reconciledAt: status === 'reconciled' ? new Date() : null
+      reconciledAt: status === 'reconciled' ? new Date() : null,
+      metadata: {
+        feeSource: 'estimated',
+        estimatedFeeRate: feeRate,
+        providerVerified: false
+      }
     }
   });
 

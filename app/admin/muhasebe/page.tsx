@@ -522,7 +522,7 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
             {summary && (
               <div className="grid gap-4 sm:grid-cols-2">
                 <StatCard
-                  label="Mutabakat (eşleşen)"
+                  label="İç kayıt eşleşen (sağlayıcı doğrulanmadı)"
                   value={String(summary.reconciledCount)}
                   sub="reconciled"
                 />
@@ -533,16 +533,19 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
                 />
               </div>
             )}
-            <Section title="Ödeme mutabakatı" description="Stripe, iyzico, PayTR ve mock ödemeler">
+            <Section
+              title="Ödeme kaydı (iç mutabakat)"
+              description="Sağlayıcı raporuyla karşılaştırılmadı: Alınan tutar sipariş tutarıdır, PSP kesintisi sabit oranla (iyzico %2,89) TAHMİN edilmiştir. Kesin mali kayıt olarak kullanmayın."
+            >
               <DataTable
-                headers={['Sipariş', 'Sağlayıcı', 'Beklenen', 'Alınan', 'Net', 'Durum']}
+                headers={['Sipariş', 'Sağlayıcı', 'Beklenen', 'Alınan (iç kayıt)', 'Tahmini net', 'Durum']}
                 rows={reconciliations.map((r) => [
                   r.orderId.slice(0, 8),
                   r.provider,
                   money(r.expectedAmount, r.currency),
                   money(r.receivedAmount, r.currency),
                   money(r.netAmount, r.currency),
-                  r.status
+                  r.status === 'reconciled' ? 'iç kayıt eşleşti' : r.status
                 ])}
                 empty="Mutabakat kaydı yok."
               />
@@ -646,7 +649,7 @@ function OrganizerFinanceTable({
             <th className="p-3 font-medium">Satış</th>
             <th className="p-3 font-medium">Hizmet Bedeli</th>
             <th className="p-3 font-medium">KDV</th>
-            <th className="p-3 font-medium">Ödeme Alındı</th>
+            <th className="p-3 font-medium" title="PSP kesintisi sabit oranla tahmin edilmiştir; sağlayıcı verisiyle doğrulanmadı">Tahmini net tahsilat</th>
             <th className="p-3 font-medium">Bekleyen Hakediş</th>
           </tr>
         </thead>
