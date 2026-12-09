@@ -6,6 +6,7 @@ import {
   appendClearedAuthCookie
 } from '@/lib/auth/session-cookie';
 import { SCANNER_GATE_SCOPE_COOKIE } from '@/lib/auth/scanner-gate-scope';
+import { revokeSessionTokens } from '@/lib/auth/session-revocation';
 
 const AUTH_COOKIES = [
   SESSION_COOKIE_NAME,
@@ -24,7 +25,25 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: 'Geçersiz istek' }, { status: 403 });
   }
 
-  const response = NextResponse.json({ success: true });
+  // Sunucu taraflı iptal: kopyalanmış çerez de geçersiz olur
+  let revokeFailed = false;
+  try {
+    await revokeSessionTokens(
+      [
+        request.cookies.get(SESSION_COOKIE_NAME)?.value,
+        request.cookies.get(PANEL_SESSION_COOKIE_NAME)?.value
+      ],
+      'logout'
+    );
+  } catch {
+    revokeFailed = true;
+  }
+
+  // Çerezler her durumda temizlenir; iptal başarısızsa istemci bilgilendirilir
+  const response = NextResponse.json(
+    { success: !revokeFailed, ...(revokeFailed ? { error: 'revoke_failed' } : {}) },
+    { status: revokeFailed ? 503 : 200 }
+  );
   clearAuthCookies(response);
   return response;
 }

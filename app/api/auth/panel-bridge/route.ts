@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { verifySignedSessionToken } from '@/lib/auth/session-crypto';
 import { setUnifiedAuthCookies } from '@/lib/auth/unified-session-cookies';
-import { SESSION_EXPIRES_MS } from '@/lib/auth/session';
+import { SESSION_EXPIRES_MS, isSessionContinuityValid } from '@/lib/auth/session';
 import { toPanelPublicPath } from '@/lib/auth/panel-paths';
 import { sanitizeRedirectPath } from '@/lib/auth/safe-redirect';
 import { getPanelUrl, panelLoginHref } from '@/lib/config/domain';
@@ -47,13 +47,25 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(failUrl);
   }
 
+  const email = typeof payload.email === 'string' ? payload.email : '';
+  const sid = typeof payload.sid === 'string' ? payload.sid : undefined;
+  const iat = typeof payload.iat === 'number' ? payload.iat : undefined;
+  // Kaynak oturum iptal edildiyse (çıkış / tüm cihazlar / şifre) köprü yeni oturum açamaz
+  if (
+    iat === undefined ||
+    !(await isSessionContinuityValid({ uid: payload.uid, email, sid, iat }))
+  ) {
+    return NextResponse.redirect(failUrl);
+  }
+
   const response = NextResponse.redirect(getPanelUrl(redirectPath));
   setUnifiedAuthCookies(
     response,
     payload.uid,
-    typeof payload.email === 'string' ? payload.email : '',
+    email,
     (typeof payload.role === 'string' ? payload.role : 'ROLE_USER') as UserRole,
-    SESSION_EXPIRES_MS
+    SESSION_EXPIRES_MS,
+    { sid, iat }
   );
   return response;
 }
