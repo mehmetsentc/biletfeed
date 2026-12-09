@@ -24,6 +24,7 @@ import { readCookieConsent } from '@/lib/cookies/consent';
 import { detectCityFromGeolocation } from '@/lib/location/detect-city';
 import { DEFAULT_CITY_SLUG, getCityNameOrDefault, isSupportedCitySlug } from '@/lib/location/cities';
 import { shouldStayOnPageAfterCityChoice } from '@/lib/location/city-navigation';
+import { isCheckoutFocusPath } from '@/lib/layout/navigation';
 
 type SetCityOptions = {
   /** Ana sayfada kalıp içeriği yenile */
@@ -70,6 +71,10 @@ export function CityProvider({
   const [pickerOpen, setPickerOpen] = useState(false);
   /** Pencere ilk ziyaret için otomatik mi açıldı (kullanıcı açmadı) */
   const autoPromptedRef = useRef(false);
+  /** Checkout Focus Mode: ödeme akışında şehir/konum istemi yok */
+  const checkoutFocus = isCheckoutFocusPath(pathname);
+  const checkoutFocusRef = useRef(checkoutFocus);
+  checkoutFocusRef.current = checkoutFocus;
   const [detectingLocation, setDetectingLocation] = useState(false);
   const [hasChosenCity, setHasChosenCity] = useState(Boolean(initialCitySlug));
   const [citySlug, setCitySlug] = useState(
@@ -108,14 +113,14 @@ export function CityProvider({
   const openPickerAfterConsent = useCallback(() => {
     autoPromptedRef.current = true;
     if (readCookieConsent() !== null) {
-      // Zaten onay verilmiş — hemen aç
-      setPickerOpen(true);
+      // Zaten onay verilmiş — hemen aç (ödeme akışında değilse)
+      if (!checkoutFocusRef.current) setPickerOpen(true);
       return;
     }
     // Onay bekleniyor — event gelince aç
     const handleConsent = () => {
-      setPickerOpen(true);
       window.removeEventListener('bf-cookie-consent-change', handleConsent);
+      if (!checkoutFocusRef.current) setPickerOpen(true);
     };
     window.addEventListener('bf-cookie-consent-change', handleConsent);
   }, []);
@@ -138,6 +143,10 @@ export function CityProvider({
       if (!stored) persistCityChoice(resolved);
       return;
     }
+
+    // Ödeme akışında konum izni istenmez, şehir penceresi açılmaz; şehir
+    // seçimi ödeme dışı bir sayfaya geçildiğinde yapılır.
+    if (checkoutFocus) return;
 
     let cancelled = false;
     setDetectingLocation(true);
@@ -166,7 +175,7 @@ export function CityProvider({
     return () => {
       cancelled = true;
     };
-  }, [initialCitySlug, router, openPickerAfterConsent]);
+  }, [initialCitySlug, router, openPickerAfterConsent, checkoutFocus]);
 
   const setCity = useCallback(
     (slug: string, options?: SetCityOptions) => {
