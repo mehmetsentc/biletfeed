@@ -5,6 +5,23 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Mail, Phone, MapPin } from 'lucide-react';
 import { platformContact } from '@/lib/config/contact';
+import { buildContactMailto } from '@/lib/config/contact-mailto';
+
+/**
+ * Sunucuya veri gönderilmez: mesaj kullanıcının e-posta uygulamasında destek
+ * adresine hazır taslak olarak açılır. Önceden form `method` belirtmediği için
+ * GET ile ad/e-posta/mesajı adres çubuğuna (ve erişim loglarına) yazıyordu.
+ */
+function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+  event.preventDefault();
+  const data = new FormData(event.currentTarget);
+  window.location.href = buildContactMailto(platformContact.email, {
+    name: String(data.get('name') ?? ''),
+    email: String(data.get('email') ?? ''),
+    subject: String(data.get('subject') ?? ''),
+    message: String(data.get('message') ?? '')
+  });
+}
 
 export default function ContactPage() {
   return (
@@ -19,7 +36,13 @@ export default function ContactPage() {
       </div>
 
       <div className="grid gap-8 lg:grid-cols-2">
-        <form className="space-y-4 rounded-2xl border border-border bg-card p-6">
+        <form
+          className="space-y-4 rounded-2xl border border-border bg-card p-6"
+          action={`mailto:${platformContact.email}`}
+          method="post"
+          encType="text/plain"
+          onSubmit={handleSubmit}
+        >
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="contact-name">Ad Soyad</Label>
@@ -38,7 +61,7 @@ export default function ContactPage() {
           </div>
           <div className="space-y-2">
             <Label htmlFor="contact-subject">Konu</Label>
-            <Input id="contact-subject" name="subject" placeholder="Konu" />
+            <Input id="contact-subject" name="subject" placeholder="Konu" required maxLength={150} />
           </div>
           <div className="space-y-2">
             <Label htmlFor="contact-message">Mesaj</Label>
@@ -47,11 +70,16 @@ export default function ContactPage() {
               name="message"
               className="flex min-h-32 w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
               placeholder="Mesajınız..."
+              required
+              maxLength={2000}
             />
           </div>
           <Button type="submit" className="w-full">
-            Gönder
+            E-posta ile gönder
           </Button>
+          <p className="text-xs text-muted-foreground">
+            Mesajınız e-posta uygulamanızda {platformContact.email} adresine hazır taslak olarak açılır.
+          </p>
         </form>
 
         <div className="space-y-6">
