@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { validateTaxNumber } from '@/lib/services/organizer-billing';
+import { validateTaxNumber } from '@/lib/validation/tax-number';
 
 /**
  * B2C varsayılan: kurumsal toggle kapalı → VKN/TCKN yok (nihai tüketici e-Arşiv).

@@ -9,7 +9,7 @@ import { Button } from '@/components/ui/button';
 import {
   SUPPORT_SUBJECTS,
   type SupportCategory
-} from '@/lib/services/user-support';
+} from '@/lib/support/subjects';
 import { cn } from '@/lib/utils';
 
 const subjectOptions = Object.entries(SUPPORT_SUBJECTS).map(([value, meta]) => ({

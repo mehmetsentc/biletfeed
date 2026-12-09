@@ -1,4 +1,5 @@
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
+import { validateTaxNumber } from '@/lib/validation/tax-number';
 
 export type OrganizerBillingInput = {
   label?: string;
@@ -19,10 +20,7 @@ export function validateTurkishIban(iban: string): boolean {
   return /^TR\d{24}$/.test(normalized);
 }
 
-export function validateTaxNumber(taxNumber: string): boolean {
-  const digits = taxNumber.replace(/\D/g, '');
-  return digits.length === 10 || digits.length === 11;
-}
+export { validateTaxNumber };
 
 export async function getOrganizerOrganizationProfile(organizerId: string) {
   await ensureDbConnection();
