@@ -1,9 +1,12 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/services/user-queries', () => ({
-  resolveUserRoleForSession: async () => 'ROLE_ADMIN'
+  resolveSessionAccess: async () => ({ role: 'ROLE_ADMIN', user: null })
 }));
-vi.mock('@/lib/db/prisma', () => ({ isDatabaseConfigured: () => true }));
+vi.mock('@/lib/db/prisma', () => ({
+  isDatabaseConfigured: () => true,
+  prisma: { authSessionRevocation: { findUnique: async () => null } }
+}));
 
 beforeAll(() => {
   process.env.NEXTAUTH_SECRET = 'test-secret-for-session-scope';
