@@ -97,6 +97,51 @@ export function isOutboundMessagingAllowed(env: Env = process.env): boolean {
   return env.PREVIEW_OUTBOUND_MESSAGES?.trim() === 'true';
 }
 
+function parsePreviewEmailAllowlist(env: Env): string[] {
+  return (env.PREVIEW_EMAIL_ALLOWLIST ?? '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => s.length > 0);
+}
+
+function recipientMatches(address: string, allowlist: string[]): boolean {
+  const addr = address.trim().toLowerCase();
+  const at = addr.lastIndexOf('@');
+  if (at <= 0 || at === addr.length - 1) return false;
+  const domain = addr.slice(at);
+  return allowlist.some((entry) => (entry.startsWith('@') ? entry === domain : entry === addr));
+}
+
+/**
+ * E-posta alıcı kontrolü. Production ve yerel geliştirmede yalnızca genel
+ * kurala (`isOutboundMessagingAllowed`) bakılır. Preview'da genel engel
+ * açılsa bile her alıcı `PREVIEW_EMAIL_ALLOWLIST` içinde olmalıdır
+ * (virgülle ayrılmış tam adres ya da `@alanadi`). Liste boşsa hiçbir alıcıya
+ * gönderilmez (fail-closed) — staging gerçek müşteriye e-posta atamaz.
+ */
+export function isEmailRecipientAllowed(
+  to: string | string[],
+  env: Env = process.env
+): boolean {
+  if (!isOutboundMessagingAllowed(env)) return false;
+  if (getDeploymentEnv(env) !== 'preview') return true;
+  const allowlist = parsePreviewEmailAllowlist(env);
+  const list = (Array.isArray(to) ? to : [to]).filter((a) => a.trim().length > 0);
+  if (allowlist.length === 0 || list.length === 0) return false;
+  return list.every((addr) => recipientMatches(addr, allowlist));
+}
+
+/**
+ * Push bildirimi. Preview'da e-postadan bağımsız olarak ayrıca
+ * `PREVIEW_PUSH_MESSAGES=true` ister; cihaz token'ları için alıcı listesi
+ * tanımlanamadığından staging'de e-posta testi push'u açmaz.
+ */
+export function isPushMessagingAllowed(env: Env = process.env): boolean {
+  if (!isOutboundMessagingAllowed(env)) return false;
+  if (getDeploymentEnv(env) !== 'preview') return true;
+  return env.PREVIEW_PUSH_MESSAGES?.trim() === 'true';
+}
+
 /**
  * Preview'da veritabanı yazması. `PREVIEW_DB_ISOLATED=true` verilmedikçe
  * Preview'ın production veritabanına bağlı olduğu varsayılır → salt okunur.
