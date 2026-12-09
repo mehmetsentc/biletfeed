@@ -15,6 +15,11 @@ import {
   shouldShowOnParasutInvoiceBoard
 } from '@/lib/accounting/einvoice/legacy-filter';
 import { logAccountingAudit } from '@/lib/accounting/audit';
+import {
+  classifyPayout,
+  summarizePayoutReasons,
+  summarizePayoutReviews
+} from '@/lib/accounting/payout-review';
 import type { Prisma } from '@prisma/client';
 
 export async function getAccountingSummary() {
@@ -239,14 +244,67 @@ export async function getAccountingEmailDeliveries(limit = 50) {
 
 export async function getAccountingPayouts(limit = 50) {
   await ensureDbConnection();
-  return prisma.organizerPayout.findMany({
+  const rows = await prisma.organizerPayout.findMany({
     orderBy: { createdAt: 'desc' },
     take: limit,
     include: {
       organizer: { select: { name: true } },
-      event: { select: { title: true } }
+      event: { select: { title: true } },
+      order: {
+        select: {
+          status: true,
+          paymentProvider: true,
+          invoices: { select: { status: true, type: true } }
+        }
+      }
     }
   });
+  return rows.map((p) => ({ ...p, review: classifyPayoutRow(p) }));
+}
+
+function classifyPayoutRow(p: {
+  status: string;
+  grossAmount: number;
+  paymentRef: string | null;
+  order: { status: string; paymentProvider: string; invoices: { status: string; type: string }[] };
+}) {
+  return classifyPayout({
+    payoutStatus: p.status,
+    orderStatus: p.order.status,
+    paymentProvider: p.order.paymentProvider,
+    grossAmount: p.grossAmount,
+    paymentRef: p.paymentRef,
+    invoices: p.order.invoices
+  });
+}
+
+/**
+ * Tüm hakedişlerin inceleme sınıflarına göre dağılımı (yalnız raporlama).
+ * Admin özetindeki "planlı hakediş" toplamı sipariş durumuna bakmaz; bu
+ * dağılım iptal edilmiş siparişleri ve inceleme gerektiren kayıtları ayırır.
+ */
+export async function getPayoutReviewSummary() {
+  await ensureDbConnection();
+  const rows = await prisma.organizerPayout.findMany({
+    select: {
+      status: true,
+      grossAmount: true,
+      netAmount: true,
+      paymentRef: true,
+      order: {
+        select: {
+          status: true,
+          paymentProvider: true,
+          invoices: { select: { status: true, type: true } }
+        }
+      }
+    }
+  });
+  const classified = rows.map((p) => ({ ...classifyPayoutRow(p), netAmount: p.netAmount }));
+  return {
+    categories: summarizePayoutReviews(classified),
+    reasons: summarizePayoutReasons(classified)
+  };
 }
 
 export async function getAccountingExpenses(limit = 50) {
