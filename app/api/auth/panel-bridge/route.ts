@@ -26,10 +26,14 @@ export async function GET(request: NextRequest) {
     sanitizeRedirectPath(rawRedirect, '/baslangic')
   );
 
-  const failUrl = panelLoginHref(
-    redirectPath.startsWith('/organizator-panel')
-      ? redirectPath
-      : `/organizator-panel${redirectPath}`
+  // Production dışı host'larda panelLoginHref göreli döner; redirect mutlak URL ister
+  const failUrl = new URL(
+    panelLoginHref(
+      redirectPath.startsWith('/organizator-panel')
+        ? redirectPath
+        : `/organizator-panel${redirectPath}`
+    ),
+    request.url
   );
 
   if (!token) {
