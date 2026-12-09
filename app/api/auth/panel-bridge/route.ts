@@ -50,10 +50,12 @@ export async function GET(request: NextRequest) {
   const email = typeof payload.email === 'string' ? payload.email : '';
   const sid = typeof payload.sid === 'string' ? payload.sid : undefined;
   const iat = typeof payload.iat === 'number' ? payload.iat : undefined;
+  const aat = typeof payload.aat === 'number' ? payload.aat : undefined;
+  const legacy = payload.lg === 1;
   // Kaynak oturum iptal edildiyse (çıkış / tüm cihazlar / şifre) köprü yeni oturum açamaz
   if (
     iat === undefined ||
-    !(await isSessionContinuityValid({ uid: payload.uid, email, sid, iat }))
+    !(await isSessionContinuityValid({ uid: payload.uid, email, sid, iat, aat, legacy }))
   ) {
     return NextResponse.redirect(failUrl);
   }
@@ -65,7 +67,7 @@ export async function GET(request: NextRequest) {
     email,
     (typeof payload.role === 'string' ? payload.role : 'ROLE_USER') as UserRole,
     SESSION_EXPIRES_MS,
-    { sid, iat }
+    { sid, iat, aat, legacy }
   );
   return response;
 }

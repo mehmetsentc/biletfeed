@@ -7,6 +7,7 @@ import {
   isScannerScopedSession,
   type SessionUser,
   buildSessionCookie,
+  sessionContinuityOf,
   PANEL_SESSION_COOKIE_NAME,
   SESSION_EXPIRES_MS
 } from '@/lib/auth/session';
@@ -69,7 +70,7 @@ export async function POST(request: NextRequest) {
       session.email ?? user.email,
       'ROLE_ORGANIZER',
       SESSION_EXPIRES_MS,
-      { sid: session.sid, iat: session.iat }
+      sessionContinuityOf(session)
     );
     response.cookies.set(
       PANEL_SESSION_COOKIE_NAME,

@@ -179,7 +179,8 @@ export function SettingsPageClient() {
   }
 
   async function handleSignOut() {
-    await signOut();
+    const serverRevoked = await signOut();
+    if (!serverRevoked) alert(t.account.signOutServerUnconfirmed);
     window.location.assign('/giris');
   }
 

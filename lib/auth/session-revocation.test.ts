@@ -202,17 +202,64 @@ describe('sunucu taraflı oturum iptali', () => {
     expect(await resolve(s)).not.toBeNull(); // taze önbellek (≤60 sn)
   });
 
-  it('7b — Firebase önbelleği 15 dakikadan eskiyse ve Firebase erişilemezse reddedilir', async () => {
+  it('7b — standart kullanıcı: Firebase erişilemezken önbellek en fazla 5 dk kabul edilir', async () => {
     vi.useFakeTimers({ now: new Date('2026-12-09T10:00:00Z') });
     addUser('a');
     const s = login('a');
     setEnv('production');
     expect(await resolve(s)).not.toBeNull();
     firebaseDown = true;
-    vi.setSystemTime(new Date('2026-12-09T10:10:00Z'));
+    vi.setSystemTime(new Date('2026-12-09T10:04:00Z'));
     expect(await resolve(s)).not.toBeNull();
-    vi.setSystemTime(new Date('2026-12-09T10:16:00Z'));
+    vi.setSystemTime(new Date('2026-12-09T10:05:30Z'));
     expect(await resolve(s)).toBeNull();
+  });
+
+  it('7c — admin / organizatör / kapı: Firebase erişilemezken eski önbellek KABUL EDİLMEZ', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-09T10:00:00Z') });
+    addUser('adm', 'ROLE_ADMIN');
+    addUser('org', 'ROLE_ORGANIZER');
+    const a = login('adm');
+    const o = login('org');
+    const scanner = session.buildScannerSessionCookie({
+      uid: 'org', email: 'org@example.com', role: 'ROLE_ORGANIZER' as never,
+      organizerId: 'o1', eventId: 'e1', gateExpiresAt: Date.now() + 3600_000
+    });
+    setEnv('production');
+    expect(await resolve(a)).not.toBeNull();
+    expect(await resolve(o)).not.toBeNull();
+    firebaseDown = true;
+    vi.setSystemTime(new Date('2026-12-09T10:01:05Z')); // TTL (60 sn) doldu
+    expect(await resolve(a)).toBeNull();
+    expect(await resolve(o)).toBeNull();
+    expect(await session.resolveSessionFromToken(scanner, { allowScanner: true })).toBeNull();
+  });
+
+  it('7d — standart kullanıcı requireFresh ile (hassas işlem) eski önbelleği kabul etmez', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-09T10:00:00Z') });
+    addUser('a');
+    const s = login('a');
+    setEnv('production');
+    expect(await resolve(s)).not.toBeNull();
+    firebaseDown = true;
+    vi.setSystemTime(new Date('2026-12-09T10:01:05Z'));
+    expect(await session.resolveSessionFromToken(s, { requireFresh: true })).toBeNull();
+    expect(await resolve(s)).not.toBeNull();
+  });
+
+  it('7e — acil durum anahtarı yalnızca Firebase kontrolünü kapatır, DB iptali çalışmaya devam eder', async () => {
+    addUser('a');
+    const s = login('a');
+    firebase.set('a', { validAfterMs: Date.now() + 10_000, disabled: true });
+    rev.__setFirebaseLookupForTests(async (uid) => firebase.get(uid)!);
+    process.env.SESSION_REVOCATION_FIREBASE_CHECK = 'off';
+    try {
+      expect(await resolve(s)).not.toBeNull();
+      await rev.revokeSessionTokens([s]);
+      expect(await resolve(s)).toBeNull();
+    } finally {
+      delete process.env.SESSION_REVOCATION_FIREBASE_CHECK;
+    }
   });
 
   it('8 — canlandırma yok: iptal edilmiş sid ile yenileme / köprü / eski ID token reddedilir', async () => {
@@ -242,7 +289,7 @@ describe('sunucu taraflı oturum iptali', () => {
     expect(await rev.isIdTokenBeforeUserCutoff('a', undefined, Date.now())).toBe(false);
   });
 
-  it('8b — sid taşımayan eski çerez çıkışı kullanıcının eski oturumlarını keser', async () => {
+  it('8b — eski çerez geçişi: kopyalanmış eski çerez yeni sid alarak iptali aşamaz', async () => {
     vi.useFakeTimers({ now: new Date('2026-12-09T10:00:00Z') });
     addUser('a');
     const legacy = buildSignedSessionToken({
@@ -251,13 +298,86 @@ describe('sunucu taraflı oturum iptali', () => {
       role: 'ROLE_USER',
       exp: Date.now() + session.SESSION_EXPIRES_MS
     });
-    expect(await resolve(legacy)).not.toBeNull();
+    const stolenLegacy = `${legacy}`;
+
+    // Eski çerez ilk yenilemede sid alır (lg işaretiyle)
+    const parsed = (await resolve(legacy))!;
+    expect(parsed.legacy).toBe(true);
+    expect(parsed.sid).toBeUndefined();
+    vi.setSystemTime(new Date('2026-12-09T10:00:05Z'));
+    const upgraded = session.buildSessionCookie('a', 'a@example.com', parsed.role, undefined, session.sessionContinuityOf(parsed));
+    const up = (await resolve(upgraded))!;
+    expect(up.sid).toBeTruthy();
+    expect(up.legacy).toBe(true);
+
+    // Saldırgan kopyayı ayrı yeniler → FARKLI sid
+    const attackerParsed = (await resolve(stolenLegacy))!;
+    const attackerUpgraded = session.buildSessionCookie('a', 'a@example.com', attackerParsed.role, undefined, session.sessionContinuityOf(attackerParsed));
+    expect((await resolve(attackerUpgraded))!.sid).not.toBe(up.sid);
+
+    // Kullanıcı yükseltilmiş çerezle çıkış yapar
     vi.setSystemTime(new Date('2026-12-09T10:00:10Z'));
-    const res = await rev.revokeSessionTokens([legacy]);
+    const res = await rev.revokeSessionTokens([upgraded]);
     expect(res.userWide).toBe(1);
-    expect(await resolve(legacy)).toBeNull();
+
+    expect(await resolve(upgraded)).toBeNull();
+    expect(await resolve(stolenLegacy)).toBeNull();
+    expect(await resolve(attackerUpgraded)).toBeNull();
+    // Çıkıştan sonra kopyadan yeniden üretim de geçersiz (iat korunur)
+    const reminted = session.buildSessionCookie('a', 'a@example.com', 'ROLE_USER' as never, undefined, { iat: parsed.iat, legacy: true });
+    expect(await resolve(reminted)).toBeNull();
+
     vi.setSystemTime(new Date('2026-12-09T10:00:11Z'));
     expect(await resolve(login('a'))).not.toBeNull();
+  });
+
+  it('8c — eski kökenli oturum uzatılmaz: mevcut 5 günlük süresiyle sona erer', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-09T10:00:00Z') });
+    addUser('a');
+    const legacy = buildSignedSessionToken({ uid: 'a', email: 'a@example.com', role: 'ROLE_USER', exp: Date.now() + 60_000 });
+    const p = (await resolve(legacy))!;
+    const up = session.buildSessionCookie('a', 'a@example.com', p.role, undefined, session.sessionContinuityOf(p));
+    const payload = JSON.parse(Buffer.from(up.slice(0, up.lastIndexOf('.')), 'base64url').toString()) as { exp: number };
+    expect(payload.exp).toBeLessThanOrEqual(Date.now() + 60_000);
+  });
+
+  it('9 — auth_time: eski kimlik doğrulamadan yenilenmiş token / oturum Firebase iptalini aşamaz', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-09T10:05:30Z') });
+    addUser('a');
+    // ID token 10:05:30'da yenilenmiş (iat yeni) ama kimlik doğrulama 10:00:00'da
+    const s = session.buildSessionCookie('a', 'a@example.com', 'ROLE_USER' as never, undefined, {
+      aat: Date.parse('2026-12-09T10:00:00Z')
+    });
+    firebase.set('a', { validAfterMs: Date.parse('2026-12-09T10:05:00Z'), disabled: false });
+    rev.__setFirebaseLookupForTests(async (uid) => firebase.get(uid)!);
+    expect(await resolve(s)).toBeNull();
+  });
+
+  it('9b — saniye hassasiyeti: Firebase semantiği (auth_time saniyesi < validSince saniyesi)', () => {
+    const v = Date.parse('2026-12-09T10:00:10.000Z');
+    expect(rev.isBeforeFirebaseValidSince(Date.parse('2026-12-09T10:00:09.999Z'), v)).toBe(true);
+    expect(rev.isBeforeFirebaseValidSince(Date.parse('2026-12-09T10:00:10.000Z'), v)).toBe(false);
+    expect(rev.isBeforeFirebaseValidSince(Date.parse('2026-12-09T10:00:10.900Z'), v + 500)).toBe(false);
+  });
+
+  it('9c — DB kesmesi milisaniye: aynı saniyede kesmeden ÖNCE oluşturulmuş oturum iptal, SONRA oluşturulan geçerli', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-09T10:00:10.200Z') });
+    const u = addUser('a');
+    const before = login('a');
+    vi.setSystemTime(new Date('2026-12-09T10:00:10.500Z'));
+    await rev.revokeAllSessionsForUserId(u.id);
+    vi.setSystemTime(new Date('2026-12-09T10:00:10.800Z'));
+    const after = login('a');
+    expect(await resolve(before)).toBeNull();
+    expect(await resolve(after)).not.toBeNull();
+  });
+
+  it('9d — oturum oluşturma: auth_time kesmeden önceyse ret; aynı saniyede yeniden giriş kabul', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-09T10:00:10.500Z') });
+    const u = addUser('a');
+    await rev.revokeAllSessionsForUserId(u.id);
+    expect(await rev.isIdTokenBeforeUserCutoff('a', undefined, Date.parse('2026-12-09T10:00:09Z'))).toBe(true);
+    expect(await rev.isIdTokenBeforeUserCutoff('a', undefined, Date.parse('2026-12-09T10:00:10Z'))).toBe(false);
   });
 
   it('mutlak ömür: yenilemeler oturumu ilk oluşturmadan 30 günden fazla uzatamaz', async () => {

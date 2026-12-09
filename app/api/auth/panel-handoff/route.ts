@@ -54,6 +54,8 @@ export async function POST(request: NextRequest) {
     purpose: 'panel-handoff',
     ...(session.sid ? { sid: session.sid } : {}),
     ...(typeof session.iat === 'number' ? { iat: session.iat } : {}),
+    ...(typeof session.aat === 'number' ? { aat: session.aat } : {}),
+    ...(session.legacy ? { lg: 1 } : {}),
     exp: Date.now() + HANDOFF_TTL_MS
   });
 

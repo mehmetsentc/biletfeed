@@ -453,6 +453,7 @@ export const en: TranslationKeys = {
     signOutAllDevicesHint: 'Ends every open session of this account, including other devices.',
     signOutAllDevicesConfirm: 'All your sessions on every device will be ended. Continue?',
     signOutAllDevicesFailed: 'Sessions could not be ended. Please try again.',
+    signOutServerUnconfirmed: "You were signed out, but we could not confirm that your session was ended on the server. If this is a shared device, sign in again and use 'Sign out of all devices'.",
     deleteAccount: 'Delete Account',
     deleteAccountHint: 'Click here to delete your account.',
     deleteAccountReceived:

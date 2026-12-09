@@ -456,6 +456,7 @@ export const tr = {
     signOutAllDevicesHint: 'Bu hesapla açık olan tüm oturumları (diğer cihazlar dahil) sonlandırır.',
     signOutAllDevicesConfirm: 'Tüm cihazlardaki oturumlarınız sonlandırılacak. Devam edilsin mi?',
     signOutAllDevicesFailed: 'Oturumlar sonlandırılamadı. Lütfen tekrar deneyin.',
+    signOutServerUnconfirmed: "Çıkış yapıldı ancak oturumunuz sunucuda sonlandırıldığı doğrulanamadı. Ortak bir cihaz kullanıyorsanız tekrar giriş yapıp 'Tüm cihazlardan çıkış yap' seçeneğini kullanın.",
     deleteAccount: 'Hesabı Sil',
     deleteAccountHint: 'Hesabınızı silmek için buraya tıklayın.',
     deleteAccountReceived:

@@ -29,14 +29,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Token gerekli' }, { status: 400 });
     }
 
-    const { uid, email, emailVerified, issuedAtMs } = await verifyIdTokenViaRestApi(idToken);
-    if (await isIdTokenBeforeUserCutoff(uid, email, issuedAtMs)) {
+    const { uid, email, emailVerified, authTimeMs } = await verifyIdTokenViaRestApi(idToken);
+    if (await isIdTokenBeforeUserCutoff(uid, email, authTimeMs)) {
       throw new RevokedIdTokenError();
     }
     const role = await syncUserToDB(uid, email, emailVerified);
 
     const response = NextResponse.json({ success: true, role });
-    setUnifiedAuthCookies(response, uid, email, role, SESSION_EXPIRES_MS);
+    setUnifiedAuthCookies(response, uid, email, role, SESSION_EXPIRES_MS, { aat: authTimeMs });
     return response;
   } catch (err) {
     if (err instanceof RevokedIdTokenError) {
