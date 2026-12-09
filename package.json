@@ -10,7 +10,7 @@
     "start:local": "npm run build && npm run start",
     "build": "tsx scripts/migrate-deploy.ts && prisma generate && next build",
     "test": "vitest run",
-    "test:integration": "vitest run --no-file-parallelism lib/db/prisma.integration.test.ts lib/services/orders.integration.test.ts lib/payments/financial.integration.test.ts",
+    "test:integration": "vitest run --no-file-parallelism lib/db/prisma.integration.test.ts lib/services/orders.integration.test.ts lib/payments/financial.integration.test.ts lib/services/feed-engine.integration.test.ts lib/services/feed-recovery.integration.test.ts",
     "test:watch": "vitest",
     "postinstall": "prisma generate",
     "start": "next start",
@@ -44,7 +44,8 @@
     "feed:quality-report": "dotenv -e .env.local -- tsx scripts/feed-quality-report.ts",
     "feed:flag-coverless": "dotenv -e .env.local -- tsx scripts/feed-flag-coverless.ts",
     "invitations:cancel-seats": "dotenv -e .env.local -- tsx scripts/cancel-invitations-by-seats.ts",
-    "seatplan:sync-antalya": "dotenv -e .env.local -- tsx scripts/sync-antalya-seat-plan.ts"
+    "seatplan:sync-antalya": "dotenv -e .env.local -- tsx scripts/sync-antalya-seat-plan.ts",
+    "perf:budget": "tsx scripts/check-bundle-budget.ts"
   },
   "dependencies": {
     "@capacitor-firebase/authentication": "^6.3.1",

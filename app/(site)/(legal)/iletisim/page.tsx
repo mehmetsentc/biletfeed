@@ -66,7 +66,7 @@ export default function ContactPage() {
           ].map((item) => (
             <div key={item.label} className="flex items-center gap-4">
               <div className="flex size-12 items-center justify-center rounded-xl bg-primary/10">
-                <item.icon className="size-5 text-primary" />
+                <item.icon className="size-5 text-accent-ink" />
               </div>
               <div>
                 <p className="text-sm text-muted-foreground">{item.label}</p>

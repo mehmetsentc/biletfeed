@@ -1,5 +1,63 @@
 # Değişiklik Günlüğü
 
+## 2026-12-08 — GÖREV 07.2 Editoryal kurtarma + DNS rebinding (dallar `feat/gorev-07-2-editorial-recovery`, `fix/gorev-07-2-ssrf-dns-pinning`; production'a ALINMADI, migration yok)
+
+- **Güvenlik (production hatası):** `publishedWithImageWhere` üst düzey OR taşıdığı için arama/kategori/ilgili haber sorgularında durum kısıtı eziliyordu; `review`/`archived` haberler bu yüzeylerde görünebiliyordu. Kapı `status IN + NOT` ile yeniden yazıldı.
+- 720 haber için sabit manifest (706 A + 14 B), salt okunur dry-run (karar + gerekçe + içerik hash'i + planHash), grup bazında onaylı uygulama (`published → review`, iyimser kilit, parti, idempotent, kaldığı yerden devam), audit/önceki durum `aiMetadata.recovery`'de; hard-delete yok.
+- Yeniden değerlendirme: 5 maddelik kontrol listesi + not ile aynı slug ve orijinal tarihle yeniden yayın veya arşiv; kontrol listesi tamamlanmadan publish/schedule/admin güncelleme yeniden yayını reddeder.
+- Admin `/admin/feed`: inceleme merkezi (gerçek KPI, dry-run indir, grup seçimi, filtreler, haber başına kaynak/görsel/geçmiş/aksiyonlar).
+- Rapor: `docs/reports/feed-kurtarma-dry-run-2026-12-08.md`; kapsam dışı 548 haber listesi (aynı 06.12 toplu işlemin ilk kısmı).
+- SSRF: IP sabitlemeli HTTPS istemcisi (`lib/security/pinned-fetch.ts`), tüm DNS sonuçlarının doğrulanması, IPv4/IPv6 özel/metadata blokları, kaynak bazlı host izin listesi, og:image çekicisindeki korumasız `fetch` kapatıldı.
+- Testler: birim 406 (editoryal dal) / 450 (SSRF dalı); entegrasyon 40/40 yerel PostgreSQL.
+
+## 2026-12-08 — GÖREV 08 Mobil, SEO ve performans (dal `feat/gorev-08-mobile-seo-performance`, production'a ALINMADI, migration yok)
+
+- Ana sayfa masaüstü CLS: şehir barı aktif şehir yokken render edilmiyor (production lab 0.974; production koşulunda Playwright 0.195 → ≤0.024).
+- Çerez bandı SSR'da; seçim yapılmışsa ilk boyamadan önce gizlenir (mobil LCP'nin istemci render gecikmesi kalktı). Kök layout çerez okumuyor.
+- Hero `<picture>` art direction + mobil LCP görselinde `fetchpriority=high`.
+- Feed videoları tıkla-yükle (ilk çizimde üçüncü taraf iframe yok); istemci oynatıcı sunucu modüllerini çekmiyor (`lib/feed/embed-constants.ts`).
+- SEO: başlıksız (bot) istekler Türkçe HTML alır (önceden `lang="en"`); kişisel/gizli belirteçli sayfalar noindex.
+- PWA manifest: sahte ekran görüntüleri ve yanlış maskable beyanı düzeltildi.
+- `npm run perf:budget` JS paket bütçesi; yeni testler: noindex, tıkla-yükle, şehir barı CLS, dil çözümleme (409 test).
+- Rapor: `docs/reports/gorev-08-mobil-seo-performans-2026-12-08.md` (önce/sonra, bölge, Upstash kök nedeni, DB sorgu sayıları).
+
+## 2026-12-08 — GÖREV 07.1 Feed güvenlik hotfix'i (dal `feat/gorev-07-ai-entertainment-feed`, migration yok)
+
+- **Production acil:** `FEED_DAILY_AUTOPUBLISH=off` (production) + main `7835bcb` yeniden dağıtım (`dpl_5AtyK6GCNQ5hKGrxFYeeJoTqx6CX`); cron'un keşif/AI/yayın/görsel aynalaması durdu.
+- AI üretimi içerik hiçbir otomasyonla yayınlanamaz; otomatik yayın yalnızca tam `on` + production.
+- Onay parmak izi: önemli değişiklikte zamanlanmış onay düşer; zamanlanmış haber onaysız görünmez; istemci onay alanı yazamaz.
+- Kaynak hak matrisi (9 hak + saklama süresi), gerekçe + audit, admin kaynak merkezinde hak düğmeleri.
+- AI bütçesi atomik rezervasyon; başarısız çağrının tahmini maliyeti defterde kalır.
+- Cron'da AI varsayılan pasif (`FEED_DAILY_AI_DRAFTS=on`); kuyruk atomik sahiplenme, en fazla 2 deneme, yarıda kalan öğe kurtarma; iç etkinliklerde günlük tekrar haber yok; yetersiz kaynakta AI taslağı yok.
+- RSS SSRF koruması (`fetchPublicText`), DOCTYPE/ENTITY reddi, bağlantı protokol doğrulaması; özel kaynakta IP/iç ağ/port reddi.
+- İstemler: kaynak verisi ayraçlı ve güvenilmez; asgari uzunluk yok; yorum olgudan ayrı. Olgu kontrolüne ay/fiyat/şehir/satış durumu eklendi, sınırlar belgelendi.
+- Feed gövdesinde `**kalın**` artık strong (91 haberde ham işaret görünüyordu); admin "Son 30 günü…" etiketi gerçek davranışa göre düzeltildi.
+- 720 yayındaki haberin salt okunur incelemesi (`docs/reports/`); veri değiştirilmedi.
+- Testler: 7835bcb tabanı 347 → 427 (80 yeni; değişen 3 entegrasyon testi; silinen yok); entegrasyon 29/29 yerel PostgreSQL.
+
+## 2026-12-08 — GÖREV 07 Feed AI eğlence haber motoru, dal `feat/gorev-07-ai-entertainment-feed` (production'a ALINMADI, migration yok)
+
+- AI kullanım defteri ve günlük/aylık bütçe kapısı (`lib/ai/usage.ts`), sağlayıcı token kullanımı okunuyor.
+- Editör istemleri olgulara bağlandı (uydurma yok, en fazla 3 H2, sıcaklık 0.4); olgu/telif kontrolü (`lib/feed/fact-check.ts`).
+- İzinli kaynak kaydı (`lib/feed/news-sources.ts`), kapsam ön filtresi (`lib/feed/scope.ts`), URL/başlık/sanatçı penceresi tekilleştirme ve güncelleme tespiti.
+- Yayın politikası: editoryal onay zorunlu, otomatik yayın opt-in ve production'a özel (`lib/feed/publish-policy.ts`); izinsiz kaynak görseli kopyalanmıyor.
+- Cron: kira kilidi, son tarihler, bütçe kapısı, zamanlanmış yayın adımı, tekrarlar silinmeden `rejected`.
+- Sanatçı/etkinlik eşleşmesi (yalnızca tam ad), sanatçı ve etkinlik sayfalarında ilgili haberler.
+- Güvenli video gömme (youtube-nocookie, Vimeo dnt, Spotify), VideoObject, NewsArticle yazar = Organization, editoryal şeffaflık notu.
+- Admin: `/admin/feed/kaynaklar` (kaynak merkezi + AI maliyet paneli), feed panosunda onay/zamanla/reddet/alternatif başlık/olgu-temelli taslak.
+- Düzeltmeler: arama + kategori filtresi birlikte çalışıyor; sitemap yalnızca görünür haberler.
+- Testler: 9 yeni birim test dosyası + `lib/services/feed-engine.integration.test.ts` (yerel PostgreSQL).
+
+## 2026-12-08 — GÖREV 05 marka kimliği, dal `feat/gorev-05-brand-design-system` (production'a ALINMADI)
+
+- Resmi renkler merkezi tokenlara işlendi: Neon Lime `#D9F61A`, siyah `#000000`, beyaz `#FFFFFF` (`app/theme.css` v3, `lib/config/design-tokens.ts` → `brandColors`, `neonAlpha()`).
+- Yeni semantik tokenlar: `surface`, `primary-hover/active`, `hover`, `active`, `focus-ring`, `disabled(-foreground)`, `information`, `error(-foreground)`, `*-foreground` durumlar, `accent-ink` (vurgu metni: açıkta siyah, koyuda neon).
+- Koyu tema zemini tam siyah; koyu temada `accent-foreground` siyah-üstü-siyah hatası düzeltildi; odak halkası açık temada siyah + neon hale.
+- Sabit eski renkler (`#DFFF00`, `#FF8A00`, `rgba(223,255,0)`, `rgba(255,138,0)`, `#050505`) kaldırıldı: bilet görseli/PDF/tasarım tokenları, banner motoru, feed kapağı, e-posta, platform teması, manifest, global-error, ödeme ekranlarının yalnız görsel sınıfları (ödeme mantığına dokunulmadı).
+- Açık zeminde neon metin: yasal sayfalar, 404, feed etiketi, mobil-uygulama, mekanlar, destek hover → `text-accent-ink` / siyah.
+- Favicon seti yeniden üretildi (hareketli "B" bilet, geometri aynı, #D9F61A + siyah zemin): `favicon.png`, `favicon-192.png`, `app/icon.png`, `app/apple-icon.png`, `app/favicon.ico`; `brandAssetsVersion` 23. Üretim betiği `scripts/brand/generate-favicons.py`. Kopya `* 2.png/ico` dosyaları silindi.
+- `lib/config/design-tokens.test.ts`: theme.css ↔ TS senkronu ve WCAG AA kontrast testleri (18 test).
+- `docs/DESIGN_SYSTEM.md` v3 olarak yeniden yazıldı.
 ## 2026-12-07 — GÖREV 02, dal `claude/gorev-02-finansal-butunluk` (production'a ALINMADI)
 
 ### Veritabanı (additive migration, production'da çalıştırılmadı)

@@ -1,4 +1,4 @@
-/** Unified category badge — brand neon (#DFFF00), theme-aware */
+/** Unified category badge — brand neon (#D9F61A), theme-aware */
 export type CategoryBadgeStyle = {
   bg: string;
   text: string;

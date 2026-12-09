@@ -114,7 +114,7 @@ async function main() {
     body { margin: 0; font-family: -apple-system, 'Segoe UI', sans-serif; background: #f4f4f5; color: #18181b; }
     .wrap { max-width: 720px; margin: 0 auto; padding: 24px 16px 48px; }
     h1 { font-size: 1.5rem; margin: 0 0 8px; }
-    .badge { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #FF8A00; margin-bottom: 8px; }
+    .badge { display: inline-block; font-size: 11px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: #D9F61A; margin-bottom: 8px; }
     .sub { color: #52525b; font-size: 14px; margin: 0 0 28px; line-height: 1.5; }
     section { margin-bottom: 36px; }
     h2 { font-size: 1.1rem; margin: 0 0 12px; }
@@ -128,7 +128,7 @@ async function main() {
   <div class="wrap">
     <p class="badge">Önizleme — deploy edilmedi</p>
     <h1>Bilet &amp; Davetiye Tasarımı</h1>
-    <p class="sub">BiletFeed marka renkleri (#FF8A00) ve logo ile profesyonel bilet düzeni. Onayınızdan sonra canlıya alınacak.</p>
+    <p class="sub">BiletFeed marka renkleri (Neon Lime #D9F61A) ve logo ile profesyonel bilet düzeni. Onayınızdan sonra canlıya alınacak.</p>
     <div class="tip">Next dev beklemeden açılır — <code>npm run preview:ticket</code> ile yeniden üretilir.</div>
 
     <section>

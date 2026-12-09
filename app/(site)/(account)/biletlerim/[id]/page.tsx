@@ -19,6 +19,7 @@ export async function generateMetadata({ params }: Props) {
   const session = await verifySessionCookie();
   const ticket = session ? await getTicketById(id, session.uid) : undefined;
   return createPageMetadata({
+    noIndex: true,
     title: ticket?.eventTitle || 'Bilet',
     path: `/biletlerim/${id}`
   });

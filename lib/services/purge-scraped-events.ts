@@ -3,97 +3,86 @@ import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { syncCityAndCategoryEventCounts } from '@/lib/services/event-counts';
 
 export type PurgeScrapedEventsResult = {
+  /** Kalıcı silinen (hiç sipariş/bilet/kapı kaydı olmayan) etkinlikler */
   deleted: number;
+  /** Siparişi/bileti/kapı kaydı olduğu için silinmeyip arşivlenen etkinlikler */
+  archived: number;
   breakdown: Record<string, number>;
   feedPostsUnlinked: number;
-  ordersRemoved: number;
+  /** Geriye uyumluluk: artık hiçbir sipariş silinmez (her zaman 0) */
+  ordersRemoved: 0;
+  /** Arşivlenen etkinliklere bağlı, KORUNAN sipariş sayısı */
+  ordersProtected: number;
 };
 
-async function deleteEventsByIds(
-  tx: Prisma.TransactionClient,
-  ids: string[]
-): Promise<void> {
+/**
+ * Veri güvenliği kuralı (2026-12-08, kullanıcı kararı): hiçbir temizlik işlemi
+ * sipariş, ödeme/transaction, tahsilat, iade, satın alınmış bilet, QR/kapı
+ * doğrulama geçmişi, fatura veya finansal denetim kaydını silemez.
+ * Bu tür kayıtları olan etkinlik arşivlenir (deletedAt = soft-delete; durum ve
+ * ilişkili kayıtlar değişmez). Yalnızca hiç böyle kaydı olmayan etkinlik silinir.
+ */
+export function partitionEventsForPurge(
+  ids: string[],
+  protectedIds: Iterable<string>
+): { deletable: string[]; archive: string[] } {
+  const prot = new Set(protectedIds);
+  return {
+    deletable: ids.filter((id) => !prot.has(id)),
+    archive: ids.filter((id) => prot.has(id))
+  };
+}
+
+/** Sipariş, satın alınmış bilet, kapı kaydı veya sipariş kalemi olan etkinlikler */
+async function findProtectedEventIds(ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const [orders, tickets, checkIns, ticketTypesWithItems] = await Promise.all([
+    prisma.order.groupBy({ by: ['eventId'], where: { eventId: { in: ids } } }),
+    prisma.purchasedTicket.groupBy({ by: ['eventId'], where: { eventId: { in: ids } } }),
+    prisma.ticketCheckIn.groupBy({ by: ['eventId'], where: { eventId: { in: ids } } }),
+    prisma.ticketType.findMany({
+      where: { eventId: { in: ids }, orderItems: { some: {} } },
+      select: { eventId: true }
+    })
+  ]);
+  return new Set([
+    ...orders.map((r) => r.eventId),
+    ...tickets.map((r) => r.eventId),
+    ...checkIns.map((r) => r.eventId),
+    ...ticketTypesWithItems.map((r) => r.eventId)
+  ]);
+}
+
+/**
+ * Yalnızca sipariş/bilet/kapı kaydı OLMAYAN etkinlikleri siler. Sipariş, bilet,
+ * transaction, fatura, ödeme, gelir ve audit tablolarına hiçbir silme yapılmaz;
+ * gözden kaçan bir bağ varsa FK (RESTRICT) silmeyi tümüyle geri aldırır.
+ */
+async function deleteCleanEvents(tx: Prisma.TransactionClient, ids: string[]): Promise<void> {
   if (ids.length === 0) return;
-
-  await tx.feedPost.updateMany({
-    where: { eventId: { in: ids } },
-    data: { eventId: null }
-  });
-
-  const orders = await tx.order.findMany({
-    where: { eventId: { in: ids } },
-    select: { id: true }
-  });
-  const orderIds = orders.map((order) => order.id);
-
-  if (orderIds.length > 0) {
-    const invoices = await tx.invoice.findMany({
-      where: { orderId: { in: orderIds } },
-      select: { id: true }
-    });
-    const invoiceIds = invoices.map((invoice) => invoice.id);
-
-    if (invoiceIds.length > 0) {
-      await tx.invoiceLine.deleteMany({
-        where: { invoiceId: { in: invoiceIds } }
-      });
-      await tx.invoice.deleteMany({ where: { id: { in: invoiceIds } } });
-    }
-
-    await tx.revenueRecognition.deleteMany({
-      where: { orderId: { in: orderIds } }
-    });
-    await tx.paymentReconciliation.deleteMany({
-      where: { orderId: { in: orderIds } }
-    });
-    await tx.organizerPayout.deleteMany({
-      where: { orderId: { in: orderIds } }
-    });
-    await tx.transaction.deleteMany({
-      where: { orderId: { in: orderIds } }
-    });
-    await tx.purchasedTicket.deleteMany({
-      where: { orderId: { in: orderIds } }
-    });
-    await tx.order.deleteMany({ where: { id: { in: orderIds } } });
-  }
-
-  const ticketTypes = await tx.ticketType.findMany({
-    where: { eventId: { in: ids } },
-    select: { id: true }
-  });
-  const ticketTypeIds = ticketTypes.map((ticketType) => ticketType.id);
-
-  if (ticketTypeIds.length > 0) {
-    await tx.eventInvitation.deleteMany({
-      where: { ticketTypeId: { in: ticketTypeIds } }
-    });
-    await tx.purchasedTicket.deleteMany({
-      where: { ticketTypeId: { in: ticketTypeIds } }
-    });
-    await tx.orderItem.deleteMany({
-      where: { ticketTypeId: { in: ticketTypeIds } }
-    });
-    await tx.ticketType.deleteMany({ where: { id: { in: ticketTypeIds } } });
-  }
-
+  await tx.feedPost.updateMany({ where: { eventId: { in: ids } }, data: { eventId: null } });
   await tx.review.deleteMany({ where: { eventId: { in: ids } } });
   await tx.favorite.deleteMany({ where: { eventId: { in: ids } } });
   await tx.coupon.deleteMany({ where: { eventId: { in: ids } } });
   await tx.event.deleteMany({ where: { id: { in: ids } } });
 }
 
-/** Tüm harici (scraper) etkinlikleri kalıcı olarak siler; internal etkinliklere dokunmaz. */
-export async function purgeScrapedEvents(): Promise<PurgeScrapedEventsResult> {
+/**
+ * Harici (scraper) etkinlikleri temizler; internal etkinliklere dokunmaz.
+ * Siparişi/bileti/kapı kaydı olan etkinlik silinmez, arşivlenir.
+ */
+export async function purgeScrapedEvents(
+  where: Prisma.EventWhereInput = {}
+): Promise<PurgeScrapedEventsResult> {
   await ensureDbConnection();
 
   const events = await prisma.event.findMany({
-    where: { listingType: 'external' },
+    where: { ...where, listingType: 'external' },
     select: { id: true, externalPlatform: true }
   });
 
   if (events.length === 0) {
-    return { deleted: 0, breakdown: {}, feedPostsUnlinked: 0, ordersRemoved: 0 };
+    return { deleted: 0, archived: 0, breakdown: {}, feedPostsUnlinked: 0, ordersRemoved: 0, ordersProtected: 0 };
   }
 
   const ids = events.map((event) => event.id);
@@ -103,22 +92,32 @@ export async function purgeScrapedEvents(): Promise<PurgeScrapedEventsResult> {
     return acc;
   }, {});
 
-  const [feedPostsUnlinked, ordersRemoved] = await Promise.all([
-    prisma.feedPost.count({ where: { eventId: { in: ids } } }),
-    prisma.order.count({ where: { eventId: { in: ids } } })
+  const { deletable, archive } = partitionEventsForPurge(ids, await findProtectedEventIds(ids));
+
+  const [feedPostsUnlinked, ordersProtected] = await Promise.all([
+    prisma.feedPost.count({ where: { eventId: { in: deletable } } }),
+    prisma.order.count({ where: { eventId: { in: archive } } })
   ]);
 
   await prisma.$transaction(async (tx) => {
-    await deleteEventsByIds(tx, ids);
+    if (archive.length > 0) {
+      await tx.event.updateMany({
+        where: { id: { in: archive }, deletedAt: null },
+        data: { deletedAt: new Date() }
+      });
+    }
+    await deleteCleanEvents(tx, deletable);
   });
 
   await syncCityAndCategoryEventCounts();
 
   return {
-    deleted: ids.length,
+    deleted: deletable.length,
+    archived: archive.length,
     breakdown,
     feedPostsUnlinked,
-    ordersRemoved
+    ordersRemoved: 0,
+    ordersProtected
   };
 }
 

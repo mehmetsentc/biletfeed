@@ -98,3 +98,87 @@ export function pickUniqueStories<T extends DedupeCandidate>(
   }
   return { unique, duplicates };
 }
+
+// ---------------------------------------------------------------------------
+// GÖREV 07: kanonik URL, normalize başlık ve "güncelleme mi yeni haber mi?"
+// ---------------------------------------------------------------------------
+
+const TRACKING_PARAMS = /^(utm_|fbclid$|gclid$|mc_|ref$|ref_src$|igshid$|cmpid$|ito$|ncid$|amp$|output$)/i;
+
+/**
+ * Aynı makalenin farklı URL biçimlerini tek anahtara indirger:
+ * şema/www/sondaki eğik çizgi/izleme parametreleri/fragment/AMP yolu.
+ */
+export function canonicalizeUrl(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  let url: URL;
+  try {
+    url = new URL(raw.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return null;
+  const host = url.hostname.toLowerCase().replace(/^(www\.|m\.|amp\.)/, '');
+  let path = url.pathname.replace(/\/amp\/?$/i, '/').replace(/\/+$/, '');
+  if (!path) path = '';
+  const params = [...url.searchParams.entries()]
+    .filter(([k]) => !TRACKING_PARAMS.test(k))
+    .sort(([a], [b]) => a.localeCompare(b));
+  const query = params.length ? `?${params.map(([k, v]) => `${k}=${v}`).join('&')}` : '';
+  return `${host}${path.toLowerCase()}${query}`;
+}
+
+/** Karşılaştırma için başlık: katlanmış, noktalamasız, tek boşluk. */
+export function normalizeTitle(title: string): string {
+  return foldTurkish(title).replace(/['’`]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+/** Bir haberi var olan haberin GÜNCELLEMESİ yapan sinyaller */
+const UPDATE_SIGNALS = [
+  'iptal', 'ertelendi', 'ertelen', 'yeni tarih', 'tarih degisti', 'mekan degisti', 'ek seans', 'ikinci konser',
+  'tukendi', 'sold out', 'guncelleme', 'aciklama yapti', 'cancel', 'postpone', 'rescheduled', 'new date', 'update',
+  'kadro aciklandi', 'lineup update', 'saat degisti'
+];
+
+export function detectUpdateSignals(text: string): string[] {
+  const t = ` ${foldTurkish(text)} `;
+  return UPDATE_SIGNALS.filter((s) => t.includes(s));
+}
+
+export type StoryRelation =
+  | { kind: 'new' }
+  | { kind: 'duplicate'; of: string; by: 'canonical_url' | 'title' | 'artist_window' }
+  | { kind: 'update'; of: string; signals: string[] };
+
+export type StoryRef = DedupeCandidate & { canonicalUrl?: string | null; eventId?: string | null };
+
+/**
+ * Aday ile mevcut haberlerin ilişkisi:
+ * - aynı kanonik URL → kesin tekrar
+ * - aynı olay (sezgi) + güncelleme sinyali (iptal/erteleme/yeni tarih...) → güncelleme
+ * - aynı olay → tekrar
+ * Sanatçı adı tek başına birleştirme sebebi değildir: aynı ad + zaman penceresi
+ * yalnızca "aynı olay" sezgisinin bir parçasıdır, kayıtları birleştirmez.
+ */
+export function classifyStoryRelation(
+  candidate: StoryRef & { snippet?: string | null },
+  existing: StoryRef[]
+): StoryRelation {
+  const canon = candidate.canonicalUrl ?? null;
+  if (canon) {
+    const same = existing.find((e) => e.canonicalUrl && e.canonicalUrl === canon);
+    if (same) return { kind: 'duplicate', of: same.id, by: 'canonical_url' };
+  }
+  const signals = detectUpdateSignals(`${candidate.title} ${candidate.snippet ?? ''}`);
+  const sameEvent = candidate.eventId ? existing.find((e) => e.eventId && e.eventId === candidate.eventId) : undefined;
+  const match = sameEvent ?? existing.find((e) => isSameStory(candidate, e));
+  if (!match) return { kind: 'new' };
+  if (signals.length > 0) {
+    const matchSignals = detectUpdateSignals(match.title);
+    const fresh = signals.filter((s) => !matchSignals.includes(s));
+    if (fresh.length > 0) return { kind: 'update', of: match.id, signals: fresh };
+  }
+  const ka = artistKey(candidate.artistName);
+  const by = ka && ka === artistKey(match.artistName) ? 'artist_window' : 'title';
+  return { kind: 'duplicate', of: match.id, by };
+}

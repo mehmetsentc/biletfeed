@@ -16,6 +16,7 @@ interface Props {
 export async function generateMetadata() {
   const { t } = await getServerTranslations();
   return createPageMetadata({
+    noIndex: true,
     title: t.purchase.successTitle,
     path: '/odeme/basarili'
   });

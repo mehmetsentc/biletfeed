@@ -5,6 +5,8 @@
 export interface RssSource {
   name: string;
   url: string;
+  /** GÖREV 07.2: yönlendirmede izin verilen ek ana bilgisayarlar (varsayılan: yalnızca url'nin kendisi). */
+  allowedHosts?: string[];
   lang: 'tr' | 'en';
   tags: string[];
 }

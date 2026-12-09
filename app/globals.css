@@ -50,8 +50,22 @@
   --color-bf-orange-900: var(--bf-orange-900);
   --color-bf-orange-950: var(--bf-orange-950);
   --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
   --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
   --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-information: var(--information);
+  --color-error: var(--error);
+  --color-error-foreground: var(--error-foreground);
+  --color-surface: var(--surface);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-active: var(--primary-active);
+  --color-hover: var(--hover);
+  --color-active: var(--active);
+  --color-focus-ring: var(--focus-ring);
+  --color-disabled: var(--disabled);
+  --color-disabled-foreground: var(--disabled-foreground);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -77,6 +91,8 @@
   --color-secondary: var(--secondary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary: var(--primary);
+  /* Vurgu METNİ: açık temada siyah, koyu temada neon (neon açık zeminde metin olamaz) */
+  --color-accent-ink: var(--bf-accent-ink);
   --color-popover-foreground: var(--popover-foreground);
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
@@ -480,4 +496,10 @@
 
 .emoji-picker-container .epr-category-nav button:hover {
   opacity: 0.8;
+}
+
+/* GÖREV 08 — Çerez tercihi önceden verilmişse SSR onay şeridi ilk boyamadan önce gizlenir
+   (data-consent, ThemeInitScript tarafından <html> üzerine yazılır). */
+html[data-consent] [data-cookie-banner] {
+  display: none;
 }

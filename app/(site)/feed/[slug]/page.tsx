@@ -4,7 +4,9 @@ import { FeedArticleView } from '@/components/feed/feed-article-view';
 import { FeedBackButton } from '@/components/feed/feed-back-button';
 import { FeedShareButton } from '@/components/feed/feed-share-button';
 import { JsonLd } from '@/lib/seo/json-ld';
-import { buildBreadcrumbSchema, buildFeedNewsArticleSchema } from '@/lib/seo/schemas';
+import { buildBreadcrumbSchema, buildFeedNewsArticleSchema, buildFeedVideoObjectSchema } from '@/lib/seo/schemas';
+import { toSafeEmbed } from '@/lib/feed/embed';
+import { FEED_POST_TYPE_LABELS } from '@/lib/feed/constants';
 import { createFeedArticleMetadata } from '@/lib/seo/feed-metadata';
 import { getFeedPostBySlug } from '@/lib/services/feed';
 import { FeedViewTracker } from '@/components/feed/feed-view-tracker';
@@ -32,12 +34,34 @@ export default async function FeedArticlePage({ params }: Props) {
     { name: post.title, url: `${siteConfig.url}/feed/${post.slug}` }
   ]);
 
-  const articleSchema = buildFeedNewsArticleSchema(post);
+  const articleSchema = buildFeedNewsArticleSchema({
+    ...post,
+    articleSection: post.categoryName ?? FEED_POST_TYPE_LABELS[post.contentType] ?? null
+  });
+  const pageUrl = `${siteConfig.url}/feed/${post.slug}`;
+  const videoSchemas = post.media
+    .filter((m) => m.type !== 'image')
+    .map((m) => ({ m, embed: toSafeEmbed(m.url) }))
+    .filter((x) => x.embed && x.embed.provider !== 'spotify')
+    .slice(0, 3)
+    .map(({ m, embed }) =>
+      buildFeedVideoObjectSchema({
+        name: m.alt?.trim() || post.title,
+        description: m.caption?.trim() || post.summary,
+        embedUrl: embed!.embedUrl,
+        contentUrl: embed!.watchUrl,
+        thumbnailUrl: m.thumbnail ?? embed!.thumbnailUrl,
+        pageUrl
+      })
+    );
 
   return (
     <div className="min-h-screen bg-background">
       <JsonLd data={breadcrumbs} />
       <JsonLd data={articleSchema} />
+      {videoSchemas.map((v, i) => (
+        <JsonLd key={i} data={v} />
+      ))}
       <FeedViewTracker postId={post.id} />
 
       <section className="border-b border-border bg-card/40 py-3">

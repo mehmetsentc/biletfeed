@@ -63,7 +63,7 @@ function getEntryStatusStyle(status: string): {
   if (status === 'VALID') {
     return {
       iconWrap:
-        'bg-primary text-primary-foreground shadow-[0_8px_32px_rgba(223,255,0,0.4)]',
+        'bg-primary text-primary-foreground shadow-[0_8px_32px_rgba(217,246,26,0.4)]',
       titleClass: 'text-white',
       messageClass: 'text-white/75'
     };
@@ -262,7 +262,7 @@ export function QrScanner({
           )}
           <Button
             type="button"
-            className="mt-10 h-14 min-w-[220px] rounded-xl bg-primary text-lg font-bold text-primary-foreground shadow-[0_8px_24px_rgba(223,255,0,0.35)] hover:bg-[var(--bf-orange-hover)]"
+            className="mt-10 h-14 min-w-[220px] rounded-xl bg-primary text-lg font-bold text-primary-foreground shadow-[0_8px_24px_rgba(217,246,26,0.35)] hover:bg-[var(--bf-orange-hover)]"
             onClick={handleNext}
           >
             Sonraki bilet

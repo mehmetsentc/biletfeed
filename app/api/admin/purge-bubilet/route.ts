@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { guardAdminAutomationOrMutation } from '@/lib/auth/guard-admin-api';
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
+import { purgeScrapedEvents } from '@/lib/services/purge-scraped-events';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,12 +20,16 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true, deleted: 0, message: 'BUBILET etkinliği yok' });
     }
 
-    await prisma.event.deleteMany({ where: { externalPlatform: 'BUBILET' } });
+    // Doğrudan deleteMany yerine güvenli temizlik: siparişi/bileti olan
+    // etkinlik silinmez, arşivlenir. Yalnızca harici (scraper) etkinlikler.
+    const result = await purgeScrapedEvents({ externalPlatform: 'BUBILET' });
 
     return NextResponse.json({
       ok: true,
-      deleted: count,
-      message: `${count} BUBILET etkinliği silindi`
+      deleted: result.deleted,
+      archived: result.archived,
+      ordersProtected: result.ordersProtected,
+      message: `${result.deleted} BUBILET etkinliği silindi, ${result.archived} arşivlendi`
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

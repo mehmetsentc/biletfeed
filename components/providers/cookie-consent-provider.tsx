@@ -167,8 +167,12 @@ export function CookieConsentProvider({ children }: { children: ReactNode }) {
 
   // ATT reddinde banner gösterme — tracking teklifi App Review'u düşürür
   // Ödeme ekranında da gizle (odak + viewport)
+  // GÖREV 08: hazır olmadan önce de (SSR + ilk istemci çizimi) şerit HTML'de bulunur; böylece
+  // JS beklenmeden ilk boyamada görünür (mobil LCP 3,5 sn+ gecikiyordu). Tercih çerezi varsa
+  // ThemeInitScript <html data-consent> koyar ve CSS şeridi boyamadan önce gizler; hazır
+  // olunca durum gerçeğe göre güncellenir (ATT reddi dahil).
   const showBanner =
-    ready && choice === null && !trackingBlockedByAtt && !hideChromeOverlays;
+    !hideChromeOverlays && (!ready || (choice === null && !trackingBlockedByAtt));
 
   return (
     <CookieConsentContext.Provider value={value}>

@@ -1,5 +1,7 @@
 import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import { FeedAdminDashboard } from '@/components/admin/feed-admin-dashboard';
+import { FeedReviewCenter } from '@/components/admin/feed-review-center';
+import { listFeedCategoriesForAdmin } from '@/lib/services/feed';
 
 export const metadata = {
   title: 'Feed Yönetimi'
@@ -7,6 +9,7 @@ export const metadata = {
 
 export default async function AdminFeedPage() {
   await enforceAdminPageAccess('/admin/feed');
+  const categories = await listFeedCategoriesForAdmin().catch(() => []);
   return (
     <div className="space-y-6">
       <div>
@@ -15,6 +18,7 @@ export default async function AdminFeedPage() {
           Haber oluşturma, görsel/video yükleme, AI kuyruğu ve yayın
         </p>
       </div>
+      <FeedReviewCenter categories={categories.map((c) => ({ id: c.id, name: c.name }))} />
       <FeedAdminDashboard />
     </div>
   );

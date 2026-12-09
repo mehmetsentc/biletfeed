@@ -74,7 +74,7 @@ export default function UyelikSozlesmesiPage() {
             Üye, hesabına ait kullanıcı adı ve şifresinin gizliliğinden ve güvenliğinden
             münferiden sorumludur. Hesap bilgilerinin yetkisiz kişilerce kullanımı
             halinde Üye, derhal BiletFeed&apos;i{' '}
-            <a href="mailto:destek@biletfeed.com" className="text-primary">
+            <a href="mailto:destek@biletfeed.com" className="font-medium text-accent-ink underline underline-offset-2">
               destek@biletfeed.com
             </a>{' '}
             adresi üzerinden bilgilendirmekle yükümlüdür. Bildirim yapılmadan önce
@@ -113,11 +113,11 @@ export default function UyelikSozlesmesiPage() {
           <h2>8. Gizlilik ve Kişisel Veriler</h2>
           <p>
             Üyelik sürecinde toplanan kişisel veriler,{' '}
-            <Link href="/gizlilik" className="text-primary">
+            <Link href="/gizlilik" className="font-medium text-accent-ink underline underline-offset-2">
               Kişisel Verilerin Korunması Politikası – Aydınlatma Metni
             </Link>{' '}
             ve{' '}
-            <Link href="/acik-riza-beyani" className="text-primary">
+            <Link href="/acik-riza-beyani" className="font-medium text-accent-ink underline underline-offset-2">
               Açık Rıza Beyanı
             </Link>{' '}
             kapsamında işlenir. BiletFeed, 6698 sayılı KVKK hükümlerine uygun davranır.
@@ -128,7 +128,7 @@ export default function UyelikSozlesmesiPage() {
             Üye, üyelik sürecinde onay vermesi halinde BiletFeed tarafından kampanya,
             etkinlik duyurusu ve bilgilendirme içeren ticari elektronik iletiler
             almayı kabul eder. Bu onay her zaman geri alınabilir.{' '}
-            <Link href="/ticari-elektronik-ileti" className="text-primary">
+            <Link href="/ticari-elektronik-ileti" className="font-medium text-accent-ink underline underline-offset-2">
               Ticari Elektronik İleti Bilgilendirme Metni
             </Link>{' '}
             için tıklayınız.
@@ -139,7 +139,7 @@ export default function UyelikSozlesmesiPage() {
             BiletFeed, işbu Sözleşme&apos;yi veya genel kullanım koşullarını ihlal eden
             üyenin üyeliğini önceden bildirim yapmaksızın askıya alabilir veya
             sonlandırabilir. Üye de dilediği zaman{' '}
-            <a href="mailto:destek@biletfeed.com" className="text-primary">
+            <a href="mailto:destek@biletfeed.com" className="font-medium text-accent-ink underline underline-offset-2">
               destek@biletfeed.com
             </a>{' '}
             adresine yazılı talep göndererek üyeliğini iptal ettirebilir. Üyeliğin
@@ -179,7 +179,7 @@ export default function UyelikSozlesmesiPage() {
 
           <p>
             <strong>Veri Sorumlusu:</strong> KSD ORGANİZASYON SANAYİ VE TİC LTD ŞTİ —{' '}
-            <a href="mailto:destek@biletfeed.com" className="text-primary">
+            <a href="mailto:destek@biletfeed.com" className="font-medium text-accent-ink underline underline-offset-2">
               destek@biletfeed.com
             </a>{' '}
             — 0541 953 93 00

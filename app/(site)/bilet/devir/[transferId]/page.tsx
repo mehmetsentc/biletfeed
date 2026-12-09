@@ -2,6 +2,7 @@ import { AcceptTransferClient } from '@/components/tickets/accept-transfer-clien
 import { createPageMetadata } from '@/lib/seo/metadata';
 
 export const metadata = createPageMetadata({
+    noIndex: true,
   title: 'Bilet Devri',
   path: '/bilet/devir'
 });

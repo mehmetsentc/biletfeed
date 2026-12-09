@@ -8,6 +8,7 @@ import { createPageMetadata } from '@/lib/seo/metadata';
 import { redirect } from 'next/navigation';
 
 export const metadata = createPageMetadata({
+    noIndex: true,
   title: 'Değerlendirmelerim',
   path: '/degerlendirmelerim'
 });

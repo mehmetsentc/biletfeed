@@ -10,6 +10,7 @@ export async function generateMetadata({ params }: Props) {
   const { slug } = await params;
   const event = await getEventBySlug(slug);
   return createPageMetadata({
+    noIndex: true,
     title: event ? `Ödeme - ${event.title}` : 'Ödeme',
     path: `/odeme/${slug}`
   });

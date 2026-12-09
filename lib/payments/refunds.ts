@@ -79,6 +79,13 @@ export const NOT_SENT_ERROR_CODES = new Set([
   'PROVIDER_UNAVAILABLE'
 ]);
 
+/**
+ * İstek gönderilmedi AMA banka (IBAN) iadesine otomatik düşülmemeli: sağlayıcıda
+ * panelden yapılmış iade/iptal olabilir → banka iadesi çift ödeme yaratır.
+ * Manuel inceleme gerekir (production hotfix f2cd70f davranışı).
+ */
+export const NO_BANK_FALLBACK_ERROR_CODES = new Set(['PROVIDER_HISTORY_UNVERIFIED']);
+
 /** Testler için PSP seçimi enjekte edilebilir */
 let providerResolver: (name: PaymentProviderName) => PaymentProvider = (name) =>
   getPaymentProvider(name);

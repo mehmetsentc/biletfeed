@@ -3,7 +3,6 @@ import type { ExternalPlatform, EventType } from '@prisma/client';
 import { inferEventEndDate, parseScraperDateTime } from '@/lib/scraper/dates';
 import { isPlaceholderImage, pickBestImage } from '@/lib/scraper/image-utils';
 import {
-  fetchHtml,
   mapCategory,
   categorySlugToEventType,
   parsePrice,
@@ -11,6 +10,7 @@ import {
   resolveCitySlug,
   resolveCityFromTitle
 } from '@/lib/scraper/normalize';
+import { fetchHtml } from '@/lib/scraper/fetch-html';
 import { PLATFORM_LABELS } from '@/lib/scraper/types';
 import type { ScrapedEventRaw } from '@/lib/scraper/types';
 

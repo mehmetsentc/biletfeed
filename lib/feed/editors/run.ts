@@ -10,8 +10,8 @@ import type { FeedPostType } from '@prisma/client';
 
 const MAGAZINE_REWRITE_EXTRA = `EK ROL — Dergi Editörü (yeniden yazım):
 Görevin mevcut haberi SIFIRDAN yeniden kurgulamak. Düzeltme değil, tam yeniden yazım.
-Her H2 bölümünde en az 2 paragraf olsun.
-Rakamlar, tarihler, mekân ve sanatçı isimleri gibi somut bilgileri koru.`;
+Doğruluk kuralı geçerlidir: mevcut haberde olmayan bilgi ekleme.
+Rakamlar, tarihler, mekân ve sanatçı isimleri gibi somut bilgileri değiştirmeden koru.`;
 
 export type RunFeedEditorOptions = ResolveFeedEditorInput & {
   userPrompt: string;
@@ -45,7 +45,8 @@ export async function runFeedEditor(options: RunFeedEditorOptions): Promise<AiEd
       temperature: options.temperature ?? 0.75,
       maxTokens: options.maxTokens ?? 2500,
       jsonMode: true,
-      allowFallback: true
+      allowFallback: true,
+      usageScope: 'feed'
     }
   );
 

@@ -54,7 +54,7 @@ export default function IadeGarantisiPage() {
               öncesine kadar</strong> aşağıdaki kanallardan biriyle yapılmalıdır:
               <ul>
                 <li>
-                  <a href="https://www.biletfeed.com" target="_blank" rel="noopener noreferrer" className="text-primary">
+                  <a href="https://www.biletfeed.com" target="_blank" rel="noopener noreferrer" className="font-medium text-accent-ink underline underline-offset-2">
                     www.biletfeed.com
                   </a>{' '}
                   üzerindeki destek formu
@@ -62,7 +62,7 @@ export default function IadeGarantisiPage() {
                 <li>Telefon: 0541 953 93 00</li>
                 <li>
                   E-posta:{' '}
-                  <a href="mailto:destek@biletfeed.com" className="text-primary">
+                  <a href="mailto:destek@biletfeed.com" className="font-medium text-accent-ink underline underline-offset-2">
                     destek@biletfeed.com
                   </a>
                 </li>
@@ -112,14 +112,14 @@ export default function IadeGarantisiPage() {
             HURMA MAH. 246 SK. ADALIN PARK NO: 9 İÇ KAPI NO: 2 KONYAALTI / ANTALYA<br />
             Telefon: 0541 953 93 00<br />
             E-posta:{' '}
-            <a href="mailto:destek@biletfeed.com" className="text-primary">
+            <a href="mailto:destek@biletfeed.com" className="font-medium text-accent-ink underline underline-offset-2">
               destek@biletfeed.com
             </a>
           </p>
 
           <p>
             İade ve iptal politikası hakkında genel bilgi için{' '}
-            <Link href="/iade-iptal" className="text-primary">
+            <Link href="/iade-iptal" className="font-medium text-accent-ink underline underline-offset-2">
               İade ve İptal Koşulları
             </Link>{' '}
             sayfamızı inceleyebilirsiniz.

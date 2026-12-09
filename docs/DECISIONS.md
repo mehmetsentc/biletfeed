@@ -2,6 +2,35 @@
 
 Kalıcı teknik ve ürün kararları. Yeni karar en üste eklenir. Çelişkide en güncel, kullanıcı onaylı karar geçerlidir.
 
+## 2026-12-08 — GÖREV 07.2: Editoryal kurtarma ve sunucu tarafı istekler (kullanıcı onaylı)
+- **Toplu editoryal işlem yalnızca sabit ID manifestiyle** yapılır (sorgu filtresiyle hedef seçilmez); önce salt okunur dry-run, sonra aynı planHash + onay ifadesi; gruplar (A 706 / B 14) ayrı onaylanır.
+- **Yayından kaldırma = `review` durumu**, silme değil; ID/slug/tarih/ilişkiler korunur, yeniden yayın aynı slug ve orijinal tarihle. Eski URL'ler anasayfaya yönlendirilmez (404).
+- Rapordan sonra editörün dokunduğu haber otomatik işlenmez, ayrı incelemeye kalır. AI yeniden değerlendirmede karar vermez.
+- **Sunucu tarafı dış istekler IP sabitlemeli istemciyle** (`pinnedFetch`): yalnızca https/443, tüm DNS sonuçları doğrulanır, TLS kapatılmaz; sabitleme yapılamıyorsa istek başarısızdır. Ücretli vekil kullanılmaz.
+
+## 2026-12-08 — GÖREV 08: Dil ve performans kararları
+- **Accept-Language yoksa dil Türkçe** (`PRIMARY_LOCALE`): arama motoru tarayıcıları canonical/hreflang `tr-TR` ile tutarlı Türkçe HTML alır. Desteklenmeyen diller için İngilizce varsayılanı korunur.
+- **Kök layout çerez okumaz** (sayfalar statik/önbelleklenebilir kalsın); istemci tercihleri (tema, çerez onayı) ilk boyamadan önce engelleyici betikle uygulanır.
+- **Üçüncü taraf gömülü oynatıcılar tıkla-yükle**; ilk çizimde dış istek yok.
+- **JS bütçesi:** `npm run perf:budget` aşılırsa gerekçesiz yükseltilmez.
+- Firebase Auth'un tembel yüklenmesi ve web font stratejisi ayrı onaylı görev olarak bekliyor (auth/marka riski).
+
+## 2026-12-08 — GÖREV 07.1: Feed güvenlik kararları (kullanıcı onaylı)
+- **AI tek başına yayınlayamaz** — kaynak sınıfı ne olursa olsun (owned/licensed dahil). Her AI haberi editör onayıyla yayınlanır.
+- **Onay içerikle bağlıdır:** önemli alan (başlık, metin, olgu, alıntı, kaynak, görsel, video, etkinlik, kategori/anlam) değişirse zamanlanmış onay düşer. Onay sunucuda doğrulanır; istemciden gelen onay bilgisine güvenilmez.
+- **İzin sınıfı ≠ kullanım hakkı:** haklar (otomatik erişim, metadata, tam metin, AI işleme, özgün haber, görsel, video, ticari, yayın, saklama) ayrı ayrı ve gerekçeyle açılır; doğrulanmamış kaynak otomatik yükseltilmez.
+- **AI bütçesi $1/gün, $15/ay tavandır;** kullanıcı onayı olmadan artırılmaz. Rezervasyon atomik; başarısız çağrı sıfır maliyet sayılmaz.
+- **Zamanlanmış cron'da AI varsayılan kapalı** (`FEED_DAILY_AI_DRAFTS=on` ile açılır); production'da `FEED_DAILY_AUTOPUBLISH=off`.
+- **Mevcut içerik toplu silinmez;** arşiv/düzeltme/görsel değişikliği ayrı onayla.
+- **Rollback yalnızca `FEED_DAILY_AUTOPUBLISH=off` sonrası derlenen dağıtımlara.**
+
+## 2026-12-08 — GÖREV 07: Feed AI haber motoru
+- **Editoryal onay atlanamaz.** AI haberleri `review` durumunda oluşur; yayın veya zamanlama bir adminin onayıdır ve kimliği kaydedilir. Otomatik yayın varsayılan kapalıdır; yalnızca `FEED_DAILY_AUTOPUBLISH=on` + production + owned/licensed kaynak + temiz olgu kontrolü + kapak hakkı ile mümkündür.
+- **Kaynak erişimi ≠ yayın hakkı.** Her kaynağın izin sınıfı vardır (owned, licensed, press_release, facts_only, unverified, not_permitted). Değerlendirilmemiş kaynak yalnızca sinyaldir (başlık + bağlantı); AI ile otomatik yeniden yazılmaz, görseli kullanılmaz.
+- **AI uydurmaz.** İstem yalnızca kaynaktaki olguları kullanır; olgu kontrolü kaynakta olmayan rakam/alıntı, 12+ kelimelik kopya ve söylenti dilini işaretler; uyarılı taslak otomatik yayına gidemez.
+- **Görsel:** izinsiz kaynağın görseli indirilmez/kopyalanmaz; BiletFeed marka kapağı kullanılır. Video yalnızca izinli platform gömmesi.
+- **Maliyet:** AI çağrıları günlük/aylık bütçeyle sınırlı, defter `platform_settings`'te; bütçe okunamazsa AI çağrısı yapılmaz.
+- **Migration yok:** tüm yeni durum mevcut tablolarda (JSON meta, `platform_settings`, `feed_discovery_sources`).
 ## 2026-12-07 — GÖREV 02: finansal bütünlük
 - **Tahsilat defteri esastır.** PSP'nin doğruladığı her ödeme, bilet üretiminden ÖNCE `payment_captures`'a yazılır. Bilet üretilemezse ödeme bu kayıtta görünür kalır; sessizce kaybolamaz. Durumlar: `captured → fulfilled | refund_required | manual_review → refunded | resolved`.
 - **İade defteri.** Her iade girişimi `payment_refunds`'ta tekil bir kayıttır (`pending → processing → succeeded | failed | unknown`, `manual_review`). Tutar, kayıt aşamasında sipariş satır kilidi altında hesaplanır (yakalanan tutar − başarılı/açık iadeler); kilit PSP çağrısından önce bırakılır.
