@@ -196,7 +196,7 @@ describe('Firebase Admin yazma koruması (L05)', () => {
     expect(isFirebaseAdminWriteAllowed(stg, { VERCEL_ENV: 'preview' })).toBe(false);
   });
   it('preview + bayrak: production proje/bucket reddedilir, staging kabul edilir', () => {
-    const env = { VERCEL_ENV: 'preview', PREVIEW_FIREBASE_ISOLATED: 'true' };
+    const env = { VERCEL_ENV: 'preview', PREVIEW_FIREBASE_ISOLATED: 'true', NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'biletfeed-staging' };
     expect(isFirebaseAdminWriteAllowed(prod, env)).toBe(false);
     expect(isFirebaseAdminWriteAllowed({ projectId: 'BILETFEED' }, env)).toBe(false);
     expect(isFirebaseAdminWriteAllowed({ projectId: 'biletfeed-staging', bucket: 'biletfeed.appspot.com' }, env)).toBe(false);
@@ -204,6 +204,12 @@ describe('Firebase Admin yazma koruması (L05)', () => {
     expect(isFirebaseAdminWriteAllowed({ projectId: 'biletfeed-staging', bucket: '' }, env)).toBe(false);
     expect(isFirebaseAdminWriteAllowed(stg, env)).toBe(true);
     expect(isFirebaseAdminWriteAllowed({ projectId: 'biletfeed-staging' }, env)).toBe(true);
+  });
+  it('preview: karma yapılandırma (istemci ≠ Admin SDK projesi) reddedilir', () => {
+    const base = { VERCEL_ENV: 'preview', PREVIEW_FIREBASE_ISOLATED: 'true' };
+    expect(isFirebaseAdminWriteAllowed(stg, base)).toBe(false);
+    expect(isFirebaseAdminWriteAllowed(stg, { ...base, NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'biletfeed' })).toBe(false);
+    expect(isFirebaseAdminWriteAllowed(stg, { ...base, NEXT_PUBLIC_FIREBASE_PROJECT_ID: 'baska-proje' })).toBe(false);
   });
   it('assert: reddedilince LiveOperationBlockedError', () => {
     expect(() => assertFirebaseAdminWriteAllowed('storage.upload', prod, { VERCEL_ENV: 'preview' })).toThrow(
