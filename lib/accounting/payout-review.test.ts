@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { classifyPayout, summarizePayoutReviews } from './payout-review';
+import {
+  classifyPayout,
+  PAYOUT_REVIEW_CATEGORY_LABELS,
+  summarizePayoutReasons,
+  summarizePayoutReviews
+} from './payout-review';
 
 const issued = [{ status: 'issued', type: 'e_arsiv' }];
 const base = {
@@ -57,5 +62,25 @@ describe('summarizePayoutReviews', () => {
     expect(s.cancelled_order).toEqual({ count: 1, net: 2632 });
     expect(s.payable).toEqual({ count: 1, net: 1350 });
     expect(s.verified_paid).toEqual({ count: 0, net: 0 });
+  });
+});
+
+describe('summarizePayoutReasons', () => {
+  it('Tosla ve test şüphesini ayrı sayar (kayıt birden çok gerekçede olabilir)', () => {
+    const r = summarizePayoutReasons([
+      { reasons: ['legacy_tosla', 'test_amount', 'no_active_invoice'], netAmount: 0.9 },
+      { reasons: ['legacy_tosla'], netAmount: 1000 },
+      { reasons: [], netAmount: 1350 }
+    ]);
+    expect(r.legacy_tosla).toEqual({ count: 2, net: 1000.9 });
+    expect(r.test_amount).toEqual({ count: 1, net: 0.9 });
+    expect(r.no_active_invoice).toEqual({ count: 1, net: 0.9 });
+    expect(r.paid_without_reference).toEqual({ count: 0, net: 0 });
+  });
+});
+
+describe('etiketler', () => {
+  it('mutabakatsız kayıt kesinleşmiş ödeme gibi etiketlenmez', () => {
+    expect(PAYOUT_REVIEW_CATEGORY_LABELS.payable).toBe('Ödeme incelemesine uygun');
   });
 });

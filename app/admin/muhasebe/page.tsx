@@ -471,33 +471,43 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
           <div className="space-y-6">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               {summary ? (
-                <div className="grid flex-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                <div className="grid flex-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   <StatCard
-                    label="Planlı hakediş (tümü)"
+                    label="Planlı hakediş kaydı (tümü)"
                     value={String(summary.pendingPayoutCount)}
-                    sub={money(summary.pendingPayoutAmount)}
+                    sub={`${money(summary.pendingPayoutAmount)} · banka mutabakatı yok`}
                   />
                   {payoutReview && (
                     <>
                       <StatCard
-                        label="Ödenebilir"
-                        value={String(payoutReview.payable.count)}
-                        sub={money(payoutReview.payable.net)}
+                        label="Ödeme incelemesine uygun"
+                        value={String(payoutReview.categories.payable.count)}
+                        sub={money(payoutReview.categories.payable.net)}
                       />
                       <StatCard
                         label="İnceleme gerekli"
-                        value={String(payoutReview.needs_review.count)}
-                        sub={money(payoutReview.needs_review.net)}
+                        value={String(payoutReview.categories.needs_review.count)}
+                        sub={money(payoutReview.categories.needs_review.net)}
                       />
                       <StatCard
                         label="İptal edilmiş sipariş"
-                        value={String(payoutReview.cancelled_order.count)}
-                        sub={money(payoutReview.cancelled_order.net)}
+                        value={String(payoutReview.categories.cancelled_order.count)}
+                        sub={money(payoutReview.categories.cancelled_order.net)}
+                      />
+                      <StatCard
+                        label="Tosla kaydı (inceleme)"
+                        value={String(payoutReview.reasons.legacy_tosla.count)}
+                        sub={money(payoutReview.reasons.legacy_tosla.net)}
+                      />
+                      <StatCard
+                        label="1 TL test şüphesi (inceleme)"
+                        value={String(payoutReview.reasons.test_amount.count)}
+                        sub={money(payoutReview.reasons.test_amount.net)}
                       />
                       <StatCard
                         label="Doğrulanmış ödeme"
-                        value={String(payoutReview.verified_paid.count)}
-                        sub={money(payoutReview.verified_paid.net)}
+                        value={String(payoutReview.categories.verified_paid.count)}
+                        sub={money(payoutReview.categories.verified_paid.net)}
                       />
                     </>
                   )}
@@ -509,7 +519,7 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
             </div>
             <Section
               title="Organizatör hakedişleri"
-              description="Sınıflandırma yalnızca bilgi amaçlıdır; hiçbir kayıt otomatik değişmez. Ödendi işaretlemeden önce banka dökümüyle eşleştirin."
+              description="Sınıflandırma yalnızca bilgi amaçlıdır; hiçbir kayıt otomatik değişmez. Banka mutabakatı yapılmamış hiçbir tutar kesinleşmiş borç veya ödeme talimatı değildir. Tosla ve test şüphesi kartları “İnceleme gerekli” kaydının alt kırılımıdır. Ödendi işaretlemeden önce banka dökümüyle eşleştirin."
             >
               <PayoutActionsTable rows={payoutRows} />
             </Section>

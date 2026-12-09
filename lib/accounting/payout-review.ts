@@ -65,7 +65,7 @@ export function classifyPayout(input: PayoutReviewInput): PayoutReview {
 
 export const PAYOUT_REVIEW_CATEGORY_LABELS: Record<PayoutReviewCategory, string> = {
   verified_paid: 'Doğrulanmış ödeme',
-  payable: 'Ödenebilir',
+  payable: 'Ödeme incelemesine uygun',
   needs_review: 'İnceleme gerekli',
   cancelled_order: 'İptal edilmiş sipariş',
   closed: 'Kapalı'
@@ -108,5 +108,34 @@ export function summarizePayoutReviews(
   for (const key of Object.keys(out) as PayoutReviewCategory[]) {
     out[key].net = cents[key] / 100;
   }
+  return out;
+}
+
+/**
+ * Gerekçe bazında adet ve net toplam (ör. Tosla, 1 TL test şüphesi).
+ * Bir kayıt birden fazla gerekçe taşıyabilir; toplamlar birbirinin alt kümesi
+ * değildir ve kategorilerle toplanmamalıdır.
+ */
+export function summarizePayoutReasons(
+  rows: ReadonlyArray<{ reasons: ReadonlyArray<PayoutReviewReason>; netAmount: number }>
+): Record<PayoutReviewReason, PayoutReviewTotals> {
+  const keys: PayoutReviewReason[] = [
+    'legacy_tosla',
+    'test_amount',
+    'no_active_invoice',
+    'paid_without_reference'
+  ];
+  const cents = Object.fromEntries(keys.map((k) => [k, 0])) as Record<PayoutReviewReason, number>;
+  const out = Object.fromEntries(keys.map((k) => [k, { count: 0, net: 0 }])) as Record<
+    PayoutReviewReason,
+    PayoutReviewTotals
+  >;
+  for (const row of rows) {
+    for (const reason of row.reasons) {
+      out[reason].count += 1;
+      cents[reason] += Math.round(row.netAmount * 100);
+    }
+  }
+  for (const k of keys) out[k].net = cents[k] / 100;
   return out;
 }

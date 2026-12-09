@@ -15,7 +15,11 @@ import {
   shouldShowOnParasutInvoiceBoard
 } from '@/lib/accounting/einvoice/legacy-filter';
 import { logAccountingAudit } from '@/lib/accounting/audit';
-import { classifyPayout, summarizePayoutReviews } from '@/lib/accounting/payout-review';
+import {
+  classifyPayout,
+  summarizePayoutReasons,
+  summarizePayoutReviews
+} from '@/lib/accounting/payout-review';
 import type { Prisma } from '@prisma/client';
 
 export async function getAccountingSummary() {
@@ -296,9 +300,11 @@ export async function getPayoutReviewSummary() {
       }
     }
   });
-  return summarizePayoutReviews(
-    rows.map((p) => ({ category: classifyPayoutRow(p).category, netAmount: p.netAmount }))
-  );
+  const classified = rows.map((p) => ({ ...classifyPayoutRow(p), netAmount: p.netAmount }));
+  return {
+    categories: summarizePayoutReviews(classified),
+    reasons: summarizePayoutReasons(classified)
+  };
 }
 
 export async function getAccountingExpenses(limit = 50) {

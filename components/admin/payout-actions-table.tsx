@@ -107,7 +107,7 @@ export function PayoutActionsTable({ rows }: { rows: PayoutActionRow[] }) {
                 <td className="p-3">
                   <Badge
                     variant={
-                      row.reviewCategory === 'verified_paid' || row.reviewCategory === 'payable'
+                      row.reviewCategory === 'verified_paid'
                         ? 'success'
                         : 'secondary'
                     }
