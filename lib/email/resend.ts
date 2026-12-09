@@ -12,7 +12,7 @@ import {
   type EmailSenderKind
 } from '@/lib/config/email';
 
-import { isOutboundMessagingAllowed } from '@/lib/runtime/deployment-env';
+import { isEmailRecipientAllowed } from '@/lib/runtime/deployment-env';
 
 const RESEND_API_URL = 'https://api.resend.com/emails';
 
@@ -97,8 +97,9 @@ function htmlToPlainText(html: string): string {
 
 export async function sendEmail(opts: SendEmailOptions): Promise<SendEmailResult> {
   // Ortam koruması (GÖREV 01.2): Preview production verisini (gerçek müşteri
-  // adresleri) görebildiği için varsayılan olarak e-posta göndermez.
-  if (!isOutboundMessagingAllowed()) {
+  // adresleri) görebildiği için varsayılan olarak e-posta göndermez. Açık
+  // bayrakla bile yalnızca PREVIEW_EMAIL_ALLOWLIST alıcılarına gider (L04).
+  if (!isEmailRecipientAllowed(opts.to)) {
     console.info('[email] preview ortamında gönderim kapalı — atlandı', maskRecipient(opts.to));
     return { ok: false, error: 'outbound_disabled_in_preview' };
   }
