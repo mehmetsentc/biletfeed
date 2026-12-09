@@ -1,5 +1,21 @@
 # Değişiklik Günlüğü
 
+## 2026-12-09 — LAUNCH EXECUTION 01 (production'a ALINMADI)
+
+- `fix/launch-01-security` (main tabanlı, migration yok):
+  - çıkışta uid'e bağlı cihaz verisi siliniyor;
+  - `/api/auth/me` ve `panel-me` için `no-store`;
+  - `/iletisim` formu artık ad, e-posta ve mesajı URL'ye yazmıyor, destek adresine e-posta taslağı açıyor;
+  - ticari kabul entegrasyon testi eklendi (sipariş → bilet → muhasebe → QR eşzamanlı çift okutma);
+  - `docs/INFRASTRUCTURE.md` eklendi.
+- `feat/launch-01-editorial-ops` (main tabanlı): C grubu (548) ayrı işlem grubu ve SSRF yapılandırılmış logu. Uygulama yapılmadı.
+- GÖREV 02 main ile birleştirildi (`f5a6521`), production iade hotfix korumaları korundu:
+  - `IYZICO_V1_REFUND_ENABLED` varsayılan kapalı;
+  - sağlayıcı iade geçmişi kontrolü (`PROVIDER_HISTORY_UNVERIFIED`);
+  - bu durumda banka iadesine otomatik düşülmüyor.
+- GÖREV 03 GÖREV 02 ile birleştirildi (`e9322d1`); migration checksum'ları değişmedi.
+- Rapor: `docs/reports/launch-execution-01-2026-12-09.md`.
+
 ## 2026-12-08 — GÖREV 07.2 Editoryal kurtarma + DNS rebinding (dallar `feat/gorev-07-2-editorial-recovery`, `fix/gorev-07-2-ssrf-dns-pinning`; production'a ALINMADI, migration yok)
 
 - **Güvenlik (production hatası):** `publishedWithImageWhere` üst düzey OR taşıdığı için arama/kategori/ilgili haber sorgularında durum kısıtı eziliyordu; `review`/`archived` haberler bu yüzeylerde görünebiliyordu. Kapı `status IN + NOT` ile yeniden yazıldı.

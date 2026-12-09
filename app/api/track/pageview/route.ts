@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { isSameOriginRequest } from '@/lib/auth/csrf';
 import { rateLimitOrNull } from '@/lib/security/rate-limit';
 import { detectDeviceType } from '@/lib/analytics/device';
+import { sanitizeReferrer } from '@/lib/analytics/referrer';
 import { trackPageView } from '@/lib/services/site-tracking';
 import { verifySessionCookie } from '@/lib/auth/session';
 
@@ -55,7 +56,7 @@ export async function POST(request: NextRequest) {
   try {
     await trackPageView({
       path: parsed.data.path,
-      referrer: parsed.data.referrer,
+      referrer: sanitizeReferrer(parsed.data.referrer),
       utmSource: parsed.data.utmSource,
       utmMedium: parsed.data.utmMedium,
       utmCampaign: parsed.data.utmCampaign,

@@ -2,6 +2,12 @@
 
 Kalıcı teknik ve ürün kararları. Yeni karar en üste eklenir. Çelişkide en güncel, kullanıcı onaylı karar geçerlidir.
 
+## 2026-12-09 — LAUNCH EXECUTION 01
+- **Auth release yolu: Alternatif B.** Gerçek sağlayıcı testleri (S1–S8) erişim nedeniyle beklediği için güvenlik düzeltmeleri (çıkış temizliği, session no-store) performans optimizasyonundan (lazy SDK, i18n, font) ayrıldı ve main tabanlı `fix/launch-01-security` dalına alındı. 08.2 performans adayı S1–S8 sonrasına kaldı.
+- **GÖREV 02 ↔ production iade hotfix birleşimi:** GÖREV 02 defter modeli esas alındı. Production'daki güvenli varsayılanlar korundu: kart iadesi `IYZICO_V1_REFUND_ENABLED=true` olmadan gönderilmez (`IYZICO_CARD_REFUND_DISABLED` acil anahtarı da duruyor). Sağlayıcıda (panel dahil) iade/iptal geçmişi kanıtlanmadan istek gönderilmez ve bu durumda banka iadesine otomatik düşülmez. Sonuç: ikinci kısmi kart iadesi sandbox doğrulamasına kadar manuel incelemeye düşer (bilinçli tutuculuk).
+- **İletişim formu** sunucuya veri göndermez; destek adresine mailto taslağı açar (yeni servis/endpoint yok, KVKK: kişisel veri URL'de taşınmaz).
+- **Kabul testleri:** PSP'siz yerel testler "PASS (yerel)" olarak raporlanır, sağlayıcı doğrulaması yerine geçmez.
+
 ## 2026-12-08 — GÖREV 07.2: Editoryal kurtarma ve sunucu tarafı istekler (kullanıcı onaylı)
 - **Toplu editoryal işlem yalnızca sabit ID manifestiyle** yapılır (sorgu filtresiyle hedef seçilmez); önce salt okunur dry-run, sonra aynı planHash + onay ifadesi; gruplar (A 706 / B 14) ayrı onaylanır.
 - **Yayından kaldırma = `review` durumu**, silme değil; ID/slug/tarih/ilişkiler korunur, yeniden yayın aynı slug ve orijinal tarihle. Eski URL'ler anasayfaya yönlendirilmez (404).
