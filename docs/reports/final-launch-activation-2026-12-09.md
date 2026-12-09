@@ -125,3 +125,26 @@ Test kapsamı (L06'dan): iPhone 13 / Pixel 7 (Instagram) / masaüstü — **emü
 - Bağımlılıklar: CI (`ci.yml`) veritabanı kullanmıyor. Staging Neon branch'inin rolleri production branch'inden ayrı; owner rotasyonu staging'i etkilemez. Mevcut bağlantılar: 6 `neondb_owner` pgbouncer oturumu (5 boşta, 1 aktif).
 - Kesintisiz geçiş garanti değil: Vercel env değişikliği yeni deployment ile etkinleşir; geçiş düşük trafik saatinde ~10 dk kontrollü bakım penceresinde yapılmalı. Owner rotasyonu sonrası geçiş öncesi deployment'lar rollback hedefi olarak geçersizleşir.
 - Güvenlik olayı **açık**: eski owner parolası henüz geçersizleştirilmedi.
+
+---
+
+## Ek 2 — DB güvenlik olayı kapanışı ve Preview temizliği (2026-12-09, ~17:40 UTC)
+
+Kullanıcı onayıyla, Neon API ve Vercel API üzerinden (ortamın Network secrets'ı; hiçbir parola araç çıktısında/sohbette görünmedi):
+
+| Adım | Sonuç |
+|---|---|
+| `biletfeed_app` parolası | Kullanıcı SQL Editor'da geçici parola girdi (Neon parolası olmayan role reset yapmıyor), ardından Neon API `reset_password` ile gerçek parola üretildi; geçici parola geçersiz. |
+| Gerçek bağlantı | Neon yönetim oturumunda `biletfeed_app` ile: events 134, orders 8514, payouts 28 okundu; `_prisma_migrations` INSERT=false, şema CREATE=false. Üyelik yok, süper/createrole/createdb/bypassrls yok. |
+| Yan etki temizliği | SQL Editor örnek kodu `playing_with_neon` (10 örnek satır, bağımlılık yok) oluşturmuştu; kaldırıldı. |
+| Vercel `DATABASE_URL` (`tgpJCTjYa8O6iKjM`) | Hedef **production+preview → yalnızca production**; değer `biletfeed_app` pooler adresi; Sensitive. Genel Preview artık production DB'ye bağlanmıyor. `DIRECT_DATABASE_URL` eklenmedi (owner Vercel'de yok). |
+| Yeni production | `dpl_F89F8NzwaBKZo7AjAF83Va2M1bcA` (commit `3ea898c` yeniden derleme). Build: "No pending migrations to apply" (runtime rolüyle). |
+| Kontroller | `/api/health/ready` 200 (database ok); `/`, `/etkinlikler`, `/giris`, `/kayit`, `/feed`, sitemap 200; etkinlik detayları (`blok3-konseri`, `zeynep-bastik-…`) 200; admin → girişe 307; panel 307; giriş terminali 200; QR `api/tickets/qr` 400 (parametresiz), organizatör tarayıcı API 401 (oturumsuz); runtime hatası yok. DB oturumları: production `biletfeed_app` (6 pgbouncer). |
+| `neondb_owner` rotasyonu | Neon API ile sıfırlandı; yeni parola hiçbir yere kaydedilmedi. |
+| Eski kimlik geçersiz | Eski parolayı taşıyan `dpl_8Q3w9ok…` `/api/health/ready` → **503 database fail**. Rotasyon öncesi owner pgbouncer oturumları kapanmış; yalnızca Neon konsolu SQL Editor iç oturumu kaldı. |
+| Rollback hedefi | **`dpl_F89F8NzwaBKZo7AjAF83Va2M1bcA`**. Geçiş öncesi deployment'lar eski owner parolası taşıdığı için artık geçersiz; geri dönüş gerekirse önceki commit yeniden deploy edilir (güncel env'i alır). |
+| Preview temizliği | "L06:" açıklamalı 11 Preview kaydı silindi (kalan 0). Production'daki 12 iyzico/Paraşüt kaydı ve staging branch kayıtları değişmedi. |
+
+**Güvenlik olayı (owner parolası sızıntı riski): KAPANDI.** Eski parola geçersiz, runtime en dar yetkili rolde, owner bağlantısı Vercel'de yok.
+
+Notlar: Genel Preview deployment'larının artık veritabanı yok (yalnızca `staging/launch-03` kendi Neon branch'ine bağlı). G02 migration'ı için owner bağlantısı onaylı bakım penceresinde geçici `DIRECT_DATABASE_URL` olarak verilecek, sonra silinecek. Vercel token'ı 7 gün geçerli.
