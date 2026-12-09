@@ -1,5 +1,11 @@
 -- Sunucu taraflı oturum iptali (yalnızca eklemeli; mevcut veri değişmez).
 -- users.sessions_valid_after: NULL = kesme yok (mevcut tüm oturumlar geçerli kalır).
+-- Prisma 6.19 (PostgreSQL) bu dosyayı tek örtük transaction'da çalıştırır (yerel PG16 ile
+-- doğrulandı): herhangi bir ifade hata verirse hiçbir değişiklik kalmaz.
+-- users tablosunda ACCESS EXCLUSIVE kilit beklerken trafiği kuyruğa sokmamak için:
+SET LOCAL lock_timeout = '5s';
+SET LOCAL statement_timeout = '60s';
+
 ALTER TABLE "users" ADD COLUMN "sessions_valid_after" TIMESTAMP(3);
 
 -- CreateTable
