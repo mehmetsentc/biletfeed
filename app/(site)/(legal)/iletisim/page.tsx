@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -78,7 +79,16 @@ export default function ContactPage() {
             E-posta ile gönder
           </Button>
           <p className="text-xs text-muted-foreground">
-            Mesajınız e-posta uygulamanızda {platformContact.email} adresine hazır taslak olarak açılır.
+            Bu düğme mesajı göndermez: e-posta uygulamanızı açar ve mesajınızı{' '}
+            {platformContact.email} adresine hazır taslak olarak yerleştirir. Mesaj, taslağı
+            e-posta uygulamanızdan gönderdiğinizde bize ulaşır.
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Hesabınız varsa sipariş ve iade konularında{' '}
+            <Link href="/profil/destek" className="font-medium text-accent-ink underline">
+              destek talebi oluşturabilirsiniz
+            </Link>
+            ; talebiniz kayıt altına alınır ve yanıtı hesabınızdan izlenir.
           </p>
         </form>
 
