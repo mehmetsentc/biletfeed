@@ -68,7 +68,8 @@ export async function POST(request: NextRequest) {
       session.uid,
       session.email ?? user.email,
       'ROLE_ORGANIZER',
-      SESSION_EXPIRES_MS
+      SESSION_EXPIRES_MS,
+      { sid: session.sid, iat: session.iat }
     );
     response.cookies.set(
       PANEL_SESSION_COOKIE_NAME,

@@ -7,6 +7,7 @@ export type SessionDbUser = {
   email: string;
   role: UserRole;
   displayName: string | null;
+  sessionsValidAfter: Date | null;
 };
 
 const userSelect = {
@@ -14,7 +15,8 @@ const userSelect = {
   firebaseUid: true,
   email: true,
   role: true,
-  displayName: true
+  displayName: true,
+  sessionsValidAfter: true
 } as const;
 
 function normalizeEmail(email?: string): string | undefined {

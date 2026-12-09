@@ -15,6 +15,8 @@ export function attachSharedSessionCookie(
     session.uid,
     session.email ?? '',
     session.role,
-    SESSION_EXPIRES_MS
+    SESSION_EXPIRES_MS,
+    // Aynı oturum: iptal edilmiş bir oturum yenileme ile yeni kimlik alamaz
+    { sid: session.sid, iat: session.iat }
   );
 }

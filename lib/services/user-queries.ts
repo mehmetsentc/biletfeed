@@ -16,12 +16,19 @@ export async function getUserRoleByFirebaseUid(
 }
 
 /** Oturum için efektif rol — DB + bootstrap e-posta, uid/e-posta uyumsuzluğu düzeltme */
-export async function resolveUserRoleForSession(
+export type SessionAccess = {
+  role: UserRole;
+  /** DB kullanıcısı yoksa (yalnızca bootstrap süper admin) null */
+  user: { id: string; sessionsValidAfter: Date | null } | null;
+};
+
+/** Oturum için rol + iptal kontrolünde kullanılan kullanıcı satırı (tek sorgu zinciri). */
+export async function resolveSessionAccess(
   firebaseUid: string,
   email?: string
-): Promise<UserRole | null> {
+): Promise<SessionAccess | null> {
   if (!isDatabaseConfigured()) {
-    if (email && isBootstrapSuperAdminEmail(email)) return ROLES.SUPER_ADMIN;
+    if (email && isBootstrapSuperAdminEmail(email)) return { role: ROLES.SUPER_ADMIN, user: null };
     return null;
   }
 
@@ -30,6 +37,7 @@ export async function resolveUserRoleForSession(
   const user = await resolveDbUserForSession(firebaseUid, normalizedEmail);
 
   if (user) {
+    const row = { id: user.id, sessionsValidAfter: user.sessionsValidAfter ?? null };
     const bootstrapEmail = normalizedEmail || user.email.toLowerCase();
     if (isBootstrapSuperAdminEmail(bootstrapEmail)) {
       if (user.role !== ROLES.SUPER_ADMIN) {
@@ -38,16 +46,23 @@ export async function resolveUserRoleForSession(
           data: { role: ROLES.SUPER_ADMIN }
         });
       }
-      return ROLES.SUPER_ADMIN;
+      return { role: ROLES.SUPER_ADMIN, user: row };
     }
-    return user.role;
+    return { role: user.role, user: row };
   }
 
   if (normalizedEmail && isBootstrapSuperAdminEmail(normalizedEmail)) {
-    return ROLES.SUPER_ADMIN;
+    return { role: ROLES.SUPER_ADMIN, user: null };
   }
 
   return null;
+}
+
+export async function resolveUserRoleForSession(
+  firebaseUid: string,
+  email?: string
+): Promise<UserRole | null> {
+  return (await resolveSessionAccess(firebaseUid, email))?.role ?? null;
 }
 
 export async function getUserProfileByFirebaseUid(

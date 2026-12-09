@@ -10,7 +10,8 @@ import {
   EmailVerificationRequiredError,
   syncUserToDB
 } from '@/lib/auth/sync-user';
-import { verifyIdTokenViaRestApi } from '@/lib/auth/verify-id-token';
+import { RevokedIdTokenError, verifyIdTokenViaRestApi } from '@/lib/auth/verify-id-token';
+import { isIdTokenBeforeUserCutoff } from '@/lib/auth/session-revocation';
 import { rateLimitOrNull } from '@/lib/security/rate-limit';
 
 export async function POST(request: NextRequest) {
@@ -28,13 +29,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Token gerekli' }, { status: 400 });
     }
 
-    const { uid, email, emailVerified } = await verifyIdTokenViaRestApi(idToken);
+    const { uid, email, emailVerified, issuedAtMs } = await verifyIdTokenViaRestApi(idToken);
+    if (await isIdTokenBeforeUserCutoff(uid, email, issuedAtMs)) {
+      throw new RevokedIdTokenError();
+    }
     const role = await syncUserToDB(uid, email, emailVerified);
 
     const response = NextResponse.json({ success: true, role });
     setUnifiedAuthCookies(response, uid, email, role, SESSION_EXPIRES_MS);
     return response;
   } catch (err) {
+    if (err instanceof RevokedIdTokenError) {
+      return NextResponse.json(
+        { error: 'Oturumunuz sonlandırıldı. Lütfen yeniden giriş yapın.', code: 'SESSION_REVOKED' },
+        { status: 401 }
+      );
+    }
     if (err instanceof EmailVerificationRequiredError) {
       return NextResponse.json(
         {

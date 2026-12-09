@@ -449,6 +449,10 @@ export const ru: TranslationKeys = {
     changePasswordHint: 'Нажмите, чтобы сменить пароль.',
     signOut: 'Выйти',
     signOutHint: 'Нажмите, чтобы выйти из аккаунта.',
+    signOutAllDevices: 'Выйти на всех устройствах',
+    signOutAllDevicesHint: 'Завершает все открытые сеансы этого аккаунта, включая другие устройства.',
+    signOutAllDevicesConfirm: 'Все ваши сеансы на всех устройствах будут завершены. Продолжить?',
+    signOutAllDevicesFailed: 'Не удалось завершить сеансы. Попробуйте ещё раз.',
     deleteAccount: 'Удалить аккаунт',
     deleteAccountHint: 'Нажмите, чтобы удалить аккаунт.',
     deleteAccountReceived:

@@ -452,6 +452,10 @@ export const tr = {
     changePasswordHint: 'Şifrenizi değiştirmek için buraya tıklayın.',
     signOut: 'Çıkış Yap',
     signOutHint: 'Hesabınızdan çıkış yapmak için tıklayın.',
+    signOutAllDevices: 'Tüm cihazlardan çıkış yap',
+    signOutAllDevicesHint: 'Bu hesapla açık olan tüm oturumları (diğer cihazlar dahil) sonlandırır.',
+    signOutAllDevicesConfirm: 'Tüm cihazlardaki oturumlarınız sonlandırılacak. Devam edilsin mi?',
+    signOutAllDevicesFailed: 'Oturumlar sonlandırılamadı. Lütfen tekrar deneyin.',
     deleteAccount: 'Hesabı Sil',
     deleteAccountHint: 'Hesabınızı silmek için buraya tıklayın.',
     deleteAccountReceived:
