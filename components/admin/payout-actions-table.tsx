@@ -15,6 +15,11 @@ export type PayoutActionRow = {
   netLabel: string;
   status: string;
   paymentRef: string | null;
+  orderStatus: string;
+  paymentProvider: string;
+  reviewCategory: string;
+  reviewLabel: string;
+  reviewReasons: string[];
 };
 
 export function PayoutActionsTable({ rows }: { rows: PayoutActionRow[] }) {
@@ -57,7 +62,7 @@ export function PayoutActionsTable({ rows }: { rows: PayoutActionRow[] }) {
 
   return (
     <div className="overflow-x-auto rounded-lg border">
-      <table className="w-full min-w-[980px] text-sm">
+      <table className="w-full min-w-[1120px] text-sm">
         <thead className="border-b bg-muted/50 text-left">
           <tr>
             <th className="p-3 font-medium">Organizatör</th>
@@ -66,6 +71,7 @@ export function PayoutActionsTable({ rows }: { rows: PayoutActionRow[] }) {
             <th className="p-3 font-medium">Komisyon</th>
             <th className="p-3 font-medium">Net</th>
             <th className="p-3 font-medium">Durum</th>
+            <th className="p-3 font-medium">İnceleme</th>
             <th className="p-3 font-medium">İşlem</th>
           </tr>
         </thead>
@@ -96,6 +102,25 @@ export function PayoutActionsTable({ rows }: { rows: PayoutActionRow[] }) {
                   )}
                   {errors[row.id] && (
                     <p className="mt-1 text-xs text-destructive">{errors[row.id]}</p>
+                  )}
+                </td>
+                <td className="p-3">
+                  <Badge
+                    variant={
+                      row.reviewCategory === 'verified_paid' || row.reviewCategory === 'payable'
+                        ? 'success'
+                        : 'secondary'
+                    }
+                  >
+                    {row.reviewLabel}
+                  </Badge>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Sipariş: {row.orderStatus} · {row.paymentProvider}
+                  </p>
+                  {row.reviewReasons.length > 0 && (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {row.reviewReasons.join(' · ')}
+                    </p>
                   )}
                 </td>
                 <td className="p-3">

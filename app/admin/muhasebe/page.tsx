@@ -4,6 +4,7 @@ import {
   getAccountingInvoices,
   getAccountingEmailDeliveries,
   getAccountingPayouts,
+  getPayoutReviewSummary,
   getAccountingReconciliations,
   getAccountingAuditLogs,
   getAccountingOrganizersOverview,
@@ -34,6 +35,10 @@ import {
   type MuhasebeTabKey
 } from '@/components/admin/muhasebe-tabs';
 import { readEInvoiceMeta } from '@/lib/accounting/einvoice/meta';
+import {
+  PAYOUT_REVIEW_CATEGORY_LABELS,
+  PAYOUT_REVIEW_REASON_LABELS
+} from '@/lib/accounting/payout-review';
 import { classifyGibError } from '@/lib/accounting/einvoice/gib-errors';
 import { evaluateGibSendEligibility } from '@/lib/accounting/einvoice/gib-send-guard';
 import { getEInvoiceConfig } from '@/lib/accounting/einvoice/config';
@@ -192,7 +197,12 @@ function toPayoutRows(
     commissionLabel: money(p.commissionAmount, p.currency),
     netLabel: money(p.netAmount, p.currency),
     status: p.status,
-    paymentRef: p.paymentRef
+    paymentRef: p.paymentRef,
+    orderStatus: p.order.status,
+    paymentProvider: p.order.paymentProvider,
+    reviewCategory: p.review.category,
+    reviewLabel: PAYOUT_REVIEW_CATEGORY_LABELS[p.review.category],
+    reviewReasons: p.review.reasons.map((r) => PAYOUT_REVIEW_REASON_LABELS[r])
   }));
 }
 
@@ -227,6 +237,7 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
   let invoices: Awaited<ReturnType<typeof getAccountingInvoices>> = [];
   let emails: Awaited<ReturnType<typeof getAccountingEmailDeliveries>> = [];
   let payouts: Awaited<ReturnType<typeof getAccountingPayouts>> = [];
+  let payoutReview: Awaited<ReturnType<typeof getPayoutReviewSummary>> | null = null;
   let reconciliations: Awaited<ReturnType<typeof getAccountingReconciliations>> = [];
   let auditLogs: Awaited<ReturnType<typeof getAccountingAuditLogs>> = [];
   let organizers: Awaited<ReturnType<typeof getAccountingOrganizersOverview>> = [];
@@ -260,14 +271,16 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
         break;
       }
       case 'hakedis': {
-        const [summaryResult, alertResult, pays] = await Promise.all([
+        const [summaryResult, alertResult, pays, review] = await Promise.all([
           getAccountingSummary(),
           getAccountingInvoiceAlertCounts(),
-          getAccountingPayouts()
+          getAccountingPayouts(),
+          getPayoutReviewSummary()
         ]);
         summary = summaryResult;
         invoiceAlerts = alertResult;
         payouts = pays;
+        payoutReview = review;
         break;
       }
       case 'vergi': {
@@ -458,12 +471,36 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
           <div className="space-y-6">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
               {summary ? (
-                <div className="grid flex-1 gap-4 sm:grid-cols-2 lg:max-w-md">
+                <div className="grid flex-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
                   <StatCard
-                    label="Bekleyen hakediş"
+                    label="Planlı hakediş (tümü)"
                     value={String(summary.pendingPayoutCount)}
                     sub={money(summary.pendingPayoutAmount)}
                   />
+                  {payoutReview && (
+                    <>
+                      <StatCard
+                        label="Ödenebilir"
+                        value={String(payoutReview.payable.count)}
+                        sub={money(payoutReview.payable.net)}
+                      />
+                      <StatCard
+                        label="İnceleme gerekli"
+                        value={String(payoutReview.needs_review.count)}
+                        sub={money(payoutReview.needs_review.net)}
+                      />
+                      <StatCard
+                        label="İptal edilmiş sipariş"
+                        value={String(payoutReview.cancelled_order.count)}
+                        sub={money(payoutReview.cancelled_order.net)}
+                      />
+                      <StatCard
+                        label="Doğrulanmış ödeme"
+                        value={String(payoutReview.verified_paid.count)}
+                        sub={money(payoutReview.verified_paid.net)}
+                      />
+                    </>
+                  )}
                 </div>
               ) : (
                 <div />
@@ -472,7 +509,7 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
             </div>
             <Section
               title="Organizatör hakedişleri"
-              description="Ödeme referansı ile ödendi işaretle veya iptal et"
+              description="Sınıflandırma yalnızca bilgi amaçlıdır; hiçbir kayıt otomatik değişmez. Ödendi işaretlemeden önce banka dökümüyle eşleştirin."
             >
               <PayoutActionsTable rows={payoutRows} />
             </Section>
