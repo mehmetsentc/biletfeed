@@ -1,6 +1,21 @@
 # BiletFeed — Güncel Durum
 
-**Son güncelleme:** 2026-12-09 (LAUNCH EXECUTION 01). Önceki: 2026-12-07 (GÖREV 01 + 01.1 + 01.2 güvenlik/izolasyon, dal `claude/dazzling-gates-ob9pb1`, production'a ALINMADI — kullanıcı onayı bekliyor)
+**Son güncelleme:** 2026-12-11 (post-production stabilizasyon). Production: `bdb144b` (FAZ 1–6 bütünleşik sürüm, #27), dağıtım `dpl_68iv1GxZPV6eRD6FRBnrQPyn5p4r`.
+**Önceki:** 2026-12-09 (LAUNCH EXECUTION 01). Önceki: 2026-12-07 (GÖREV 01 + 01.1 + 01.2 güvenlik/izolasyon, dal `claude/dazzling-gates-ob9pb1`, production'a ALINMADI — kullanıcı onayı bekliyor)
+
+> **PRODUCTION — FAZ 1–6 (2026-12-10 21:46 UTC'de canlı):**
+> - **Yayın:** #25 ve #27 kullanıcı onayıyla main'e alındı. Migration yok; production `_prisma_migrations` değişmedi.
+> - **Salt okunur kontrol:** Bütün herkese açık sayfalar 200 döndü; özel sayfalar girişe yönlendiriyor; health ve readiness `ok`.
+> - **İlk ~24 saatlik pencere:** 5xx 0, runtime hata kümesi 0, cron'ların hepsi 200, Neon 6/901 bağlantı. Bu pencerenin yalnız ~25 dakikası yeni sürüme ait; **24 saatlik kararlılık henüz kanıtlanmadı.**
+> - **Lighthouse (mobil, production):** ana sayfa 99, feed 98, etkinlik detayı 100, etkinlik listesi 100, şehir 99; masaüstünde hepsi 100.
+> - **Bilet yollarında `no-referrer` production başlığında doğrulandı.**
+> - **Ticari satış: NO-GO, ama akışta kilit yok.**
+>   - iyzico production anahtarları tanımlı.
+>   - Admin ücretli bilet içeren bir etkinliği onaylarsa gerçek tahsilat başlar.
+>   - Bugün satışa açık etkinlik 0. Gelecek tarihli yayında etkinlik yok; 1 taslak.
+>   - Satış kilidi seçenekleri kullanıcı kararını bekliyor.
+> - **Oturumlu production doğrulaması** (hesap, panel, admin) ve **fiziksel cihaz testleri** yapılmadı.
+> - Rapor: `docs/reports/post-production/POST-PRODUCTION-2026-12-11.md`, `docs/reports/final-release/FINAL-RELEASE-RAPORU.md`.
 
 > **GÖREV 07.2 (2026-12-08, dallar `feat/gorev-07-2-editorial-recovery` + `fix/gorev-07-2-ssrf-dns-pinning`, production'a ALINMADI):** 720 haber kesin kapsamla doğrulandı (720/720 yayında, publishedAt eşleşiyor; A 706 / B 14). Dry-run + grup bazında onaylı toplu `review`'a alma hazır — **uygulanmadı, onay bekliyor**. Production'da herkese açık feed kapısında durum kısıtının ezildiği bir hata bulundu ve düzeltildi (release ile gelir). Kapsam dışı: aynı 06.12 toplu işleminden 548 haber daha (ayrı karar). DNS rebinding penceresi IP sabitleme ile kapatıldı. Ayrıntı: `docs/reports/feed-kurtarma-dry-run-2026-12-08.md`, `docs/security/ssrf-dns-pinning.md` (SSRF dalı).
 
@@ -20,7 +35,7 @@ Durum etiketleri: **ÇALIŞIYOR (doğrulandı)** · **UYGULANDI, DOĞRULANMADI**
 - **Production'da açık:** ana sayfa masaüstü CLS 0.974; botlar İngilizce HTML alıyor; Upstash eski istemcisi her soğuk başlatmada uyarı veriyor (`lib/redis.ts` `redis` dışa aktarımı yanlış env adlarını okuyor).
 - Saha verisi (Speed Insights/Search Console) bu turda okunmadı.
 
-## Canlı ortam (2026-12-06 gözlemi)
+## Canlı ortam (2026-12-06 gözlemi — güncel durum için en üstteki PRODUCTION bloğuna bakın)
 - biletfeed.com ayakta; alt alanlar (panel, giris, admin, destek) yanıt veriyor.
 - **Satışta yaklaşan etkinlik yok** (sitemap'te 3 etkinlik, hepsi geçmiş). Site fiilen içerik bekliyor.
 - Feed içeriği Eylül'den beri yayınlanmamış (AI keşif taslakları admin onayı bekliyor olabilir; içeriden doğrulanmadı).
@@ -115,6 +130,10 @@ Ayrıntı: [`CHANGELOG.md`](CHANGELOG.md).
 - **Preview ortamında IYZICO ve PARASUT değişkenleri tanımlı** ve Preview production DB'sini kullanıyor. GÖREV 01.2 kod korumaları (canlı işlem reddi + salt okunur DB + e-posta/push kapalı) bu dal production'a alındığında Preview'ı da korur; **mevcut main'den üretilen Preview'lar korumasızdır**. Kalıcı çözüm: Preview'a izole DB + sandbox anahtarları (ROADMAP P1).
 - **Bağımlılık açıkları:** kritik 0 (GÖREV 01.2). 17 advisory (high/moderate/low) ana sürüm yükseltmesi gerektiriyor ve production'da istek yoluyla erişilebilir değil; ROADMAP P1.
 - **Feed görüntülenme sayısı** artık ziyaretçi sekmesi başına bir kez; önceki sayaç yalnızca ISR yeniden üretiminde artıyordu → yayın sonrası sayılarda sıçrama beklenir (ürün davranışı değişikliği, kullanıcı onayı gerekir). Rate limit bellek içi (instance başına); başlık sahteleyen istemci sayacı/`trendingScore`'u şişirebilir. `feed_views.user_id` hiç doldurulmuyor (main'de de) → kişiselleştirmedeki "görülmüş" sıralaması fiilen çalışmıyor.
-- **DB readiness ucu var** (`/api/health/ready`) ama henüz bir uptime izleyicisine bağlı değil.
+- **DB readiness ucu var** (`/api/health/ready`, production'da 2026-12-11'de `ready`) ama henüz bir uptime izleyicisine bağlı değil.
+- **Satış kilidi yok (2026-12-11):** ticari NO-GO yalnız operasyonel; admin onayı ücretli etkinlikte gerçek iyzico tahsilatını açar.
+- **Token URL'de:** `/bilet/<token>` yolu Vercel istek kayıtlarına ve tarayıcı geçmişine yazılır (Referer'dan ayrı risk).
+- `/profil/kayitlar` oturumsuz → girişten sonra `/profil`'e dönülüyor (alt yol korunmuyor; UX).
+- `pg_stat_statements` production'da kurulu değil; sorgu düzeyi yük ölçülemiyor.
 - **Preview salt okunur:** Preview'da giriş, sepet, favori gibi yazma gerektiren akışlar bilinçli olarak hata verir (izole DB bağlanana kadar).
 - Doğrulanamayanlar: Firebase konsol ayarları, Neon (MCP yetkilendirmesi bekliyor), iyzico panel ayarları, admin içi akışlar (giriş yapılmadı).
