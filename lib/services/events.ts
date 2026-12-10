@@ -104,6 +104,36 @@ export async function getEventsByVenueId(
   return fetchPublishedEvents({ venueId }, { take });
 }
 
+/**
+ * Feed haberinin ilgili etkinlikleri — yalnız güvenilir ilişkiler:
+ * haberin bağlı olduğu etkinlik (eventId) ve kesin eşleşmiş sanatçıların
+ * (aiMetadata.matchedArtistIds) etkinlikleri. Başlık/metin benzerliğiyle tahmin yok.
+ * Yayında ve yaklaşan etkinlikler; harici ilanlar dahil (EventCard merkezi
+ * durum mantığıyla 'harici' olarak işaretler).
+ */
+export async function getEventsForFeedPost(
+  input: { eventId: string | null; artistIds: string[] },
+  take = 4
+): Promise<MockEvent[]> {
+  const or: Prisma.EventWhereInput[] = [];
+  if (input.eventId) or.push({ id: input.eventId });
+  const artistIds = input.artistIds.filter((id) => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 10);
+  if (artistIds.length > 0) or.push({ artists: { some: { artistId: { in: artistIds } } } });
+  if (or.length === 0 || !isDatabaseConfigured()) return [];
+  await ensureDbConnection();
+  const now = new Date();
+  const events = await prisma.event.findMany({
+    where: { ...buildUpcomingFilter(now), OR: or },
+    include: eventInclude,
+    orderBy: { startDate: 'asc' },
+    take: take * 2
+  });
+  const mapped = events.map(toMockEvent).filter((event) => isUpcomingEvent(event, now));
+  // Haberin kendi etkinliği önce
+  mapped.sort((a, b) => Number(b.id === input.eventId) - Number(a.id === input.eventId));
+  return mapped.slice(0, take);
+}
+
 export async function getEventBySlug(
   slug: string
 ): Promise<MockEvent | undefined> {

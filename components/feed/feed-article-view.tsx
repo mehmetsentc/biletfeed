@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { Clock } from 'lucide-react';
@@ -79,7 +80,14 @@ function GalleryGrid({ items }: { items: FeedPostDetail['media'] }) {
   );
 }
 
-export function FeedArticleView({ post }: { post: FeedPostDetail }) {
+export function FeedArticleView({
+  post,
+  relatedEvents
+}: {
+  post: FeedPostDetail;
+  /** Sunucuda güvenilir ilişkilerden çekilir (bkz. getEventsForFeedPost). */
+  relatedEvents?: ReactNode;
+}) {
   const typeLabel = FEED_POST_TYPE_LABELS[post.contentType];
   const hasCover = !isMissingFeedCoverImage(post.coverImage);
   const tags = sanitizeFeedTags(post.tags);
@@ -154,6 +162,33 @@ export function FeedArticleView({ post }: { post: FeedPostDetail }) {
         </span>
         {source.label ? <span>Kaynak: {source.label}</span> : null}
       </div>
+
+      {post.artists.length > 0 || post.venueSlug ? (
+        <ul className="mt-3 flex flex-wrap gap-2 text-sm" aria-label="Haberdeki sanatçı ve mekanlar">
+          {post.artists.map((a) => (
+            <li key={a.id}>
+              <Link
+                href={`/sanatci/${a.slug}`}
+                className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3 font-medium text-foreground hover:border-primary/40"
+              >
+                <span className="sr-only">Sanatçı: </span>
+                {a.name}
+              </Link>
+            </li>
+          ))}
+          {post.venueSlug && post.venueName ? (
+            <li>
+              <Link
+                href={`/mekanlar/${post.venueSlug}`}
+                className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3 font-medium text-foreground hover:border-primary/40"
+              >
+                <span className="sr-only">Mekan: </span>
+                {post.venueName}
+              </Link>
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
 
       <div className="mt-4">
         <FeedArticleActions postId={post.id} slug={post.slug} />
@@ -247,6 +282,8 @@ export function FeedArticleView({ post }: { post: FeedPostDetail }) {
           </p>
         )}
       </footer>
+
+      {relatedEvents}
 
       {post.relatedPosts.length > 0 && (
         <section className="mt-14">

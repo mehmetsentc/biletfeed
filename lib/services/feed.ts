@@ -500,17 +500,29 @@ export async function getFeedPostBySlug(slug: string): Promise<FeedPostDetail | 
         },
         organizer: { select: { slug: true, name: true } },
         city: { select: { name: true } },
-        venue: { select: { name: true } },
+        venue: { select: { name: true, slug: true, deletedAt: true } },
         media: { orderBy: { sortOrder: 'asc' } }
       }
     });
     if (!row) return null;
 
-    const relatedPosts = await getRelatedFeedPosts({
-      id: row.id,
-      feedCategoryId: row.feedCategoryId,
-      contentType: row.contentType
-    });
+    const meta = readAiMetadata(row.aiMetadata);
+    const matchedArtistIds = Array.isArray(meta.matchedArtistIds)
+      ? (meta.matchedArtistIds as unknown[]).filter((x): x is string => typeof x === 'string').slice(0, 10)
+      : [];
+    const [relatedPosts, artists] = await Promise.all([
+      getRelatedFeedPosts({
+        id: row.id,
+        feedCategoryId: row.feedCategoryId,
+        contentType: row.contentType
+      }),
+      matchedArtistIds.length > 0
+        ? prisma.artist.findMany({
+            where: { id: { in: matchedArtistIds }, deletedAt: null },
+            select: { id: true, slug: true, name: true }
+          })
+        : Promise.resolve([])
+    ]);
 
     return {
       ...mapPostCard({
@@ -531,6 +543,8 @@ export async function getFeedPostBySlug(slug: string): Promise<FeedPostDetail | 
       organizerSlug: row.organizer?.slug ?? null,
       organizerName: row.organizer?.name ?? null,
       venueName: row.venue?.name ?? null,
+      venueSlug: row.venue && !row.venue.deletedAt ? row.venue.slug : null,
+      artists: artists.map((a) => ({ id: a.id, slug: a.slug, name: a.name })),
       eventId: row.event?.id ?? null,
       eventHasTickets: Boolean(row.event?.ticketTypes.length),
       updatedAt: row.updatedAt.toISOString(),

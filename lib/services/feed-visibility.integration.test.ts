@@ -130,4 +130,46 @@ suite('feed görünürlük kapısı (gerçek PostgreSQL)', () => {
     expect(likes).toBe(1);
     expect(a.likeCount).toBe(1);
   });
+
+  it('ilgili etkinlikler yalnız güvenilir ilişkiden; taslak, iptal edilmiş ve geçmiş etkinlik yok', async () => {
+    const events = await import('@/lib/services/events');
+    const tag = `${P}ev${Date.now()}`;
+    const owner = await prisma.user.create({ data: { firebaseUid: `${tag}-o`, email: `${P}${tag}-o@example.test`, displayName: 'O' } });
+    const org = await prisma.organizer.create({ data: { slug: `${tag}-org`, name: 'Sentetik Org', description: 'x', ownerId: owner.id, status: 'approved' } });
+    const city = await prisma.city.create({ data: { slug: `${tag}-c`, name: 'C' } });
+    const category = await prisma.category.create({ data: { slug: `${tag}-k`, name: 'K' } });
+    const artist = await prisma.artist.create({ data: { slug: `${tag}-sanatci`, name: 'Sentetik Sanatçı' } });
+    const mk = async (slug: string, offsetDays: number, extra: Record<string, unknown> = {}) => {
+      const start = new Date(Date.now() + offsetDays * 864e5);
+      return prisma.event.create({
+        data: {
+          slug: `${tag}-${slug}`, title: slug, description: 'x', organizerId: org.id, cityId: city.id, categoryId: category.id,
+          coverImage: 'https://example.test/c.jpg', startDate: start, endDate: new Date(start.getTime() + 3 * 36e5), status: 'published',
+          ...extra
+        } as never
+      });
+    };
+    try {
+      const own = await mk('kendi', 10);
+      const byArtist = await mk('sanatci-etkinligi', 20, { artists: { create: [{ artistId: artist.id }] } });
+      const draft = await mk('taslak', 15, { status: 'draft', artists: { create: [{ artistId: artist.id }] } });
+      const cancelled = await mk('iptal', 15, { status: 'cancelled', artists: { create: [{ artistId: artist.id }] } });
+      const past = await mk('gecmis', -5, { artists: { create: [{ artistId: artist.id }] } });
+      const unrelated = await mk('ilgisiz', 12);
+
+      const result = (await events.getEventsForFeedPost({ eventId: own.id, artistIds: [artist.id] }, 10)).map((e) => e.id);
+      expect(result[0]).toBe(own.id);
+      expect(result).toContain(byArtist.id);
+      for (const bad of [draft.id, cancelled.id, past.id, unrelated.id]) expect(result).not.toContain(bad);
+      expect(await events.getEventsForFeedPost({ eventId: null, artistIds: [] })).toEqual([]);
+      expect(await events.getEventsForFeedPost({ eventId: null, artistIds: ["x' OR 1=1"] })).toEqual([]);
+    } finally {
+      await prisma.event.deleteMany({ where: { slug: { startsWith: tag } } });
+      await prisma.artist.deleteMany({ where: { slug: { startsWith: tag } } });
+      await prisma.organizer.deleteMany({ where: { slug: { startsWith: tag } } });
+      await prisma.city.deleteMany({ where: { slug: { startsWith: tag } } });
+      await prisma.category.deleteMany({ where: { slug: { startsWith: tag } } });
+      await prisma.user.deleteMany({ where: { id: owner.id } });
+    }
+  });
 });
