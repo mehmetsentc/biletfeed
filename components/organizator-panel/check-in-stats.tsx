@@ -55,7 +55,9 @@ export function CheckInStatsPanel({
                       day: 'numeric',
                       month: 'short',
                       hour: '2-digit',
-                      minute: '2-digit'
+                      minute: '2-digit',
+                      // Sunucu bileşeni: Vercel'de süreç UTC çalışır
+                      timeZone: 'Europe/Istanbul'
                     }).format(new Date(row.createdAt))}
                   </p>
                 </div>
