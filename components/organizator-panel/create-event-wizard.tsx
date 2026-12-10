@@ -1,6 +1,11 @@
 'use client';
 
 import { useState, useRef, useEffect, useCallback } from 'react';
+import {
+  validateBasicsStep,
+  type BasicsField,
+  type BasicsStepError
+} from '@/lib/organizator/event-wizard-validation';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { EventStatus } from '@prisma/client';
@@ -141,7 +146,10 @@ function DateTimeField({
   value,
   onChange,
   min,
-  required
+  required,
+  id,
+  invalid,
+  describedBy
 }: {
   type: 'date' | 'time';
   icon: React.ElementType;
@@ -149,6 +157,10 @@ function DateTimeField({
   onChange: (value: string) => void;
   min?: string;
   required?: boolean;
+  /** Tarihte input'a, saatte saat seçicisine verilir; etiketin htmlFor'u ile eşleşir. */
+  id?: string;
+  invalid?: boolean;
+  describedBy?: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -163,7 +175,10 @@ function DateTimeField({
           <Icon className="size-4" />
         </span>
         <select
-          aria-label="Saat"
+          id={id}
+          aria-label={id ? undefined : 'Saat'}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
           required={required}
           value={hour}
           onChange={(e) => {
@@ -229,10 +244,13 @@ function DateTimeField({
       </button>
       <Input
         ref={inputRef}
+        id={id}
         type="date"
         value={value}
         min={min}
         required={required}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
         onChange={(e) => onChange(e.target.value)}
         className="h-11 rounded-lg pl-10"
       />
@@ -472,6 +490,7 @@ export function CreateOrganizerEventWizard({
   const [publishing, setPublishing] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState<'pending' | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [basicsError, setBasicsError] = useState<BasicsStepError | null>(null);
   const [draftRestored, setDraftRestored] = useState(isEdit);
   const ticketCategoriesRef = useRef(ticketCategories);
   ticketCategoriesRef.current = ticketCategories;
@@ -579,6 +598,7 @@ export function CreateOrganizerEventWizard({
   const isFestival = category === 'festival';
 
   function updateSession(id: string, field: keyof SessionRow, value: string) {
+    setBasicsError((prev) => (prev && prev.field === field ? null : prev));
     setSessions((prev) =>
       prev.map((s) => (s.id === id ? { ...s, [field]: value } : s))
     );
@@ -681,8 +701,52 @@ export function CreateOrganizerEventWizard({
     }
   }
 
+  /** Yalnız ilk seansın (tek etkinlik) alanları 1. adımda satır içi hata alır. */
+  function sessionErrorProps(index: number, field: BasicsField) {
+    const active = index === 0 && basicsError?.field === field;
+    return {
+      invalid: active,
+      describedBy: active ? `wizard-${field}-${index}-error` : undefined
+    };
+  }
+
+  function renderSessionFieldError(index: number, field: BasicsField) {
+    if (index !== 0 || basicsError?.field !== field) return null;
+    return (
+      <p id={`wizard-${field}-${index}-error`} role="alert" className="mt-1.5 text-xs font-medium text-destructive">
+        {basicsError.message}
+      </p>
+    );
+  }
+
   function goToNextStep() {
     setError(null);
+    setBasicsError(null);
+    if (step === 1) {
+      const first = sessions[0];
+      const basics = validateBasicsStep({
+        title,
+        category,
+        isFestival,
+        recurring: eventTypeMode === 'recurring',
+        firstSession: first
+          ? { startDate: first.startDate, startTime: first.startTime, endDate: first.endDate }
+          : null
+      });
+      if (basics) {
+        setBasicsError(basics);
+        setError(basics.message);
+        const targetId = basics.field === 'title' || basics.field === 'category'
+          ? `wizard-${basics.field}`
+          : `wizard-${basics.field}-0`;
+        window.requestAnimationFrame(() => {
+          const el = document.getElementById(targetId);
+          el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          el?.focus({ preventScroll: true });
+        });
+        return;
+      }
+    }
     if (step === 1 && eventTypeMode === 'recurring') {
       const expanded = expandRecurringSessions(
         sessions.filter(isValidSessionRow),
@@ -1000,7 +1064,7 @@ export function CreateOrganizerEventWizard({
 
         <div className="space-y-6 p-4 md:p-8">
           {error && (
-            <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
+            <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
               {error}
             </p>
           )}
@@ -1012,18 +1076,42 @@ export function CreateOrganizerEventWizard({
                 description="Temel bilgileri doldurarak başlayın."
                 icon={FileText}
               >
-                <WizardFormRow label="Etkinlik Başlığı" required>
+                <WizardFormRow
+                  label="Etkinlik Başlığı"
+                  required
+                  htmlFor="wizard-title"
+                  error={basicsError?.field === 'title' ? basicsError.message : null}
+                  errorId="wizard-title-error"
+                >
                   <Input
+                    id="wizard-title"
+                    aria-invalid={basicsError?.field === 'title' || undefined}
+                    aria-describedby={basicsError?.field === 'title' ? 'wizard-title-error' : undefined}
                     value={title}
-                    onChange={(e) => setTitle(e.target.value)}
+                    onChange={(e) => {
+                      setTitle(e.target.value);
+                      setBasicsError((prev) => (prev?.field === 'title' ? null : prev));
+                    }}
                     placeholder="Etkinliğinizin adını girin"
                     className="h-11 rounded-lg"
                   />
                 </WizardFormRow>
-                <WizardFormRow label="Etkinlik Kategorisi" required>
+                <WizardFormRow
+                  label="Etkinlik Kategorisi"
+                  required
+                  htmlFor="wizard-category"
+                  error={basicsError?.field === 'category' ? basicsError.message : null}
+                  errorId="wizard-category-error"
+                >
                   <WizardSelect
+                    id="wizard-category"
+                    aria-invalid={basicsError?.field === 'category' || undefined}
+                    aria-describedby={basicsError?.field === 'category' ? 'wizard-category-error' : undefined}
                     value={category}
-                    onChange={(e) => setCategory(e.target.value)}
+                    onChange={(e) => {
+                      setCategory(e.target.value);
+                      setBasicsError((prev) => (prev?.field === 'category' ? null : prev));
+                    }}
                   >
                     <option value="">Lütfen birini seçin</option>
                     {categories.map((cat) => (
@@ -1033,8 +1121,9 @@ export function CreateOrganizerEventWizard({
                     ))}
                   </WizardSelect>
                 </WizardFormRow>
-                <WizardFormRow label="Şehir" required>
+                <WizardFormRow label="Şehir" required htmlFor="wizard-city">
                   <WizardSelect
+                    id="wizard-city"
                     value={citySlug}
                     onChange={(e) => {
                       const slug = e.target.value as CitySlug;
@@ -1108,23 +1197,28 @@ export function CreateOrganizerEventWizard({
                         <div className="grid gap-3 sm:grid-cols-2">
                           {/* Başlangıç Tarihi */}
                           <div>
-                            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                            <label htmlFor={`wizard-startDate-${index}`} className="mb-1.5 block text-xs font-medium text-muted-foreground">
                               Başlangıç Tarihi<span className="text-destructive">*</span>
                             </label>
                             <DateTimeField
+                              id={`wizard-startDate-${index}`}
                               type="date"
                               icon={Calendar}
                               value={session.startDate}
                               onChange={(v) => updateSession(session.id, 'startDate', v)}
                               required
+                              {...sessionErrorProps(index, 'startDate')}
                             />
+                            {renderSessionFieldError(index, 'startDate')}
                           </div>
                           {/* Bitiş Tarihi */}
                           <div>
-                            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                            <label htmlFor={`wizard-endDate-${index}`} className="mb-1.5 block text-xs font-medium text-muted-foreground">
                               Bitiş Tarihi{isFestival && <span className="text-destructive">*</span>}
                             </label>
                             <DateTimeField
+                              id={`wizard-endDate-${index}`}
+                              {...sessionErrorProps(index, 'endDate')}
                               type="date"
                               icon={Calendar}
                               value={session.endDate}
@@ -1132,26 +1226,31 @@ export function CreateOrganizerEventWizard({
                               onChange={(v) => updateSession(session.id, 'endDate', v)}
                               required={isFestival}
                             />
+                            {renderSessionFieldError(index, 'endDate')}
                           </div>
                           {/* Başlangıç Saati */}
                           <div>
-                            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                            <label htmlFor={`wizard-startTime-${index}`} className="mb-1.5 block text-xs font-medium text-muted-foreground">
                               Başlangıç Saati<span className="text-destructive">*</span>
                             </label>
                             <DateTimeField
+                              id={`wizard-startTime-${index}`}
                               type="time"
                               icon={Clock}
                               value={session.startTime}
                               onChange={(v) => updateSession(session.id, 'startTime', v)}
                               required
+                              {...sessionErrorProps(index, 'startTime')}
                             />
+                            {renderSessionFieldError(index, 'startTime')}
                           </div>
                           {/* Bitiş Saati */}
                           <div>
-                            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                            <label htmlFor={`wizard-endTime-${index}`} className="mb-1.5 block text-xs font-medium text-muted-foreground">
                               Bitiş Saati
                             </label>
                             <DateTimeField
+                              id={`wizard-endTime-${index}`}
                               type="time"
                               icon={Clock}
                               value={session.endTime}

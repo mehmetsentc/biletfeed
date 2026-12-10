@@ -7,7 +7,10 @@ export function WizardFormRow({
   children,
   className,
   alignTop,
-  hint
+  hint,
+  htmlFor,
+  error,
+  errorId
 }: {
   label: string;
   required?: boolean;
@@ -15,6 +18,11 @@ export function WizardFormRow({
   className?: string;
   alignTop?: boolean;
   hint?: string;
+  /** Etiketi alana bağlar (tıklama + ekran okuyucu). */
+  htmlFor?: string;
+  /** Alanın altında gösterilecek satır içi hata. */
+  error?: string | null;
+  errorId?: string;
 }) {
   return (
     <div
@@ -25,7 +33,7 @@ export function WizardFormRow({
       )}
     >
       <div>
-        <label className="text-sm font-semibold text-foreground">
+        <label htmlFor={htmlFor} className="text-sm font-semibold text-foreground">
           {label}
           {required && <span className="ml-0.5 text-destructive">*</span>}
         </label>
@@ -35,7 +43,14 @@ export function WizardFormRow({
           </p>
         )}
       </div>
-      <div className="min-w-0">{children}</div>
+      <div className="min-w-0">
+        {children}
+        {error && (
+          <p id={errorId} role="alert" className="mt-1.5 text-xs font-medium text-destructive">
+            {error}
+          </p>
+        )}
+      </div>
     </div>
   );
 }
