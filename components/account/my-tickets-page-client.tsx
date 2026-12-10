@@ -60,9 +60,16 @@ function Pill({ tone, children }: { tone: keyof typeof TONE; children: React.Rea
   );
 }
 
-function Cover({ src, className }: { src: string; className: string }) {
+function Cover({ src, className, priority }: { src: string; className: string; priority?: boolean }) {
   return src ? (
-    <EventCoverFrame src={src} alt="" className={cn('shrink-0 bg-muted', className)} sizes="160px" unoptimized />
+    <EventCoverFrame
+      src={src}
+      alt=""
+      className={cn('shrink-0 bg-muted', className)}
+      sizes="160px"
+      unoptimized
+      priority={priority}
+    />
   ) : (
     <div className={cn('shrink-0 bg-[var(--bf-muted-surface)]', className)} aria-hidden />
   );
@@ -75,7 +82,7 @@ function NextUpCard({ ticket }: { ticket: MockPurchasedTicket }) {
       className="overflow-hidden rounded-[var(--radius-card)] border border-border bg-card shadow-[var(--shadow-sm)]"
     >
       <div className="flex flex-col sm:flex-row">
-        <Cover src={ticket.eventImage} className="aspect-[16/9] w-full sm:aspect-auto sm:w-56" />
+        <Cover src={ticket.eventImage} className="aspect-[16/9] w-full sm:aspect-auto sm:w-56" priority />
         <div className="flex min-w-0 flex-1 flex-col gap-3 p-5">
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
             Sıradaki etkinlik · {daysUntilLabel(ticket.eventDate)}

@@ -73,8 +73,12 @@ export default async function CategoryDetailPage({ params }: Props) {
           <>
             <h2 className="sr-only">Etkinlikler</h2>
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {events.map((event) => (
-                <EventCard key={event.id} event={event} />
+              {events.map((event, index) => (
+                <EventCard
+                  key={event.id}
+                  event={event}
+                  priority={index === 0}
+                />
               ))}
             </div>
           </>
