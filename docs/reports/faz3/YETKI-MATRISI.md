@@ -51,3 +51,16 @@ Bu çalışmada **hiçbir mevcut kullanıcının yetkisi genişletilmedi.** Tüm
 2. **Muhasebe dışa aktarma için ayrı yetki.** Bugün dışa aktarma `accounting.manage` istiyor. Yalnız rapor indirmesi gereken bir mali müşavir rolü için `accounting.export` gibi ayrı bir yetki gerekirse yetki modeline eklenmeli. Eklenmedi.
 3. **İade operasyonunda tam IBAN.** `orders.refund` sahibi banka EFT kuyruğunda tam IBAN görüyor; EFT'yi göndermek için gerekli. Dört göz onayı istenirse ayrı karar.
 4. **Görünen ad aramasında kalan risk.** Yalnız `users.view` sahibi, e-postanın yerel kısmıyla aynı olan bir görünen adı arayarak bir kaydın varlığını görebilir (sonuç maskeli, alan adı görünmez). Tamamen kapatmak, görünen ad aramasını da kapatmak demek.
+
+## FAZ 4 kapanışında verilen kararlar (2026-12-10)
+
+Hiçbir mevcut kullanıcının yetkisi genişletilmedi; belirsiz durumda erişim kısıtlandı.
+
+1. **`transactions.view`**: Kullanımdan kalktı. Atanabilir yetkiler listesinden çıkarıldı; kayıtlı değerler okunabilsin diye anahtar korunuyor ama hiçbir sayfayı açmıyor. Eski `/admin/islemler` adresi artık `orders.view` istiyor ve yalnız bu yetkiye sahip olana Siparişler › Ödeme işlemleri'ni açıyor.
+2. **Muhasebe dışa aktarma**: Ayrı bir yetki eklenmedi. Bütün CSV dışa aktarmaları (KDV, BA/BS, hakediş) `accounting.manage` istiyor. `accounting.view` salt okunur kaldı; dışa aktarma düğmesi gösterilmiyor ve API 403 dönüyor. CSV yanıtları `private, no-store`.
+3. **Tam IBAN**: Yeni yetki `finance.iban.view` ("Tam IBAN görüntüle"). Süper admin bu yetkiye otomatik sahip; diğer adminlere açıkça verilmesi gerekiyor. `orders.refund` ve `accounting.manage` artık tek başına tam IBAN göstermiyor. Kural (`ibanForViewer`) her yerde aynı:
+   - Banka iade talepleri API'si ve paneli.
+   - Muhasebe hakediş listesi.
+   - Etkinlik muhasebe detayı.
+   - Organizatör detayı.
+   - Hakediş CSV'si.
