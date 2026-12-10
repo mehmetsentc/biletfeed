@@ -153,10 +153,10 @@ Koyu tema: dashboard, İşlem Merkezi, etkinlikler, sistem durumu (masaüstü) +
 | Kontrol | Sonuç |
 |---|---|
 | `npx tsc --noEmit` | temiz |
-| `npm test` | 113 dosya geçti, 6 atlandı · **744 test geçti, 59 atlandı** |
+| `npm test` | 113 dosya geçti, 6 atlandı · **746 test geçti, 59 atlandı** |
 | Atlanan 59 test | DB entegrasyon testleri; birim koşusunda atlanır. FAZ 2 kapanışında yerel PostgreSQL üzerinde **59/59 geçti**; FAZ 3 DB şemasına dokunmadığı için yeniden koşturulmadı. |
 | `SKIP_MIGRATE=true npx next build` | EXIT=0, admin route'larının tamamı derlendi |
-| Staging dağıtımları | 6 dağıtımın hepsi READY; her birinde `prisma/migrations` farkı **0** |
+| Staging dağıtımları | 8 dağıtımın hepsi READY; her birinde `prisma/migrations` farkı **0** |
 | Staging runtime hataları (son 1 saat, admin route'ları) | yok |
 | Yeni FAZ 3 testleri | `list-params`, `pii`, `admin-nav` (15), `admin-event-center` (4), `admin-system-status` (8), `admin-access-roles` (7) |
 | Finans/migration farkı | `git diff 6a77dbf HEAD -- prisma lib/payments lib/accounting …` **boş** |
@@ -189,11 +189,35 @@ Staging, oturumsuz istek (Vercel paylaşım çerezi var, uygulama oturumu yok):
 - Sistem durumu: sırların yalnız **adı** gösterilir; sayfa açılışında dış servis çağrısı yok; yalnız `SELECT 1` "test edildi" olabilir; bilinmeyen durum yeşil değil.
 - Session revocation, Firebase token doğrulama, scanner oturum ayrımı, Preview korumaları, payout review sınıflandırması: dokunulmadı.
 
-**Sınır:** staging'de kısmi yetkili admin hesabı yok (1 süper admin, 1 organizatör, 33 kullanıcı). Normal admin görünümü staging'de tarayıcıyla denenemedi; birim testleri ve oturumsuz doğrudan URL/API denemeleriyle doğrulandı. Organizatör hesabıyla deneme için parola girmem gerekirdi, yapılmadı.
+### Kısmi yetkili admin ile staging denemesi
+
+Sentetik hesap `faz3-admin@example.com` (kullanıcı tarafından açıldı; parolayı ben girmedim) süper admin oturumuyla **uygulamanın kendi Yöneticiler ekranından** admin yapıldı. Yetkiler: `dashboard`, `events.view`, `organizers.view`, `users.view`. Finans, sipariş, bilet, feed, ayarlar ve hiçbir `*.manage` yetkisi yok. Veritabanında `ROLE_ADMIN` (süper admin değil) doğrulandı.
+
+| Deneme | Sonuç |
+|---|---|
+| Menü | yalnız Genel Bakış, İşlem Merkezi, Tüm Etkinlikler, Organizatörler, Kullanıcılar |
+| 16 yetkisiz sayfa doğrudan URL (sistem durumu, destek, yöneticiler, muhasebe, siparişler, biletler, iade, işlemler, feed, feed/kaynaklar, ayarlar, analitik, etkinlik onay, kategoriler, bannerlar, mekânlar) | hepsi `/admin?error=forbidden`'a yönlendi |
+| `GET /api/admin/access`, `/orders`, `/feed`, `/tickets` | 403 |
+| CSV dışa aktarma `GET /api/admin/accounting/export` | 403 |
+| Yazma: `POST /api/admin/access`, `PATCH /organizers/:id`, `PATCH /events/:id`, `POST /events/:id/cancel` | 403 |
+| `GET /api/admin/events` | 200 (`events.view` ile beklenen) |
+| İşlem Merkezi | "Görebileceğiniz bir kuyruk yok"; rozet 0 |
+| Etkinlikler | liste + "Görüntüle"; iptal düğmesi yok |
+| Kullanıcılar | e-postaların hepsi maskeli |
+
+**Bu denemede bulunan ve düzeltilen sorunlar:**
+
+1. **Organizatörler ekranı** (eski) `organizers.view` yetkisine sahiplerin tam e-postasını ve telefonunu gösteriyor; Onayla / Beklet / Askıya Al / komisyon düzenleme düğmelerini sunuyordu. API 403 döndüğü için yazma olmuyordu, ama ekran yetkiyle tutarsızdı. Artık `organizers.manage` yoksa e-posta **sunucuda** maskeleniyor, telefon istemciye gönderilmiyor, eylemler "Yetki yok" olarak gösteriliyor.
+2. **Görünen ad sızıntısı:** ad girilmeden açılan hesaplarda görünen ad e-postanın yerel kısmı; maskeli e-postayı ele veriyordu. `maskDisplayName` eklendi (testli), kullanıcı ve organizatör listelerinde süper admin dışına uygulanıyor.
+3. **Kontrol Merkezi kartları:** satış/sipariş sayıları `orders.view`, kapı okutması `tickets.view`, kullanıcı sayıları `users.view`, destek sayısı yalnız süper admin ile gösteriliyor; "Onay bekleyen" bağlantısı `events.approve` istiyor.
+
+Ekran görüntüleri: `screenshots/12-kismi-admin-dashboard-*`, `13-kismi-admin-organizatorler-*`, `14-kismi-admin-kullanicilar-*`.
+
+Not: kullanıcı aramasında e-posta ile arama sunucuda çalışmaya devam ediyor; yetkili bir admin bir adresin kayıtlı olup olmadığını arayarak görebilir (sonuç maskeli). `users.view` kapsamında kabul edildi; daraltılması istenirse ayrı karar.
 
 ## 13. Kalan eksikler
 
-1. **Kısmi yetkili admin ile staging denemesi** — sentetik bir admin hesabı oluşturulup yetki verilmesi gerekir (yetki değişikliği; onayınızla yapılır).
+1. **Test admin hesabı** — `faz3-admin@example.com` staging'de admin olarak duruyor; istenirse yetkisi geri alınır.
 2. **Yetki uyumsuzlukları (§1 #13)** — `islemler` sayfa/API ve muhasebe `view`/`manage` farkı. Yetki modeli değişikliği olduğu için bekletildi.
 3. **Eski ekranların yeni tablo altyapısına taşınması** — organizatörler, siparişler, biletler, muhasebe, feed, mekânlar yeni kabukta çalışıyor ama iç tasarımları ve mobil tabloları eski. Muhasebe ve siparişler finans bekleme modunda olduğu için yalnız görsel taşıma yapılabilir.
 4. **`islemler` / `siparisler` tekrarı (§1 #14)** — birleştirilmedi.

@@ -1,6 +1,7 @@
 import { Users } from 'lucide-react';
 import type { Prisma } from '@prisma/client';
 import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
+import { hasAdminPermission } from '@/lib/auth/admin-permissions';
 import { prisma, ensureDbConnection, isDatabaseConfigured } from '@/lib/db/prisma';
 import { ROLES } from '@/lib/auth/roles';
 import { maskDisplayName, maskEmail } from '@/lib/admin/pii';
@@ -34,17 +35,23 @@ const ROLE_TONE: Record<string, StatusTone> = {
 export default async function AdminUsersPage({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
   const access = await enforceAdminPageAccess('/admin/kullanicilar');
   const sp = await searchParams;
-  const q = parseQuery(sp);
+  // E-postayla arama yalnız süper admin ve users.manage yetkisinde: yalnız
+  // görüntüleme yetkisi olan admin bir adresin kayıtlı olup olmadığını
+  // arayarak öğrenemez. Bu yetkide arama yalnız görünen ada bakar.
+  const canSearchEmail = access.isSuperAdmin || hasAdminPermission(access, 'users.manage');
+  const rawQ = parseQuery(sp);
+  const emailQueryBlocked = Boolean(rawQ && !canSearchEmail && rawQ.includes('@'));
+  const q = emailQueryBlocked ? undefined : rawQ;
   const rol = parseEnum(sp, 'rol', ROLE_VALUES);
   const page = parsePage(sp);
-  const current = { q, rol, sayfa: firstParam(sp, 'sayfa') };
+  const current = { q: rawQ, rol, sayfa: firstParam(sp, 'sayfa') };
   const basePath = adminHref('/kullanicilar');
 
   let rows: Array<{ id: string; displayName: string; email: string; role: string; createdAt: Date; ownedOrganizer: { name: string } | null }> = [];
   let total = 0;
   let failed = !isDatabaseConfigured();
 
-  if (!failed) {
+  if (!failed && !emailQueryBlocked) {
     try {
       await ensureDbConnection();
       const where: Prisma.UserWhereInput = {
@@ -52,10 +59,19 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
         ...(rol ? { role: rol } : {}),
         ...(q
           ? {
-              OR: [
-                { displayName: { contains: q, mode: 'insensitive' } },
-                { email: { contains: q, mode: 'insensitive' } }
-              ]
+              OR: canSearchEmail
+                ? [
+                    { displayName: { contains: q, mode: 'insensitive' } },
+                    { email: { contains: q, mode: 'insensitive' } }
+                  ]
+                : [
+                    {
+                      AND: [
+                        { displayName: { contains: q, mode: 'insensitive' } },
+                        { NOT: { displayName: { contains: '@' } } }
+                      ]
+                    }
+                  ]
             }
           : {})
       };
@@ -85,15 +101,17 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
         description={
           access.isSuperAdmin
             ? 'Salt okunur liste. Yönetici yetkileri “Yöneticiler ve Yetkiler” ekranından verilir.'
-            : 'Salt okunur liste. E-posta adresleri maskelidir; e-postayla arama yapılabilir.'
+            : canSearchEmail
+              ? 'Salt okunur liste. E-posta adresleri maskelidir; e-postayla arama yapılabilir.'
+              : 'Salt okunur liste. E-posta adresleri maskelidir; arama yalnız görünen ada bakar.'
         }
       />
       <section className="overflow-hidden rounded-[var(--radius-card)] border border-border bg-card shadow-[var(--shadow-sm)]">
         <div className="border-b border-border p-4">
           <AdminListToolbar
             action={basePath}
-            query={q}
-            searchPlaceholder="Ad veya e-posta"
+            query={rawQ}
+            searchPlaceholder={canSearchEmail ? 'Ad veya e-posta' : 'Görünen ad'}
             hasFilters={Boolean(q || rol)}
             selects={[{ name: 'rol', label: 'Rol', value: rol, options: ROLE_VALUES.map((r) => ({ value: r, label: ROLE_LABEL[r] })) }]}
           />
@@ -102,7 +120,18 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
           <p role="alert" className="p-6 text-sm text-[var(--warning-text)]">Kullanıcılar okunamadı.</p>
         ) : rows.length === 0 ? (
           <div className="p-6">
-            <EmptyState size="compact" icon={Users} title="Kullanıcı bulunamadı" description={q || rol ? 'Filtreleri değiştirip tekrar deneyin.' : undefined} />
+            <EmptyState
+              size="compact"
+              icon={Users}
+              title={emailQueryBlocked ? 'E-postayla arama yetkiniz yok' : 'Kullanıcı bulunamadı'}
+              description={
+                emailQueryBlocked
+                  ? 'E-postayla arama kullanıcı yönetimi yetkisi ister. Görünen adla arayabilirsiniz.'
+                  : q || rol
+                    ? 'Filtreleri değiştirip tekrar deneyin.'
+                    : undefined
+              }
+            />
           </div>
         ) : (
           <>

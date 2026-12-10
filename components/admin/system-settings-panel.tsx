@@ -10,9 +10,9 @@ import { CommissionSettingsCard } from '@/components/admin/commission-settings-c
 import { Clock, Info } from 'lucide-react';
 
 const statusStyles: Record<EnvCheckStatus, string> = {
-  ok: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-  warn: 'bg-amber-100 text-amber-800 border-amber-200',
-  fail: 'bg-red-100 text-red-800 border-red-200'
+  ok: 'bg-[var(--bf-success-soft)] text-[var(--success-text)] border-[var(--bf-success)]/30',
+  warn: 'bg-[var(--bf-warning-soft)] text-[var(--warning-text)] border-[var(--bf-warning)]/40',
+  fail: 'bg-[var(--bf-danger-soft)] text-[var(--danger-text)] border-[var(--bf-danger)]/30'
 };
 
 const statusLabels: Record<EnvCheckStatus, string> = {
@@ -34,7 +34,7 @@ export function SystemSettingsPanel({
     <div className="space-y-6">
       <CommissionSettingsCard initialRate={defaultCommissionRate} />
 
-      <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 flex gap-2">
+      <div className="rounded-lg border border-[var(--bf-warning)]/40 bg-[var(--bf-warning-soft)] px-4 py-3 text-sm text-[var(--warning-text)] flex gap-2">
         <Clock className="size-4 shrink-0 mt-0.5" />
         <span>
           Panelden düzenleme <strong>yakında</strong> gelecek. Şimdilik ayarlar
@@ -97,7 +97,7 @@ export function SystemSettingsPanel({
 
       <AdminMaintenancePanel />
 
-      <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-800 flex gap-2">
+      <div className="rounded-lg border border-[var(--bf-info)]/30 bg-[var(--bf-info-soft)] px-4 py-3 text-sm text-[var(--bf-info-text)] flex gap-2">
         <Info className="size-4 shrink-0 mt-0.5" />
         <span>
           Yerel kurulum kontrolü: <code>npm run setup:check</code> — production

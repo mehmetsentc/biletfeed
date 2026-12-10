@@ -1,4 +1,5 @@
 import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
+import { AdminPageHeader } from '@/components/admin/control-center/ui';
 import { getAdminAnalytics } from '@/lib/services/admin-dashboard';
 import {
   getTrafficAnalyticsBundle,
@@ -159,7 +160,7 @@ export default async function AdminAnalyticsPage({ searchParams }: PageProps) {
                     </div>
                     <div className="h-2 rounded-full bg-muted">
                       <div
-                        className="h-2 rounded-full bg-blue-500"
+                        className="h-2 rounded-full bg-[var(--bf-info)]"
                         style={{ width: `${pct}%` }}
                       />
                     </div>
@@ -175,10 +176,7 @@ export default async function AdminAnalyticsPage({ searchParams }: PageProps) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">{t.admin.analyticsPage.title}</h1>
-        <p className="text-muted-foreground">{t.admin.analyticsPage.subtitle}</p>
-      </div>
+      <AdminPageHeader eyebrow="Kontrol Merkezi" title={t.admin.analyticsPage.title} description={t.admin.analyticsPage.subtitle} />
 
       <AnalyticsTabs
         active={tab}

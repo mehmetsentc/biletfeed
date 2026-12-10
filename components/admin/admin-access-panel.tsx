@@ -238,7 +238,7 @@ export function AdminAccessPanel({ initialAdmins }: AdminAccessPanelProps) {
         </div>
       )}
       {success && (
-        <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+        <div className="rounded-lg border border-[var(--bf-success)]/30 bg-[var(--bf-success-soft)] px-4 py-3 text-sm text-[var(--success-text)]">
           {success}
         </div>
       )}
@@ -283,7 +283,7 @@ export function AdminAccessPanel({ initialAdmins }: AdminAccessPanelProps) {
         <h2 className="text-lg font-bold">Mevcut Yöneticiler</h2>
         <div className="overflow-hidden rounded-xl border">
           <table className="w-full text-sm">
-            <thead className="border-b bg-muted/50 text-left">
+            <thead className="border-b border-border bg-[var(--bf-muted-surface)]/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
                 <th className="p-3 font-medium">Kullanıcı</th>
                 <th className="p-3 font-medium">Rol</th>
