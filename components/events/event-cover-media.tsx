@@ -25,7 +25,7 @@ export function EventCoverMedia({
       <CoverImage
         src={src}
         alt={alt}
-        fallbackClassName="relative block aspect-video w-full"
+        fallbackClassName="relative block aspect-video max-h-[min(40vh,360px)] w-full"
         width={width}
         height={height}
         className="mx-auto block aspect-auto h-auto max-h-[min(70vh,760px)] w-full object-contain object-center"
