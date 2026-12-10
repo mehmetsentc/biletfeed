@@ -50,3 +50,37 @@ describe('Token taşıyan bilet sayfalarında Referrer-Policy', () => {
     }
   });
 });
+
+/**
+ * Vercel'de vercel.json `headers` kuralları next.config başlıklarını ezer (staging'de
+ * ölçüldü: next.config no-referrer verse de yanıt strict-origin-when-cross-origin idi).
+ * Bu yüzden token taşıyan yollar vercel.json'da da no-referrer almalı.
+ */
+describe('vercel.json Referrer-Policy', () => {
+  type Rule = { source: string; headers: { key: string; value: string }[] };
+  async function policiesFor(path: string): Promise<string[]> {
+    const { readFileSync } = await import('node:fs');
+    const config = JSON.parse(readFileSync('vercel.json', 'utf8')) as { headers: Rule[] };
+    return config.headers
+      .filter((rule) => new RegExp(`^${rule.source}$`).test(path))
+      .flatMap((rule) => rule.headers.filter((h) => h.key.toLowerCase() === 'referrer-policy'))
+      .map((h) => h.value);
+  }
+
+  it.each([
+    '/bilet/ABCDEF123',
+    '/bilet/ABCDEF123/pdf',
+    '/davetiye/xyz',
+    '/eventjoy/i/xyz',
+    '/biletlerim/abc-123/yazdir'
+  ])('%s yalnız no-referrer alır', async (path) => {
+    expect(await policiesFor(path)).toEqual(['no-referrer']);
+  });
+
+  it.each(['/', '/biletlerim', '/biletlerim/abc-123', '/etkinlik/x', '/feed'])(
+    '%s genel politikayı alır',
+    async (path) => {
+      expect(await policiesFor(path)).toEqual(['strict-origin-when-cross-origin']);
+    }
+  );
+});
