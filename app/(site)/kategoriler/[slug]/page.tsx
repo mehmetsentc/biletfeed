@@ -5,23 +5,24 @@ import { EventCard } from '@/components/events/event-card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { getEventsByCategory, getCategories } from '@/lib/services/events';
 import { createPageMetadata } from '@/lib/seo/metadata';
+import { withFilterRobots, type SearchParamsRecord } from '@/lib/seo/query-robots';
 import { getPreferredCitySlug } from '@/lib/location/city-preference.server';
 
 interface Props {
   params: Promise<{ slug: string }>;
 }
 
-export async function generateMetadata({ params }: Props) {
+export async function generateMetadata({ params, searchParams }: Props & { searchParams: Promise<SearchParamsRecord> }) {
   const { slug } = await params;
   const categories = await getCategories();
   const cat = categories.find((c) => c.slug === slug);
   const name = cat?.name || 'Kategori';
-  return createPageMetadata({
+  return withFilterRobots(createPageMetadata({
     title: name,
     description: `Türkiye genelindeki ${name.toLowerCase()} etkinliklerini keşfedin ve bilet alın. BiletFeed ile en güncel ${name.toLowerCase()} etkinliklerini takip edin.`,
     path: `/kategoriler/${slug}`,
     keywords: [name.toLowerCase(), `${name.toLowerCase()} bilet`, `${name.toLowerCase()} etkinlik`, 'bilet al']
-  });
+  }), await searchParams);
 }
 
 export default async function CategoryDetailPage({ params }: Props) {

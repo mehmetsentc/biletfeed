@@ -2,6 +2,7 @@ import { FeedGridClient } from '@/components/feed/feed-grid-client';
 import { FeedCategoryChips } from '@/components/feed/feed-category-chips';
 import { FeedCategorySideMenu } from '@/components/feed/feed-category-side-menu';
 import { createFeedListMetadata } from '@/lib/seo/feed-metadata';
+import { withFilterRobots } from '@/lib/seo/query-robots';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { FeedStoryRow } from '@/components/feed/feed-story-row';
@@ -21,10 +22,8 @@ import { getSelectedCityNameOrNull } from '@/lib/location/city-preference.server
 const CURSOR_RE = /^[0-9a-f-]{36}$/i;
 
 export async function generateMetadata({ searchParams }: Props): Promise<Metadata> {
-  const { devam } = await searchParams;
-  const base = createFeedListMetadata();
-  // Devam sayfaları (JS'siz sayfalama) dizine girmez; kanonik /feed kalır.
-  return devam ? { ...base, robots: { index: false, follow: true } } : base;
+  // Kategori ve devam (JS'siz sayfalama) görünümleri dizine girmez; kanonik /feed kalır.
+  return withFilterRobots(createFeedListMetadata(), await searchParams);
 }
 
 export const revalidate = 0;

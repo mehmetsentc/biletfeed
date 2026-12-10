@@ -1,6 +1,7 @@
 import { Suspense } from 'react';
 import { cookies } from 'next/headers';
 import { createPageMetadata } from '@/lib/seo/metadata';
+import { withFilterRobots, type SearchParamsRecord } from '@/lib/seo/query-robots';
 import { JsonLd } from '@/lib/seo/json-ld';
 import { buildItemListSchema } from '@/lib/seo/schemas';
 import { siteConfig } from '@/lib/config/site';
@@ -11,7 +12,7 @@ import { CityEventsSeoSection } from '@/components/seo/city-events-seo-section';
 import { CITY_COOKIE_NAME } from '@/lib/location/city-preference';
 import { isSupportedCitySlug } from '@/lib/location/cities';
 
-export const metadata = createPageMetadata({
+const baseMetadata = createPageMetadata({
   title: 'Etkinlikler',
   description:
     'İstanbul, Ankara, İzmir ve tüm Türkiye genelindeki konser, festival, tiyatro, stand-up ve spor etkinliklerini keşfedin. BiletFeed ile etkinlik biletinizi hemen alın.',
@@ -27,6 +28,10 @@ export const metadata = createPageMetadata({
     'türkiye etkinlik'
   ]
 });
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<SearchParamsRecord> }) {
+  return withFilterRobots(baseMetadata, await searchParams);
+}
 
 /** Scraper sonrası liste güncellensin */
 export const revalidate = 300;

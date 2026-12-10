@@ -4,19 +4,20 @@ import { EventCard } from '@/components/events/event-card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { getEventsByCity, getCities } from '@/lib/services/events';
 import { createPageMetadata } from '@/lib/seo/metadata';
+import { withFilterRobots, type SearchParamsRecord } from '@/lib/seo/query-robots';
 
 interface Props {
   params: Promise<{ slug: string }>;
 }
 
-export async function generateMetadata({ params }: Props) {
+export async function generateMetadata({ params, searchParams }: Props & { searchParams: Promise<SearchParamsRecord> }) {
   const { slug } = await params;
   const cities = await getCities();
   const city = cities.find((c) => c.slug === slug);
-  return createPageMetadata({
+  return withFilterRobots(createPageMetadata({
     title: city?.name || 'Şehir',
     path: `/sehirler/${slug}`
-  });
+  }), await searchParams);
 }
 
 export default async function CityDetailPage({ params }: Props) {
