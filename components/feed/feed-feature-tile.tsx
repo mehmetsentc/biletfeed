@@ -1,14 +1,26 @@
 import { FeedCoverImage } from '@/components/feed/feed-cover-image';
 import { FeedCardMeta } from '@/components/feed/feed-card-meta';
 import Link from 'next/link';
+import { Play } from 'lucide-react';
 import { feedBadgeClass, feedStoryShortLabel, isMissingFeedCoverImage } from '@/lib/feed/constants';
 import type { FeedPostCard } from '@/lib/feed/types';
 import { cn } from '@/lib/utils';
 
-/** İkincil öne çıkan: görsel üstte, metin altta (overlay yok). */
-export function FeedFeatureTile({ post }: { post: FeedPostCard }) {
+/**
+ * Standart kart: görsel üstte, metin altta (overlay yok).
+ * `variant="video"`: video içerikli haber (oynatıcı detayda, tıklayınca yüklenir).
+ * `variant="compact"`: raflarda dar kart (özet yok).
+ */
+export function FeedFeatureTile({
+  post,
+  variant = 'standard'
+}: {
+  post: FeedPostCard;
+  variant?: 'standard' | 'video' | 'compact';
+}) {
   const label = feedStoryShortLabel(post.categorySlug, post.categoryName, post.contentType);
-  const summary = post.summary?.trim();
+  const summary = variant === 'compact' ? '' : post.summary?.trim();
+  const showVideo = post.hasVideo || variant === 'video';
   const hasCover = !isMissingFeedCoverImage(post.coverImage);
 
   return (
@@ -20,11 +32,17 @@ export function FeedFeatureTile({ post }: { post: FeedPostCard }) {
         <div className="relative aspect-[16/10] overflow-hidden">
           <FeedCoverImage
             src={post.coverImage}
-            alt={post.title}
+            alt=""
             fill
             className="object-cover transition duration-500 group-hover:scale-[1.03]"
-            sizes="(max-width: 768px) 100vw, 33vw"
+            sizes={variant === 'standard' ? '(max-width: 768px) 100vw, 33vw' : '(max-width: 768px) 75vw, 25vw'}
           />
+          {showVideo ? (
+            <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-semibold text-white">
+              <Play className="size-3 fill-current" aria-hidden />
+              Video
+            </span>
+          ) : null}
         </div>
       ) : (
         <div className="h-12 border-b border-border bg-muted/50" aria-hidden />

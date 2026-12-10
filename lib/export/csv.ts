@@ -27,6 +27,15 @@ export function formatDateTimeTr(date: Date | null | undefined): string {
   }).format(date);
 }
 
+/**
+ * Kullanıcı girdili metin hücreleri için CSV formül enjeksiyonu koruması:
+ * = + - @ sekme/CR ile başlayan değer Excel/Sheets'te formül olarak çalışmasın
+ * diye başına ' eklenir (OWASP önerisi). Sayısal/tutar sütunlarında KULLANMAYIN.
+ */
+export function csvSafeText(value: string): string {
+  return /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+}
+
 export function buildCsv(rows: string[][]): string {
   const content = rows
     .map((row) => row.map((cell) => csvEscape(cell)).join(CSV_DELIMITER))
@@ -112,14 +121,14 @@ export function buildTicketDetailRow(
 
   return [
     ticket.ticketCode,
-    ...(includeEvent ? [ticket.event?.title ?? ''] : []),
-    ticket.ticketType.name,
-    ticket.attendeeName?.trim() || ticket.user.displayName,
-    ticket.attendeeEmail || ticket.user.email,
-    ticket.attendeePhone ?? ticket.invitation?.guestPhone ?? '',
+    ...(includeEvent ? [csvSafeText(ticket.event?.title ?? '')] : []),
+    csvSafeText(ticket.ticketType.name),
+    csvSafeText(ticket.attendeeName?.trim() || ticket.user.displayName),
+    csvSafeText(ticket.attendeeEmail || ticket.user.email),
+    csvSafeText(ticket.attendeePhone ?? ticket.invitation?.guestPhone ?? ''),
     ticket.orderId,
-    couponCode,
-    couponLabel,
+    csvSafeText(couponCode),
+    csvSafeText(couponLabel),
     formatDateTimeTr(purchaseDate),
     ticketStatusLabel(ticket.status),
     yesNo(checkedIn),

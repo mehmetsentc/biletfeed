@@ -86,11 +86,11 @@ type RunReport = {
 
 const LICENSE_TONE: Record<License, string> = {
   owned: 'bg-[#D9F61A] text-black',
-  licensed: 'bg-emerald-600 text-white',
-  press_release: 'bg-emerald-600/80 text-white',
-  facts_only: 'bg-sky-700 text-white',
+  licensed: 'bg-[var(--bf-success)] text-white',
+  press_release: 'bg-[var(--bf-success)]/80 text-white',
+  facts_only: 'bg-[var(--bf-info)] text-white',
   unverified: 'bg-muted text-foreground',
-  not_permitted: 'bg-red-600 text-white'
+  not_permitted: 'bg-[var(--bf-danger)] text-white'
 };
 
 function fmtDate(v: string | null | undefined): string {
@@ -191,7 +191,7 @@ export function FeedSourcesCenter() {
   }
 
   if (!data) {
-    return error ? <p className="text-sm text-red-600">{error}</p> : <p className="text-sm text-muted-foreground">Yükleniyor…</p>;
+    return error ? <p className="text-sm text-[var(--danger-text)]">{error}</p> : <p className="text-sm text-muted-foreground">Yükleniyor…</p>;
   }
 
   const today = data.ledger[0];
@@ -201,18 +201,18 @@ export function FeedSourcesCenter() {
     <div className="space-y-8" data-testid="feed-sources-center">
       <div className="flex flex-wrap gap-3 text-sm">
         <Link href={adminHref('/feed')} className="underline underline-offset-2">← Feed yönetimi</Link>
-        <span className={cn('rounded-full px-3 py-0.5 text-xs font-semibold', data.autoPublish.enabled ? 'bg-amber-500 text-black' : 'bg-muted')}>
+        <span className={cn('rounded-full px-3 py-0.5 text-xs font-semibold', data.autoPublish.enabled ? 'bg-[var(--bf-warning)] text-black' : 'bg-muted')}>
           Otomatik yayın: {data.autoPublish.enabled ? 'AÇIK' : 'KAPALI'} — {data.autoPublish.reason}
         </span>
         {data.writesBlocked && (
-          <span className="rounded-full bg-amber-100 px-3 py-0.5 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+          <span className="rounded-full bg-[var(--bf-warning-soft)] px-3 py-0.5 text-xs text-[var(--warning-text)] ">
             Preview salt okunur: yalnızca test ve dry-run çalışır
           </span>
         )}
       </div>
 
       {error && (
-        <div className="rounded-lg border border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+        <div className="rounded-lg border border-[var(--bf-warning)]/40 bg-[var(--bf-warning-soft)] px-4 py-3 text-sm text-[var(--warning-text)] ">
           {error}
         </div>
       )}
@@ -287,7 +287,7 @@ export function FeedSourcesCenter() {
                       <span className={cn('rounded-full px-2 py-0.5 text-[11px] font-semibold', LICENSE_TONE[s.license])}>
                         {data.licenses.find((l) => l.id === s.license)?.label ?? s.license}
                       </span>
-                      <span className={cn('rounded-full px-2 py-0.5 text-[11px]', s.active ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200' : 'bg-muted')}>
+                      <span className={cn('rounded-full px-2 py-0.5 text-[11px]', s.active ? 'bg-[var(--bf-success-soft)] text-[var(--success-text)]  ' : 'bg-muted')}>
                         {s.active ? 'Etkin' : 'Durdurulmuş'}
                       </span>
                       <span className="text-[11px] text-muted-foreground">{s.kind} · {s.lang}</span>
@@ -337,7 +337,7 @@ export function FeedSourcesCenter() {
                           className={cn(
                             'rounded-full border px-2 py-0.5 text-[11px] transition-colors disabled:cursor-not-allowed disabled:opacity-70',
                             on
-                              ? 'border-emerald-600 bg-emerald-50 text-emerald-900 dark:border-emerald-500 dark:bg-emerald-950 dark:text-emerald-200'
+                              ? 'border-[var(--bf-success)]/30 bg-[var(--bf-success-soft)] text-[var(--success-text)]   '
                               : 'border-border bg-background text-muted-foreground'
                           )}
                         >
@@ -389,7 +389,7 @@ export function FeedSourcesCenter() {
                       {rep.report.enqueued} kuyruğa
                       {rep.report.signalOnly ? ' · yalnızca sinyal (otomatik taslak yok)' : ''}
                     </p>
-                    {rep.report.error && <p className="mt-1 text-red-600">{rep.report.error}</p>}
+                    {rep.report.error && <p className="mt-1 text-[var(--danger-text)]">{rep.report.error}</p>}
                     <ul className="mt-2 space-y-1">
                       {rep.report.sample.map((it) => (
                         <li key={it.url} className="truncate">

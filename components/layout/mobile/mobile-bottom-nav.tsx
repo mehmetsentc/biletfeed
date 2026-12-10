@@ -58,6 +58,7 @@ export function MobileBottomNav() {
 
   return (
     <nav
+      aria-label="Alt menü"
       className={cn(
         'z-50 border-t border-[var(--header-border)] bg-[var(--header-bg-solid)]',
         'pb-[env(safe-area-inset-bottom)]',
@@ -72,6 +73,7 @@ export function MobileBottomNav() {
             <Link
               key={item.href}
               href={href}
+              aria-current={active ? 'page' : undefined}
               className={cn(
                 'flex min-w-0 flex-1 flex-col items-center gap-1 rounded-xl px-1 py-1.5',
                 'text-[10px] font-semibold transition-colors duration-200',
@@ -81,6 +83,7 @@ export function MobileBottomNav() {
               )}
             >
               <item.icon
+                aria-hidden
                 className={cn('size-5', active && 'stroke-[2.5]')}
                 strokeWidth={active ? 2.5 : 2}
               />

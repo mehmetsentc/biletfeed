@@ -13,6 +13,8 @@ interface FavoriteButtonProps {
   /** Initial active state (from server) */
   initialActive?: boolean;
   variant?: 'overlay' | 'outline';
+  /** Sunucu yeni durumu onayladıktan sonra çağrılır. */
+  onActiveChange?: (active: boolean) => void;
 }
 
 export function FavoriteButton({
@@ -20,7 +22,8 @@ export function FavoriteButton({
   icon = 'heart',
   eventId,
   initialActive = false,
-  variant = 'overlay'
+  variant = 'overlay',
+  onActiveChange
 }: FavoriteButtonProps) {
   const t = useTranslations();
   const Icon = icon === 'star' ? Star : Heart;
@@ -67,12 +70,13 @@ export function FavoriteButton({
 
       const data = await res.json() as { active: boolean };
       setActive(data.active);
+      onActiveChange?.(data.active);
     } catch {
       setActive(prev);
     } finally {
       setLoading(false);
     }
-  }, [eventId, active, loading]);
+  }, [eventId, active, loading, onActiveChange]);
 
   return (
     <button

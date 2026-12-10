@@ -91,9 +91,9 @@ export const FEED_CATEGORY_BADGE_COLORS: Record<string, string> = {
   'konser-haberleri': 'bg-rose-600 text-white',
   'festival-haberleri': 'bg-purple-600 text-white',
   'muzik-haberleri': 'bg-indigo-600 text-white',
-  'eglence-haberleri': 'bg-amber-600 text-white',
+  'eglence-haberleri': 'bg-amber-700 text-white',
   'etkinlik-duyurulari': 'bg-primary text-[var(--bf-neon-on)]',
-  'trend-hikayeler': 'bg-emerald-600 text-white'
+  'trend-hikayeler': 'bg-emerald-700 text-white'
 };
 
 export const FEED_TYPE_BADGE_COLORS: Partial<Record<FeedPostType, string>> = {
@@ -101,10 +101,10 @@ export const FEED_TYPE_BADGE_COLORS: Partial<Record<FeedPostType, string>> = {
   festival_news: 'bg-purple-600 text-white',
   music_news: 'bg-indigo-600 text-white',
   artist_news: 'bg-violet-600 text-white',
-  entertainment_news: 'bg-amber-600 text-white',
-  event_announcement: 'bg-sky-600 text-white',
-  ticket_alert: 'bg-orange-600 text-white',
-  trending_story: 'bg-emerald-600 text-white'
+  entertainment_news: 'bg-amber-700 text-white',
+  event_announcement: 'bg-sky-700 text-white',
+  ticket_alert: 'bg-orange-700 text-white',
+  trending_story: 'bg-emerald-700 text-white'
 };
 
 export const FEED_CATEGORY_BADGE_FALLBACK = 'bg-zinc-700 text-white';

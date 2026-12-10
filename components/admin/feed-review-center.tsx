@@ -226,8 +226,8 @@ export function FeedReviewCenter({ categories }: { categories: Array<{ id: strin
         </p>
       </div>
 
-      {error && <div className="rounded-lg border border-amber-400 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">{error}</div>}
-      {info && <div className="rounded-lg border border-emerald-400/60 bg-emerald-50 px-3 py-2 text-sm text-emerald-900 dark:border-emerald-900/40 dark:bg-emerald-950/30 dark:text-emerald-200">{info}</div>}
+      {error && <div className="rounded-lg border border-[var(--bf-warning)]/40 bg-[var(--bf-warning-soft)] px-3 py-2 text-sm text-[var(--warning-text)] ">{error}</div>}
+      {info && <div className="rounded-lg border border-[var(--bf-success)]/30 bg-[var(--bf-success-soft)] px-3 py-2 text-sm text-[var(--success-text)] ">{info}</div>}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[
@@ -245,10 +245,10 @@ export function FeedReviewCenter({ categories }: { categories: Array<{ id: strin
 
       <div className="space-y-3 rounded-lg border border-border bg-background p-3">
         <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-2 text-sm">
+          <label className="flex min-w-0 max-w-full items-center gap-2 text-sm">
             <span>Grup</span>
             <select
-              className="rounded border border-border bg-background px-2 py-1"
+              className="min-w-0 max-w-full truncate rounded border border-border bg-background px-2 py-1"
               value={groupKey}
               data-testid="recovery-group"
               onChange={(e) => {
@@ -307,7 +307,7 @@ export function FeedReviewCenter({ categories }: { categories: Array<{ id: strin
               </details>
             )}
             {plan.counts.unpublish > 0 && (
-              <div className="space-y-2 rounded border border-amber-400/60 p-2">
+              <div className="space-y-2 rounded border border-[var(--bf-warning)]/40 p-2">
                 <label className="block text-xs font-semibold" htmlFor="recovery-confirm">
                   {plan.counts.unpublish} haberi yayından kaldırıp incelemeye almak için yazın: <code>{confirmPhrase}</code>
                 </label>
@@ -327,7 +327,7 @@ export function FeedReviewCenter({ categories }: { categories: Array<{ id: strin
         )}
       </div>
 
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4" role="group" aria-label="İnceleme filtreleri">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4 [&>*]:w-full [&>*]:min-w-0" role="group" aria-label="İnceleme filtreleri">
         <select aria-label="İnceleme sınıfı" className="h-10 rounded-md border border-border bg-background px-2 text-sm" value={filters.review} onChange={(e) => setFilters((f) => ({ ...f, review: e.target.value }))}>
           {REVIEW_FILTERS.map((f) => (
             <option key={f.value} value={f.value}>{f.label}</option>

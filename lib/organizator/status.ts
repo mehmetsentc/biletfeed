@@ -12,3 +12,15 @@ export function eventStatusLabel(
   if (status === 'completed') return 'Tamamlandı';
   return status;
 }
+
+/** Panel durum rozeti tonu — components/ui/badge varyantlarıyla eşleşir (AA kontrastlı). */
+export type EventStatusTone = 'success' | 'warning' | 'destructive' | 'soldOut' | 'secondary';
+
+export function eventStatusTone(status: EventStatus, endDate: Date, now: Date = new Date()): EventStatusTone {
+  if (status === 'cancelled') return 'destructive';
+  if (status === 'draft') return 'secondary';
+  if (status === 'pending') return 'warning';
+  if (endDate < now || status === 'completed') return 'soldOut';
+  if (status === 'published') return 'success';
+  return 'secondary';
+}

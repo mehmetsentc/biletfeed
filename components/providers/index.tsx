@@ -8,6 +8,7 @@ import { LocaleProvider } from './locale-provider';
 import { AuthSessionSync } from '@/components/auth/auth-session-sync';
 import { NotificationPrefsSync } from '@/components/notifications/notification-prefs-sync';
 import { CartProvider } from '@/components/providers/cart-provider';
+import { Toaster } from '@/components/ui/toaster';
 import type { AppLocale } from '@/lib/i18n/locale';
 
 export function Providers({
@@ -30,6 +31,7 @@ export function Providers({
           </CookieConsentProvider>
         </AuthProvider>
       </LocaleProvider>
+      <Toaster />
     </ThemeProvider>
   );
 }

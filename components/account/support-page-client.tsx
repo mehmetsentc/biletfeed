@@ -1,198 +1,190 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown } from 'lucide-react';
-import { AccountProfileTabs } from '@/components/account/account-profile-tabs';
+import { useRef, useState } from 'react';
+import Link from 'next/link';
+import { CheckCircle2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
 import { useAuth } from '@/components/providers/auth-provider';
-import { useTranslations } from '@/components/providers';
-import { type SupportCategory } from '@/lib/support/subjects';
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 import { cn } from '@/lib/utils';
 
-import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 const MAX_LENGTH = 1000;
+const MIN_LENGTH = 10;
 
-export function SupportPageClient() {
-  const t = useTranslations();
+export type SupportOrderOption = { shortId: string; title: string };
+
+const CATEGORIES = [
+  { value: 'refund', label: 'İade / iptal', description: 'Bilet iadesi veya etkinlik iptaliyle ilgili' },
+  { value: 'other', label: 'Diğer', description: 'Hesap, bilet, giriş veya başka bir konu' }
+] as const;
+
+/**
+ * Destek talebi — mevcut `POST /api/support` (kategori + metin). Sipariş
+ * referansı ayrı bir alan olmadığından, seçilirse metnin başına eklenir;
+ * seçenekler yalnız kullanıcının kendi siparişleridir. Başarı yalnız sunucu
+ * talep kaydını döndürdüğünde gösterilir; çift gönderim engellenir.
+ */
+export function SupportPageClient({ orders }: { orders: SupportOrderOption[] }) {
   const { isConfigured } = useAuth();
-  const [category, setCategory] = useState<SupportCategory>('other');
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [category, setCategory] = useState<'refund' | 'other'>('other');
+  const [orderRef, setOrderRef] = useState('');
   const [body, setBody] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
-  const [success, setSuccess] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const [createdRef, setCreatedRef] = useState<string | null>(null);
+  const inFlight = useRef(false);
 
-  const subjectOptions = useMemo(
-    () =>
-      [
-        {
-          value: 'refund' as const,
-          label: t.account.supportSubjectRefund,
-          description: t.account.supportSubjectRefundDesc
-        },
-        {
-          value: 'other' as const,
-          label: t.account.supportSubjectOther,
-          description: t.account.supportSubjectOtherDesc
-        }
-      ] as const,
-    [t]
-  );
+  const prefix = orderRef ? `[Sipariş ${orderRef}] ` : '';
+  const room = MAX_LENGTH - prefix.length;
+  const tooShort = body.trim().length < MIN_LENGTH;
 
-  const selected =
-    subjectOptions.find((option) => option.value === category) ??
-    subjectOptions[1];
-
-  useEffect(() => {
-    function handleClick(event: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) {
-        setMenuOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, []);
-
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function submit() {
+    if (inFlight.current) return;
     setError('');
-
-    if (body.trim().length < 10) {
-      setError(t.account.supportMessageMinLength);
+    if (tooShort) {
+      setError(`Mesajınız en az ${MIN_LENGTH} karakter olmalı.`);
       return;
     }
-
+    if (!isConfigured) {
+      setError('Destek sistemi şu an kullanılamıyor. Talebiniz gönderilmedi.');
+      return;
+    }
+    inFlight.current = true;
     setSubmitting(true);
     try {
-      if (isConfigured) {
-        const res = await fetch('/api/support', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ category, body: body.trim() })
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || t.account.supportSendFailed);
-        }
-      }
-
-      setSuccess(true);
+      const res = await fetch('/api/support', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ category, body: `${prefix}${body.trim()}`.slice(0, MAX_LENGTH) })
+      });
+      const data = (await res.json().catch(() => ({}))) as { ticket?: { id: string }; error?: string };
+      if (!res.ok || !data.ticket?.id) throw new Error(data.error || 'Destek talebi gönderilemedi');
+      setCreatedRef(data.ticket.id.slice(0, 8).toUpperCase());
       setBody('');
+      setOrderRef('');
       setCategory('other');
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : t.account.supportSendFailed
-      );
+    } catch (e) {
+      setError(`${e instanceof Error ? e.message : 'Destek talebi gönderilemedi'}. Talebiniz kaydedilmedi; tekrar deneyebilirsiniz.`);
     } finally {
+      inFlight.current = false;
       setSubmitting(false);
     }
   }
 
-  return (
-    <div className="max-w-3xl">
-      <AccountProfileTabs />
-
-      <section className="mt-2 overflow-hidden rounded-2xl border border-border bg-card">
-        <div className="border-b border-border px-5 py-5 md:px-6">
-          <h1 className="text-xl font-bold tracking-tight">{t.account.support}</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t.account.supportSubtitle}
-          </p>
-        </div>
-
-        <form {...SAFE_FORM_PROPS} onSubmit={handleSubmit} className="space-y-6 px-5 py-6 md:px-6 md:py-8">
-          <div ref={menuRef} className="space-y-2">
-            <label className="text-sm font-medium text-foreground">
-              {t.account.supportSubject}
-            </label>
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => setMenuOpen((open) => !open)}
-                className="flex w-full items-center justify-between rounded-xl bg-muted/70 px-4 py-3.5 text-left text-sm ring-1 ring-border/60 transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-              >
-                <span>
-                  <span className="font-medium">{selected.label}</span>
-                  <span className="mt-0.5 block text-xs text-muted-foreground">
-                    {selected.description}
-                  </span>
-                </span>
-                <ChevronDown
-                  className={cn(
-                    'size-4 shrink-0 text-muted-foreground transition-transform',
-                    menuOpen && 'rotate-180'
-                  )}
-                />
-              </button>
-
-              {menuOpen && (
-                <div className="absolute z-20 mt-2 w-full overflow-hidden rounded-xl border border-border bg-card shadow-lg">
-                  {subjectOptions.map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      onClick={() => {
-                        setCategory(option.value);
-                        setMenuOpen(false);
-                      }}
-                      className="flex w-full items-start justify-between gap-3 px-4 py-3 text-left text-sm transition-colors hover:bg-muted"
-                    >
-                      <span>
-                        <span className="font-medium">{option.label}</span>
-                        <span className="mt-0.5 block text-xs text-muted-foreground">
-                          {option.description}
-                        </span>
-                      </span>
-                      {category === option.value && (
-                        <Check className="mt-0.5 size-4 shrink-0 text-[var(--bf-accent-ink)]" />
-                      )}
-                    </button>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <textarea
-              value={body}
-              onChange={(e) => setBody(e.target.value.slice(0, MAX_LENGTH))}
-              rows={8}
-              placeholder={t.account.supportPlaceholder}
-              className="w-full resize-none rounded-xl border-0 bg-muted/70 px-4 py-3 text-sm ring-1 ring-border/60 outline-none placeholder:text-muted-foreground focus:bg-background focus:ring-2 focus:ring-primary/40"
-            />
-            <div className="flex items-center justify-between gap-4 text-xs text-muted-foreground">
-              <span>{t.account.supportDetailHint}</span>
-              <span>
-                {body.length}/{MAX_LENGTH}
-              </span>
-            </div>
-          </div>
-
-          {error && (
-            <p className="rounded-xl bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </p>
-          )}
-
-          {success && (
-            <p className="rounded-xl bg-primary/10 px-4 py-3 text-sm text-[var(--bf-accent-ink)]">
-              {t.account.supportSuccess}
-            </p>
-          )}
-
-          <Button
-            type="submit"
-            disabled={submitting || success}
-            className="h-12 w-full rounded-full text-base font-semibold"
-          >
-            <Check className="size-4" />
-            {submitting ? t.account.sending : t.account.sendSupport}
-          </Button>
-        </form>
+  if (createdRef) {
+    return (
+      <section role="status" className="rounded-[var(--radius-card)] border border-border bg-card p-6 shadow-[var(--shadow-sm)]">
+        <CheckCircle2 className="size-8 text-[var(--success-text)]" aria-hidden />
+        <h2 className="mt-3 text-lg font-semibold">Talebiniz alındı</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Talep numaranız <span className="font-mono font-semibold text-foreground">{createdRef}</span>. Yanıtımız hesabınızdaki
+          e-posta adresine gelir.
+        </p>
+        <Button variant="outline" className="mt-4 min-h-11" onClick={() => setCreatedRef(null)}>
+          Yeni talep oluştur
+        </Button>
       </section>
-    </div>
+    );
+  }
+
+  return (
+    <form
+      {...SAFE_FORM_PROPS}
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+      className="space-y-6 rounded-[var(--radius-card)] border border-border bg-card p-5 shadow-[var(--shadow-sm)] md:p-6"
+    >
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-medium">Konu</legend>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {CATEGORIES.map((c) => (
+            <label
+              key={c.value}
+              className={cn(
+                'flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm has-[:focus-visible]:shadow-[var(--shadow-focus)]',
+                category === c.value ? 'border-foreground bg-[var(--bf-muted-surface)]' : 'border-border'
+              )}
+            >
+              <input
+                type="radio"
+                name="category"
+                value={c.value}
+                checked={category === c.value}
+                onChange={() => setCategory(c.value)}
+                className="mt-0.5 size-4 accent-current"
+              />
+              <span>
+                <span className="block font-medium">{c.label}</span>
+                <span className="block text-xs text-muted-foreground">{c.description}</span>
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      {orders.length > 0 && (
+        <div className="space-y-2">
+          <Label htmlFor="support-order">İlgili sipariş (isteğe bağlı)</Label>
+          <select
+            id="support-order"
+            name="orderRef"
+            value={orderRef}
+            onChange={(e) => setOrderRef(e.target.value)}
+            className="h-11 w-full rounded-xl border border-border bg-background px-3 text-base md:text-sm"
+          >
+            <option value="">Sipariş seçilmedi</option>
+            {orders.map((o) => (
+              <option key={o.shortId} value={o.shortId}>
+                {o.shortId} — {o.title}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
+      <div className="space-y-2">
+        <Label htmlFor="support-body">Mesajınız</Label>
+        <textarea
+          id="support-body"
+          name="body"
+          value={body}
+          onChange={(e) => {
+            setBody(e.target.value.slice(0, room));
+            setError('');
+          }}
+          rows={7}
+          aria-describedby="support-body-hint"
+          aria-invalid={Boolean(error) && tooShort}
+          placeholder="Sorununuzu kısaca anlatın. Kart veya şifre bilgisi yazmayın."
+          className="w-full resize-y rounded-xl border border-border bg-background px-4 py-3 text-base outline-none placeholder:text-muted-foreground focus-visible:shadow-[var(--shadow-focus)] md:text-sm"
+        />
+        <div id="support-body-hint" className="flex justify-between gap-4 text-xs text-muted-foreground">
+          <span>En az {MIN_LENGTH} karakter.</span>
+          <span className="tabular-nums">
+            {body.length}/{room}
+          </span>
+        </div>
+      </div>
+
+      {error && (
+        <p role="alert" className="rounded-xl bg-[var(--bf-danger-soft)] px-4 py-3 text-sm text-[var(--danger-text)]">
+          {error}
+        </p>
+      )}
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <Button type="submit" disabled={submitting} className="min-h-12 rounded-full px-8 font-semibold">
+          {submitting ? 'Gönderiliyor…' : 'Talebi gönder'}
+        </Button>
+        <Link href="/yardim" className="text-sm font-semibold text-[var(--bf-text-link)] hover:underline">
+          Önce yardım sayfalarına bakın →
+        </Link>
+      </div>
+    </form>
   );
 }

@@ -26,7 +26,7 @@ const LOGO_ASPECT = 480 / 177;
 function resolveLogoSrc(variant: 'on-dark' | 'on-light'): string {
   return variant === 'on-dark'
     ? brandAssetUrl(brandLogos.forDarkSurface)
-    : brandAssetUrl(brandLogos.forLightSurface);
+    : brandAssetUrl(brandLogos.forLightSurfaceUi);
 }
 
 export function Logo({

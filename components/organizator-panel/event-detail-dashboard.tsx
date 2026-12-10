@@ -32,7 +32,8 @@ import {
   formatEventDate,
   formatEventTime
 } from '@/lib/data/mock-events';
-import { eventStatusLabel } from '@/lib/organizator/status';
+import { eventStatusLabel, eventStatusTone } from '@/lib/organizator/status';
+import { getTicketTypeState } from '@/lib/organizator/ticket-type-state';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
@@ -484,16 +485,7 @@ export function EventDetailDashboard({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="secondary">{event.category}</Badge>
-              <Badge
-                className={cn(
-                  statusLabel === 'Yayında' && 'bg-emerald-50 text-emerald-700',
-                  (statusLabel === 'Eski Etkinlik' || statusLabel === 'Tamamlandı') &&
-                    'bg-muted text-muted-foreground',
-                  statusLabel === 'Taslak' && 'bg-slate-100 text-slate-600',
-                  statusLabel === 'Onay Bekliyor' && 'bg-amber-50 text-amber-800',
-                  statusLabel === 'İptal' && 'bg-red-50 text-red-700'
-                )}
-              >
+              <Badge variant={eventStatusTone(event.status, endDate)} size="lg">
                 {statusLabel}
               </Badge>
             </div>
@@ -526,10 +518,10 @@ export function EventDetailDashboard({
         <div
           className={cn(
             'rounded-[var(--radius-card)] border px-5 py-4 text-sm',
-            alertMessage.tone === 'past' && 'border-amber-200 bg-amber-50 text-amber-950',
-            alertMessage.tone === 'cancelled' && 'border-red-200 bg-red-50 text-red-900',
-            alertMessage.tone === 'draft' && 'border-slate-200 bg-slate-50 text-slate-800',
-            alertMessage.tone === 'pending' && 'border-amber-200 bg-amber-50 text-amber-950',
+            alertMessage.tone === 'past' && 'border-[var(--bf-warning)]/30 bg-[var(--bf-warning-soft)] text-[var(--bf-warning-text)]',
+            alertMessage.tone === 'cancelled' && 'border-[var(--bf-danger)]/30 bg-[var(--bf-danger-soft)] text-[var(--bf-danger-text)]',
+            alertMessage.tone === 'draft' && 'border-border bg-[var(--bf-muted-surface)] text-foreground',
+            alertMessage.tone === 'pending' && 'border-[var(--bf-warning)]/30 bg-[var(--bf-warning-soft)] text-[var(--bf-warning-text)]',
             alertMessage.tone === 'upcoming' && 'border-primary/20 bg-primary/5 text-foreground'
           )}
         >
@@ -835,7 +827,7 @@ export function EventDetailDashboard({
               </div>
             )}
             {transferSuccess && (
-              <p className="text-xs text-green-600 font-medium">{transferSuccess}</p>
+              <p className="text-xs text-[var(--bf-success-text)] font-medium">{transferSuccess}</p>
             )}
 
             {status !== 'cancelled' && !isPast && (
@@ -997,99 +989,119 @@ export function EventDetailDashboard({
         }))}
       />
 
-      {/* Kategori tablosu */}
-      <section className="overflow-hidden rounded-[var(--radius-card)] border border-border bg-card shadow-[var(--shadow-sm)]">
-        <div className="border-b border-border bg-muted/30 px-5 py-3">
-          <h2 className="font-semibold text-foreground">Kategori bilgileri</h2>
+      {/* Bilet türleri ve kontenjan */}
+      <section
+        aria-labelledby="ticket-types-title"
+        className="overflow-hidden rounded-[var(--radius-card)] border border-border bg-card"
+      >
+        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-5 py-4">
+          <div>
+            <h2 id="ticket-types-title" className="font-semibold text-foreground">
+              Bilet türleri ve kontenjan
+            </h2>
+            <p className="mt-0.5 text-sm text-muted-foreground">
+              Kapasite satılan adedin altına düşürülemez; satışı olan tür silinemez.
+            </p>
+          </div>
+          <Link
+            href={`/organizator-panel/etkinlik/${event.id}/duzenle`}
+            className="inline-flex min-h-10 items-center rounded-md border border-border px-3 text-sm font-medium outline-none hover:bg-[var(--bf-muted-surface)] focus-visible:shadow-[var(--shadow-focus)]"
+          >
+            Bilet türlerini düzenle
+          </Link>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[720px] text-sm">
-            <thead>
-              <tr className="border-b text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                <th className="px-5 py-3">Kategori adı</th>
-                <th className="px-5 py-3">Başlangıç tarihi</th>
-                <th className="px-5 py-3">Kapasite</th>
-                <th className="px-5 py-3">Doluluk</th>
-                <th className="px-5 py-3">Durum</th>
-                <th className="px-5 py-3">Tükendi / satışa kapat</th>
-                <th className="px-5 py-3">Tükenmek üzere</th>
-                <th className="px-5 py-3">Standart ücret</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border">
-              {categories.map((cat) => {
-                const isSoldOut = soldOutFlags[cat.id] ?? cat.status === 'sold_out';
-                return (
-                <tr key={cat.id} className="hover:bg-muted/20">
-                  <td className="px-5 py-3.5 font-medium text-foreground">{cat.name}</td>
-                  <td className="px-5 py-3.5 whitespace-nowrap text-muted-foreground">
-                    {formatEventDate(cat.saleStartDate)} {formatEventTime(cat.saleStartDate)}
-                  </td>
-                  <td className="px-5 py-3.5 tabular-nums">
-                    {cat.sold} / {cat.capacity}
-                  </td>
-                  <td className="px-5 py-3.5">
-                    <div className="flex min-w-[120px] items-center gap-2">
-                      <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
-                        <div
-                          className="h-full rounded-full bg-primary"
-                          style={{ width: `${cat.occupancyPct}%` }}
-                        />
-                      </div>
-                      <span className="w-9 text-xs tabular-nums">%{cat.occupancyPct}</span>
+
+        {categories.length === 0 ? (
+          <div role="status" className="px-5 py-12 text-center">
+            <p className="font-semibold text-foreground">Bilet türü tanımlı değil</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Satış yapabilmek için en az bir bilet türü ve kapasite ekleyin.
+            </p>
+          </div>
+        ) : (
+          <ul className="divide-y divide-border">
+            {categories.map((cat) => {
+              const isSoldOut = soldOutFlags[cat.id] ?? cat.status === 'sold_out';
+              const st = getTicketTypeState(cat, {
+                eventInactive: categoryInactive,
+                soldOutFlag: isSoldOut
+              });
+              return (
+                <li
+                  key={cat.id}
+                  className="grid gap-4 px-5 py-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1.6fr)_auto] lg:items-center"
+                >
+                  {/* Ad, fiyat, satış penceresi */}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="truncate font-semibold text-foreground">{cat.name}</p>
+                      <Badge variant={st.tone}>{st.label}</Badge>
                     </div>
-                  </td>
-                  <td className="px-5 py-3.5">
-                    <Badge
-                      variant={
-                        categoryInactive || isSoldOut || cat.status !== 'active'
-                          ? 'secondary'
-                          : 'success'
-                      }
+                    <p className="mt-1 text-sm tabular-nums text-foreground">
+                      {event.isFree || cat.price === 0 ? 'Ücretsiz' : formatTry(cat.price)}
+                    </p>
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Satış: {formatEventDate(cat.saleStartDate)} {formatEventTime(cat.saleStartDate)}
+                      {' – '}
+                      {formatEventDate(cat.saleEndDate)} {formatEventTime(cat.saleEndDate)}
+                    </p>
+                  </div>
+
+                  {/* Kontenjan */}
+                  <div>
+                    <div className="flex items-baseline justify-between gap-2 text-sm">
+                      <span className="tabular-nums">
+                        <span className="font-semibold text-foreground">{cat.sold}</span>
+                        <span className="text-muted-foreground"> / {cat.capacity} satıldı</span>
+                      </span>
+                      <span className="tabular-nums text-muted-foreground">
+                        {st.remaining} kalan · %{st.pct}
+                      </span>
+                    </div>
+                    <div
+                      className="mt-2 h-2 overflow-hidden rounded-full bg-muted"
+                      role="progressbar"
+                      aria-label={`${cat.name} doluluk`}
+                      aria-valuemin={0}
+                      aria-valuemax={100}
+                      aria-valuenow={st.pct}
                     >
-                      {categoryInactive
-                        ? 'İnaktif'
-                        : isSoldOut
-                          ? 'Tükendi'
-                          : cat.status !== 'active'
-                            ? 'İnaktif'
-                            : 'Aktif'}
-                    </Badge>
-                  </td>
-                  <td className="px-5 py-3.5">
-                    <Switch
-                      checked={isSoldOut}
-                      disabled={
-                        categoryInactive || soldOutToggleLoading === cat.id
-                      }
-                      onCheckedChange={(checked) => void toggleSoldOut(cat.id, checked)}
-                      aria-label={`${cat.name} için tükendi / satışa kapat`}
-                    />
-                  </td>
-                  <td className="px-5 py-3.5">
-                    <Switch
-                      checked={lowStockFlags[cat.id] ?? false}
-                      disabled={lowStockToggleLoading === cat.id || isSoldOut}
-                      onCheckedChange={(checked) => void toggleLowStockBadge(cat.id, checked)}
-                      aria-label={`${cat.name} için tükenmek üzere rozeti`}
-                    />
-                  </td>
-                  <td className="px-5 py-3.5 font-medium tabular-nums">
-                    {event.isFree || cat.price === 0 ? '—' : formatTry(cat.price)}
-                  </td>
-                </tr>
-                );
-              })}
-              {categories.length === 0 && (
-                <tr>
-                  <td colSpan={8} className="px-5 py-12 text-center text-muted-foreground">
-                    Bilet kategorisi tanımlı değil.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+                      <div
+                        className={cn(
+                          'h-full rounded-full',
+                          st.pct >= 90 ? 'bg-[var(--bf-warning)]' : 'bg-primary'
+                        )}
+                        style={{ width: `${st.pct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Mevcut satış kontrolleri (davranış değişmedi) */}
+                  <div className="flex flex-wrap gap-x-6 gap-y-2 lg:justify-end">
+                    <label className="flex min-h-11 items-center gap-2 text-sm">
+                      <Switch
+                        checked={isSoldOut}
+                        disabled={categoryInactive || soldOutToggleLoading === cat.id}
+                        onCheckedChange={(checked) => void toggleSoldOut(cat.id, checked)}
+                        aria-label={`${cat.name} için tükendi / satışa kapat`}
+                      />
+                      <span className="text-muted-foreground">Satışa kapat</span>
+                    </label>
+                    <label className="flex min-h-11 items-center gap-2 text-sm">
+                      <Switch
+                        checked={lowStockFlags[cat.id] ?? false}
+                        disabled={lowStockToggleLoading === cat.id || isSoldOut}
+                        onCheckedChange={(checked) => void toggleLowStockBadge(cat.id, checked)}
+                        aria-label={`${cat.name} için tükenmek üzere rozeti`}
+                      />
+                      <span className="text-muted-foreground">Tükenmek üzere</span>
+                    </label>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </section>
     </div>
   );

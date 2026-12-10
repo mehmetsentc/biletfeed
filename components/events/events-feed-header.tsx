@@ -112,7 +112,7 @@ export function EventsFeedHeader({
               <button
                 type="button"
                 onClick={onOpenFilters}
-                className="inline-flex h-10 items-center gap-2 rounded-lg border border-border bg-background px-3 text-sm font-medium text-foreground transition hover:bg-muted"
+                className="inline-flex h-11 items-center gap-2 rounded-lg border border-border bg-background px-3 text-sm font-medium text-foreground transition hover:bg-muted focus-visible:shadow-[var(--shadow-focus)] outline-none"
                 aria-label={t.filters.advanced}
               >
                 <SlidersHorizontal className="size-4" />
@@ -127,7 +127,7 @@ export function EventsFeedHeader({
           </div>
         </div>
 
-        <div className="relative mt-5 hidden md:block">
+        <div className="relative mt-5 hidden md:block" role="search">
           <Search
             className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
             aria-hidden
@@ -150,8 +150,9 @@ export function EventsFeedHeader({
                 key={pillId}
                 type="button"
                 onClick={() => onPillChange(pillId)}
+                aria-pressed={active}
                 className={cn(
-                  'shrink-0 px-4 pb-3 pt-1 text-xs font-bold uppercase tracking-wide transition whitespace-nowrap border-b-2',
+                  'shrink-0 px-4 pb-3 pt-2 min-h-11 outline-none focus-visible:text-foreground text-xs font-bold uppercase tracking-wide transition whitespace-nowrap border-b-2',
                   active
                     ? 'border-primary text-[var(--bf-accent-ink)]'
                     : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -163,7 +164,7 @@ export function EventsFeedHeader({
           })}
         </div>
 
-        <p className="mt-4 text-sm text-muted-foreground">
+        <p className="mt-4 text-sm text-muted-foreground" aria-live="polite">
           {t.filters.eventCount(resultCount)}
         </p>
       </div>

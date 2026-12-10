@@ -546,10 +546,10 @@ export function InvitationsPanel({
       </div>
 
       {error && (
-        <div className="rounded-lg bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>
+        <div className="rounded-lg bg-[var(--bf-danger-soft)] px-4 py-3 text-sm text-[var(--bf-danger-text)]">{error}</div>
       )}
       {success && (
-        <div className="rounded-lg bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
+        <div className="rounded-lg bg-[var(--bf-success-soft)] px-4 py-3 text-sm text-[var(--bf-success-text)]">
           {success}
         </div>
       )}
@@ -717,7 +717,7 @@ export function InvitationsPanel({
                 ayrı QR kodlu PDF olarak oluşturulur.
               </p>
               {overCapacity && (
-                <p className="mt-1 text-xs text-red-600">
+                <p className="mt-1 text-xs text-[var(--bf-danger-text)]">
                   Seçilen bilet türünde yalnızca {remainingCapacity} kontenjan kaldı.
                 </p>
               )}
@@ -866,7 +866,7 @@ export function InvitationsPanel({
                   size="sm"
                   onClick={() => void bulkCancelInvitations()}
                   disabled={bulkCancelling}
-                  className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                  className="text-[var(--bf-danger-text)] hover:bg-[var(--bf-danger-soft)] hover:text-[var(--bf-danger-text)]"
                 >
                   {bulkCancelling ? (
                     <Loader2 className="mr-1.5 size-4 animate-spin" />
@@ -913,9 +913,9 @@ export function InvitationsPanel({
                           className={cn(
                             'shrink-0 text-[10px]',
                             invite.status === 'viewed' &&
-                              'border-emerald-500/50 text-emerald-700',
+                              'border-[var(--bf-success)]/50 text-[var(--bf-success-text)]',
                             isCancelled &&
-                              'border-red-500/50 text-red-700'
+                              'border-[var(--bf-danger)]/50 text-[var(--bf-danger-text)]'
                           )}
                         >
                           {isCancelled
@@ -964,7 +964,7 @@ export function InvitationsPanel({
                             onClick={() => void cancelInvitation(invite)}
                             disabled={isCancelling}
                             title="Davetiyeyi iptal et"
-                            className="text-red-600 hover:bg-red-50 hover:text-red-700"
+                            className="text-[var(--bf-danger-text)] hover:bg-[var(--bf-danger-soft)] hover:text-[var(--bf-danger-text)]"
                           >
                             {isCancelling ? (
                               <Loader2 className="size-4 animate-spin" />

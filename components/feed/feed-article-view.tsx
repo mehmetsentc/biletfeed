@@ -1,6 +1,9 @@
+import type { ReactNode } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { Clock, Heart, MessageCircle } from 'lucide-react';
+import { Clock } from 'lucide-react';
+import { FeedArticleActions } from '@/components/feed/feed-article-actions';
+import { formatFeedTimeLabel } from '@/lib/feed/format-date';
 import { FeedCoverImage } from '@/components/feed/feed-cover-image';
 import { FeedMarkdown } from '@/components/feed/feed-markdown';
 import { FeedMagazineCard } from '@/components/feed/feed-magazine-card';
@@ -12,6 +15,7 @@ import { sanitizeFeedTags } from '@/lib/feed/tags';
 import type { FeedPostDetail } from '@/lib/feed/types';
 import { isOwnHostedVideo, toSafeEmbed } from '@/lib/feed/embed';
 import { ClickToLoadEmbed } from '@/components/feed/click-to-load-embed';
+import { cn } from '@/lib/utils';
 
 function GalleryFigure({
   item
@@ -76,7 +80,14 @@ function GalleryGrid({ items }: { items: FeedPostDetail['media'] }) {
   );
 }
 
-export function FeedArticleView({ post }: { post: FeedPostDetail }) {
+export function FeedArticleView({
+  post,
+  relatedEvents
+}: {
+  post: FeedPostDetail;
+  /** Sunucuda güvenilir ilişkilerden çekilir (bkz. getEventsForFeedPost). */
+  relatedEvents?: ReactNode;
+}) {
   const typeLabel = FEED_POST_TYPE_LABELS[post.contentType];
   const hasCover = !isMissingFeedCoverImage(post.coverImage);
   const tags = sanitizeFeedTags(post.tags);
@@ -124,7 +135,7 @@ export function FeedArticleView({ post }: { post: FeedPostDetail }) {
     <article className="pb-24">
       {hasCover ? (
         <div className="relative aspect-[16/9] overflow-hidden rounded-2xl">
-          <FeedCoverImage src={post.coverImage} alt={post.title} fill className="object-cover" priority />
+          <FeedCoverImage src={post.coverImage} alt="" fill className="object-cover" priority sizes="(max-width: 768px) 100vw, 768px" />
         </div>
       ) : null}
 
@@ -138,20 +149,49 @@ export function FeedArticleView({ post }: { post: FeedPostDetail }) {
         )}
       </div>
 
-      <div className="mt-6 flex flex-wrap items-center gap-4 text-sm text-muted-foreground">
+      <div className="mt-6 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
         <span className="font-semibold text-foreground">{post.authorName}</span>
+        {post.publishedAt ? (
+          <time dateTime={post.publishedAt} title={new Date(post.publishedAt).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}>
+            {formatFeedTimeLabel(post.publishedAt)}
+          </time>
+        ) : null}
         <span className="inline-flex items-center gap-1">
-          <Clock className="size-4" />
+          <Clock className="size-4" aria-hidden />
           {post.readingTimeMinutes} dk okuma
         </span>
-        <span className="inline-flex items-center gap-1">
-          <Heart className="size-4" />
-          {post.likeCount}
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <MessageCircle className="size-4" />
-          {post.commentCount}
-        </span>
+        {source.label ? <span>Kaynak: {source.label}</span> : null}
+      </div>
+
+      {post.artists.length > 0 || post.venueSlug ? (
+        <ul className="mt-3 flex flex-wrap gap-2 text-sm" aria-label="Haberdeki sanatçı ve mekanlar">
+          {post.artists.map((a) => (
+            <li key={a.id}>
+              <Link
+                href={`/sanatci/${a.slug}`}
+                className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3 font-medium text-foreground hover:border-primary/40"
+              >
+                <span className="sr-only">Sanatçı: </span>
+                {a.name}
+              </Link>
+            </li>
+          ))}
+          {post.venueSlug && post.venueName ? (
+            <li>
+              <Link
+                href={`/mekanlar/${post.venueSlug}`}
+                className="inline-flex min-h-9 items-center rounded-full border border-border bg-card px-3 font-medium text-foreground hover:border-primary/40"
+              >
+                <span className="sr-only">Mekan: </span>
+                {post.venueName}
+              </Link>
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
+
+      <div className="mt-4">
+        <FeedArticleActions postId={post.id} slug={post.slug} />
       </div>
 
       {post.summary?.trim() ? (
@@ -163,7 +203,7 @@ export function FeedArticleView({ post }: { post: FeedPostDetail }) {
       {/* Erken callout — etkinlik sinyali varsa özet sonrası */}
       {(eventSlug || post.artistName || post.cityName) && ticketCallout}
 
-      <div className={post.summary?.trim() ? 'mt-8' : 'mt-6'}>
+      <div className={cn('max-w-[68ch]', post.summary?.trim() ? 'mt-8' : 'mt-6')}>
         <FeedMarkdown
           content={post.content}
           title={post.title}
@@ -242,6 +282,8 @@ export function FeedArticleView({ post }: { post: FeedPostDetail }) {
           </p>
         )}
       </footer>
+
+      {relatedEvents}
 
       {post.relatedPosts.length > 0 && (
         <section className="mt-14">

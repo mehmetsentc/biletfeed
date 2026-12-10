@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { guardAdminMutation, guardAdminRead } from '@/lib/auth/guard-admin-api';
+import { hasAdminPermission } from '@/lib/auth/admin-permissions';
+import { ibanForViewer } from '@/lib/admin/pii';
 import {
   listBankRefundRequests,
   updateBankRefundRequestStatus
@@ -11,7 +13,11 @@ export async function GET() {
   if ('error' in guard) return guard.error;
 
   const rows = await listBankRefundRequests();
-  return NextResponse.json({ requests: rows });
+  const full = hasAdminPermission(guard.ctx.access, 'finance.iban.view');
+  return NextResponse.json(
+    { requests: rows.map((r) => ({ ...r, iban: ibanForViewer(r.iban, full) })), fullIban: full },
+    { headers: { 'Cache-Control': 'private, no-store' } }
+  );
 }
 
 const patchSchema = z.object({

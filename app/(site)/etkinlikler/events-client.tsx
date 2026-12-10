@@ -1,13 +1,14 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   EventsFeedHeader,
   matchesFeedCategoryPill,
   type FeedCategoryPill
 } from '@/components/events/events-feed-header';
-import { NahaberEventCard } from '@/components/events/nahaber-event-card';
+import { EventCard } from '@/components/events/event-card';
+import { Select } from '@/components/ui/select';
 import { EventsFilterPanel } from '@/components/events/events-filter-panels';
 import {
   defaultEventsFilters,
@@ -26,6 +27,11 @@ import {
 } from '@/lib/events/sort-events';
 import { isUpcomingEvent } from '@/lib/events/upcoming';
 import { trackClientSearch } from '@/lib/analytics/track-client-search';
+import {
+  canonicalQuery,
+  parseEventsUrlState,
+  serializeEventsUrlState
+} from '@/lib/events/events-url-state';
 
 type CategoryItem = {
   slug: string;
@@ -69,7 +75,8 @@ function SortSelect({
   };
 
   return (
-    <select
+    <Select
+      density="sm"
       value={value}
       onChange={(e) => onChange(e.target.value as EventSortOption)}
       className={className}
@@ -80,7 +87,7 @@ function SortSelect({
           {sortLabels[key]}
         </option>
       ))}
-    </select>
+    </Select>
   );
 }
 
@@ -326,22 +333,57 @@ export default function EventsPageClient({
   const t = useTranslations();
   const { citySlug: preferredCitySlug } = useCity();
   const searchParams = useSearchParams();
-  const initialQuery = searchParams.get('q') || '';
   const urlCity = searchParams.get('sehir') || '';
   const initialDate = searchParams.get('tarih') || '';
   const urlDonem = searchParams.get('donem') || '';
-  const urlKategori = searchParams.get('kategori') || '';
   const initialOnline = searchParams.get('online') === '1';
 
-  const [filters, setFilters] = useState<EventsFilters>(() => ({
-    ...defaultEventsFilters,
-    categories: urlKategori ? [urlKategori] : []
-  }));
-  const [sort, setSort] = useState<EventSortOption>('date-asc');
+  // Filtre, sıralama, arama ve kategori sekmesi URL'de tutulur: paylaşılabilir
+  // bağlantı + geri/ileri tuşu aynı görünümü geri getirir.
+  const [initialUrlState] = useState(() =>
+    parseEventsUrlState(new URLSearchParams(searchParams.toString()))
+  );
+  const [filters, setFilters] = useState<EventsFilters>(initialUrlState.filters);
+  const [sort, setSort] = useState<EventSortOption>(initialUrlState.sort);
   const [filterOpen, setFilterOpen] = useState(false);
-  const [searchQuery, setSearchQuery] = useState(initialQuery);
-  const [feedPill, setFeedPill] = useState<FeedCategoryPill>('all');
-  const [showAllCities, setShowAllCities] = useState(false);
+  const [searchQuery, setSearchQuery] = useState(initialUrlState.q);
+  const [feedPill, setFeedPill] = useState<FeedCategoryPill>(initialUrlState.pill);
+  const [showAllCities, setShowAllCities] = useState(initialUrlState.allCities);
+  const lastWrittenQuery = useRef(canonicalQuery(new URLSearchParams(searchParams.toString())));
+
+  // Durum → URL. Yerel history.replaceState kullanılır: Next.js bunu
+  // useSearchParams ile senkronlar, ancak router.replace'in aksine dinamik
+  // sayfayı sunucudan yeniden istemez (her filtre tıklamasında RSC turu yok).
+  // Arama yazılırken kısa gecikme; replace ile geçmiş şişirilmez.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      const current = new URLSearchParams(window.location.search);
+      const next = serializeEventsUrlState(
+        { q: searchQuery, filters, sort, pill: feedPill, allCities: showAllCities },
+        current
+      );
+      const nextCanonical = canonicalQuery(next);
+      if (nextCanonical === canonicalQuery(current)) return;
+      lastWrittenQuery.current = nextCanonical;
+      const qs = next.toString();
+      const url = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+      window.history.replaceState(window.history.state, '', url);
+    }, 250);
+    return () => window.clearTimeout(timer);
+  }, [searchQuery, filters, sort, feedPill, showAllCities]);
+
+  // URL → durum (geri/ileri tuşu, harici bağlantı ile aynı sayfaya gelme).
+  useEffect(() => {
+    const incoming = canonicalQuery(new URLSearchParams(searchParams.toString()));
+    if (incoming === lastWrittenQuery.current) return;
+    lastWrittenQuery.current = incoming;
+    const parsed = parseEventsUrlState(new URLSearchParams(searchParams.toString()));
+    setFilters(parsed.filters);
+    setSort(parsed.sort);
+    setSearchQuery(parsed.q);
+    setFeedPill(parsed.pill);
+    setShowAllCities(parsed.allCities);
+  }, [searchParams]);
 
   const { citySlug: effectiveCity, textQuery, cityLabel } = useMemo(
     () => {
@@ -400,7 +442,7 @@ export default function EventsPageClient({
     <SortSelect
       value={sort}
       onChange={setSort}
-      className="hidden h-10 rounded-lg border border-border bg-background px-3 text-sm font-medium text-foreground md:block"
+      className="w-40 sm:w-48 [&_select]:h-11"
     />
   );
 
@@ -459,9 +501,9 @@ export default function EventsPageClient({
             }
           />
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {filteredEvents.map((event) => (
-              <NahaberEventCard key={event.id} event={event} />
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {filteredEvents.map((event, index) => (
+              <EventCard key={event.id} event={event} priority={index === 0} />
             ))}
           </div>
         )}

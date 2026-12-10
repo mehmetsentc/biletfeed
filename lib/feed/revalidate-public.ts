@@ -12,6 +12,8 @@ export function revalidatePublicFeedSurfaces(slugs: readonly string[] = []): voi
     revalidatePath('/feed');
     revalidatePath('/');
     revalidatePath('/feed/[slug]', 'page');
+    // Haber listeleyen diğer herkese açık sayfalar (sanatçı sayfası 60 sn ISR)
+    revalidatePath('/sanatci/[slug]', 'page');
     for (const slug of slugs) revalidatePath(`/feed/${slug}`);
   } catch {
     /* istek bağlamı yok */

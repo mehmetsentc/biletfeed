@@ -4,7 +4,7 @@ import { createPageMetadata } from '@/lib/seo/metadata';
 
 export const metadata = createPageMetadata({
     noIndex: true,
-  title: 'Ayarlar',
+  title: 'Bildirim Tercihleri',
   path: '/profil/ayarlar'
 });
 

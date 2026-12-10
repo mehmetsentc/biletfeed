@@ -61,9 +61,9 @@ export function PayoutActionsTable({ rows }: { rows: PayoutActionRow[] }) {
   }
 
   return (
-    <div className="overflow-x-auto rounded-lg border">
+    <div className="relative overflow-x-auto rounded-[var(--radius-card)] border border-border bg-card">
       <table className="w-full min-w-[1120px] text-sm">
-        <thead className="border-b bg-muted/50 text-left">
+        <thead className="border-b border-border bg-[var(--bf-muted-surface)]/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
           <tr>
             <th className="p-3 font-medium">Organizatör</th>
             <th className="p-3 font-medium">Etkinlik</th>

@@ -4,7 +4,6 @@ import { useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { useAuth } from '@/components/providers/auth-provider';
 import { sanitizeRedirectPath } from '@/lib/auth/safe-redirect';
-import { isPanelAuthContext } from '@/lib/auth/panel-auth-context';
 import { toPanelPublicPath } from '@/lib/auth/panel-paths';
 import { isOnOrganizerPanelHost } from '@/lib/config/domain';
 
@@ -14,18 +13,27 @@ export function isPanelAuthPath(pathname: string): boolean {
   return PANEL_AUTH_PATHS.includes(pathname);
 }
 
-export function getPanelRedirectTarget(search: string): string {
+/**
+ * Giriş sonrası panel hedefi — yalnızca gerçek panel alt alanında (panel.*) kısa
+ * yol (/baslangic) kullanılır. Ana sitede / Preview'da `/organizator-panel/giris`
+ * üzerindeyken hedef `/organizator-panel/...` kalmalı; aksi halde ana sitede
+ * olmayan `/baslangic`'e gidilip ana sayfaya düşülüyordu.
+ */
+export function resolvePanelRedirectTarget(search: string, hostname: string): string {
   const params = new URLSearchParams(search);
-  const onPanelHost =
-    typeof window !== 'undefined' &&
-    (isOnOrganizerPanelHost(window.location.hostname) || isPanelAuthContext());
+  const onPanelHost = isOnOrganizerPanelHost(hostname);
   const fallback = onPanelHost ? '/baslangic' : '/organizator-panel/baslangic';
   const raw = sanitizeRedirectPath(params.get('redirect'), fallback);
-  // panel.biletfeed.com üzerinde /organizator-panel/* → temiz path
-  if (onPanelHost && raw.startsWith('/')) {
-    return toPanelPublicPath(raw);
-  }
+  if (!raw.startsWith('/')) return raw;
+  if (onPanelHost) return toPanelPublicPath(raw);
+  // Ana site / Preview: kısa panel yolu geldiyse panel route'una tamamla
+  if (raw === '/baslangic' || raw === '/') return '/organizator-panel/baslangic';
   return raw;
+}
+
+export function getPanelRedirectTarget(search: string): string {
+  const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+  return resolvePanelRedirectTarget(search, hostname);
 }
 
 async function hasValidPanelSession(): Promise<boolean> {

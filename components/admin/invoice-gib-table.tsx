@@ -432,9 +432,9 @@ export function InvoiceGibTable({
         </p>
       </div>
 
-      <div className="overflow-x-auto rounded-lg border">
+      <div className="relative overflow-x-auto rounded-[var(--radius-card)] border border-border bg-card">
         <table className="w-full min-w-[1280px] text-sm">
-          <thead className="border-b bg-muted/50 text-left">
+          <thead className="border-b border-border bg-[var(--bf-muted-surface)]/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
             <tr>
               <th className="p-3 font-medium">No / ETTN</th>
               <th className="p-3 font-medium">Tarih</th>
@@ -510,7 +510,7 @@ export function InvoiceGibTable({
                     )}
                     {row.envelopeUuid && (
                       <p
-                        className="max-w-[160px] truncate font-mono text-[10px] text-zinc-400"
+                        className="max-w-[160px] truncate font-mono text-[10px] text-muted-foreground"
                         title={row.envelopeUuid}
                       >
                         Zarf: {row.envelopeUuid.slice(0, 8)}…
@@ -555,7 +555,7 @@ export function InvoiceGibTable({
                       {row.issuedOutsideGecis &&
                         !isParasut &&
                         row.gecisRangeLabel && (
-                        <p className="max-w-[160px] text-[10px] text-amber-700">
+                        <p className="max-w-[160px] text-[10px] text-[var(--warning-text)]">
                           GEÇİŞ dışı (izinli: {row.gecisRangeLabel})
                         </p>
                       )}
@@ -615,20 +615,20 @@ export function InvoiceGibTable({
                       <p
                         className={
                           isEfatura && !row.efaturaChannelReady
-                            ? 'text-[10px] font-medium text-amber-800'
+                            ? 'text-[10px] font-medium text-[var(--warning-text)]'
                             : 'text-[10px] text-muted-foreground'
                         }
                       >
                         {channelHint}
                       </p>
                       {!isParasut && row.channelLabel && (
-                        <p className="text-[10px] text-zinc-500">
+                        <p className="text-[10px] text-muted-foreground">
                           Son: {row.channelLabel}
                           {row.mock ? ' (mock)' : ''}
                         </p>
                       )}
                       {isParasut && row.mock ? (
-                        <p className="text-[10px] text-zinc-500">(mock)</p>
+                        <p className="text-[10px] text-muted-foreground">(mock)</p>
                       ) : null}
                     </div>
                   </td>
@@ -755,7 +755,7 @@ export function InvoiceGibTable({
                       )}
 
                       {sendBlocked && row.status !== 'cancelled' && (
-                        <p className="text-[11px] leading-snug text-amber-800">
+                        <p className="text-[11px] leading-snug text-[var(--warning-text)]">
                           {row.sendDisabledReason ??
                             (isEfatura && !row.efaturaChannelReady
                               ? 'e-Fatura gönderimi için entegratör/kanal yapılandırılmadı'
@@ -814,7 +814,7 @@ export function InvoiceGibTable({
                         )}
 
                       {info[row.id] && (
-                        <p className="text-[11px] text-emerald-700">
+                        <p className="text-[11px] text-[var(--success-text)]">
                           {info[row.id]}
                         </p>
                       )}

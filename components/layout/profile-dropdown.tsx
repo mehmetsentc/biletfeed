@@ -76,9 +76,14 @@ export function ProfileDropdown() {
         )}
         aria-expanded={open}
         aria-haspopup="menu"
-        aria-label={displayName}
       >
-        <Avatar className="size-9 border border-[var(--header-border)] shadow-[var(--shadow-xs)] transition-transform duration-200 group-hover:scale-[1.02]">
+        {/* Erişilebilir ad = görünen ad (WCAG 2.5.3): aria-label yok; baş harfler dekoratif.
+            xl altında ad görünmez, yalnız ekran okuyucuya verilir. */}
+        <span className="sr-only xl:hidden">{displayName}</span>
+        <Avatar
+          aria-hidden
+          className="size-9 border border-[var(--header-border)] shadow-[var(--shadow-xs)] transition-transform duration-200 group-hover:scale-[1.02]"
+        >
           <AvatarFallback className="bg-primary/12 text-sm font-bold text-[var(--bf-accent-ink)]">
             {initials}
           </AvatarFallback>

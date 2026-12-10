@@ -1,4 +1,8 @@
 import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
+import { hasAdminPermission } from '@/lib/auth/admin-permissions';
+import { maskEmail } from '@/lib/admin/pii';
+import { AdminPageHeader, AdminSection, StatusPill, type StatusTone } from '@/components/admin/control-center/ui';
+import { AdminTable, AdminTd, AdminTr } from '@/components/admin/control-center/data-table';
 import {
   getAccountingSummary,
   getAccountingInvoices,
@@ -13,7 +17,6 @@ import {
   getAccountingVatSummary,
   archiveLegacyGibInvoices
 } from '@/lib/services/accounting-admin';
-import { Badge } from '@/components/ui/badge';
 import { formatCompanyTaxLine } from '@/lib/config/company';
 import Link from 'next/link';
 import { adminHref } from '@/lib/config/domain';
@@ -226,7 +229,12 @@ interface PageProps {
 }
 
 export default async function AdminAccountingPage({ searchParams }: PageProps) {
-  await enforceAdminPageAccess('/admin/muhasebe');
+  const access = await enforceAdminPageAccess('/admin/muhasebe');
+  // Görüntüleme yetkisi (accounting.view) sayfayı açar; yazma, dışa aktarma ve
+  // fatura belgesi uçları sunucuda accounting.manage ister. Salt okunur
+  // görünümde eylem bileşenleri hiç gönderilmez.
+  const canManage = hasAdminPermission(access, 'accounting.manage');
+  const mask = (e: string) => (access.isSuperAdmin ? e : maskEmail(e));
   const params = await searchParams;
   const tab = parseMuhasebeTab(params.tab);
 
@@ -260,7 +268,8 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
         break;
       }
       case 'faturalar': {
-        const archive = await archiveLegacyGibInvoices();
+        // Arşivleme bir yazmadır: yalnız yönetim yetkisiyle sayfa açılınca çalışır.
+        const archive = canManage ? await archiveLegacyGibInvoices() : { archived: 0 };
         const [summaryResult, invs] = await Promise.all([
           getAccountingSummary(),
           getAccountingInvoices(100, { parasutBoardOnly: true })
@@ -274,7 +283,7 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
         const [summaryResult, alertResult, pays, review] = await Promise.all([
           getAccountingSummary(),
           getAccountingInvoiceAlertCounts(),
-          getAccountingPayouts(),
+          getAccountingPayouts(50, { fullIban: hasAdminPermission(access, 'finance.iban.view') }),
           getPayoutReviewSummary()
         ]);
         summary = summaryResult;
@@ -359,28 +368,29 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Muhasebe</h1>
-        <p className="text-muted-foreground">
-          Faturalar Paraşüt üzerinden otomatik kesilir · mutabakat, hakediş, gider ve
-          e-posta izleme
-          {summary ? ` — ${summary.company.tradeName}` : ''}
-        </p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Aktif kanal: {parasutChannel.label}
-          {parasutChannel.ready
-            ? ' — sipariş sonrası kesim + müşteriye e-posta'
-            : ` — ${parasutChannel.setupHint ?? 'yapılandırma eksik'}`}
-        </p>
-        {summary && (
-          <p className="mt-1 text-xs text-muted-foreground">{formatCompanyTaxLine()}</p>
-        )}
+      <AdminPageHeader
+        eyebrow="Finans"
+        title="Muhasebe"
+        description={
+          <>
+            Satış özeti, faturalar, hakediş, vergi raporları, iç mutabakat ve e-posta izleme
+            {summary ? ` — ${summary.company.tradeName}` : ''}.{' '}
+            {canManage ? null : <strong className="font-semibold text-foreground">Salt okunur görünüm.</strong>}
+          </>
+        }
+      />
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+        <span>
+          Fatura kanalı: {parasutChannel.label}
+          {parasutChannel.ready ? ' — hazır' : ` — ${parasutChannel.setupHint ?? 'yapılandırma eksik'}`}
+        </span>
+        {summary && <span>{formatCompanyTaxLine()}</span>}
       </div>
 
       {loadError && (
-        <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 text-sm text-destructive">
+        <p role="alert" className="rounded-[var(--radius-card)] border border-[var(--bf-danger)]/30 bg-[var(--bf-danger-soft)] p-4 text-sm text-[var(--danger-text)]">
           {loadError}
-        </div>
+        </p>
       )}
 
       <MuhasebeTabs active={tab} badges={badges}>
@@ -399,7 +409,7 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
               title="Organizatör finans görünümü"
               description="Organizatöre tıklayıp geçmiş/gelecek etkinlik ve detay finansları açın"
             >
-              <OrganizerFinanceTable organizers={organizers} />
+              <OrganizerFinanceTable organizers={organizers} mask={mask} />
             </Section>
           </div>
         )}
@@ -407,16 +417,18 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
         {tab === 'faturalar' && (
           <div className="space-y-6">
             <div
-              className={`rounded-lg border p-4 text-sm ${
+              className={`rounded-[var(--radius-card)] border p-4 text-sm ${
                 parasutChannel.ready
-                  ? 'border-emerald-300 bg-emerald-50 text-emerald-950'
-                  : 'border-amber-300 bg-amber-50 text-amber-950'
+                  ? 'border-[var(--bf-success)]/30 bg-[var(--bf-success-soft)] text-[var(--success-text)]'
+                  : 'border-[var(--bf-warning)]/40 bg-[var(--bf-warning-soft)] text-[var(--warning-text)]'
               }`}
             >
               <p className="font-medium">Paraşüt e-fatura kanalı</p>
               <p className="mt-1 opacity-90">
                 {parasutChannel.ready
-                  ? 'Ödeme sonrası fatura Paraşüt’te kesilir ve müşteriye e-posta ile gider. Aşağıdan manuel “Paraşüt’e gönder” de kullanabilirsiniz.'
+                  ? canManage
+                    ? 'Ödeme sonrası fatura Paraşüt’te kesilir ve müşteriye e-posta ile gider. Aşağıdan manuel “Paraşüt’e gönder” de kullanabilirsiniz.'
+                    : 'Ödeme sonrası fatura Paraşüt’te kesilir ve müşteriye e-posta ile gider.'
                   : parasutChannel.setupHint}
               </p>
               {parasutChannel.companyId ? (
@@ -462,7 +474,23 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
                   : 'Akış: sipariş ödenir → iç fatura oluşur → Paraşüt’te e-belge kesilir → müşteriye mail. Eski GİB denemeleri listede görünmez.'
               }
             >
-              <InvoiceGibTable rows={gibRows} providerMode="parasut" />
+              {canManage ? (
+                <InvoiceGibTable rows={gibRows} providerMode="parasut" />
+              ) : (
+                <DataTable
+                  caption="Faturalar (salt okunur)"
+                  headers={['No', 'Tarih', 'Alıcı', 'Etkinlik', 'Tutar', 'Durum']}
+                  rows={gibRows.map((r) => [
+                    r.invoiceNumber,
+                    r.issuedAtLabel,
+                    r.buyerName,
+                    r.eventTitle,
+                    r.amountLabel,
+                    r.status
+                  ])}
+                  empty="Fatura kaydı yok."
+                />
+              )}
             </Section>
           </div>
         )}
@@ -473,7 +501,7 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
               {summary ? (
                 <div className="grid flex-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                   <StatCard
-                    label="Planlı hakediş kaydı (tümü)"
+                    label="Planlı hakediş"
                     value={String(summary.pendingPayoutCount)}
                     sub={`${money(summary.pendingPayoutAmount)} · banka mutabakatı yok`}
                   />
@@ -490,7 +518,7 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
                         sub={money(payoutReview.categories.needs_review.net)}
                       />
                       <StatCard
-                        label="İptal edilmiş sipariş"
+                        label="İptal edilmiş işlem"
                         value={String(payoutReview.categories.cancelled_order.count)}
                         sub={money(payoutReview.categories.cancelled_order.net)}
                       />
@@ -515,13 +543,30 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
               ) : (
                 <div />
               )}
-              <AccountingExportButtons types={['hakedis']} />
+              {canManage && <AccountingExportButtons types={['hakedis']} />}
             </div>
             <Section
               title="Organizatör hakedişleri"
               description="Sınıflandırma yalnızca bilgi amaçlıdır; hiçbir kayıt otomatik değişmez. Banka mutabakatı yapılmamış hiçbir tutar kesinleşmiş borç veya ödeme talimatı değildir. Tosla ve test şüphesi kartları “İnceleme gerekli” kaydının alt kırılımıdır. Ödendi işaretlemeden önce banka dökümüyle eşleştirin."
             >
-              <PayoutActionsTable rows={payoutRows} />
+              {canManage ? (
+                <PayoutActionsTable rows={payoutRows} />
+              ) : (
+                <DataTable
+                  caption="Hakedişler (salt okunur)"
+                  headers={['Organizatör', 'Etkinlik', 'Brüt', 'Hizmet bedeli', 'Net', 'Sınıflandırma', 'Durum']}
+                  rows={payoutRows.map((r) => [
+                    r.organizerName,
+                    r.eventTitle,
+                    r.grossLabel,
+                    r.commissionLabel,
+                    r.netLabel,
+                    r.reviewLabel,
+                    r.status
+                  ])}
+                  empty="Hakediş kaydı yok."
+                />
+              )}
             </Section>
           </div>
         )}
@@ -530,12 +575,12 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
           <div className="space-y-6">
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <div>
-                <h2 className="text-lg font-semibold">Vergi & raporlar</h2>
+                <h2 className="text-base font-semibold text-foreground">Vergi & raporlar</h2>
                 <p className="text-sm text-muted-foreground">
-                  KDV ve BA/BS dışa aktarımları
+                  {canManage ? 'KDV ve BA/BS dışa aktarımları' : 'KDV özeti. Dışa aktarma muhasebe yönetim yetkisi ister.'}
                 </p>
               </div>
-              <AccountingExportButtons types={['kdv', 'ba-bs']} />
+              {canManage && <AccountingExportButtons types={['kdv', 'ba-bs']} />}
             </div>
             {vatSummary && (
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -585,6 +630,7 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
               description="Sağlayıcı raporuyla karşılaştırılmadı: Alınan tutar sipariş tutarıdır, PSP kesintisi sabit oranla (iyzico %2,89) TAHMİN edilmiştir. Kesin mali kayıt olarak kullanmayın."
             >
               <DataTable
+                caption="İç mutabakat kayıtları"
                 headers={['Sipariş', 'Sağlayıcı', 'Beklenen', 'Alınan (iç kayıt)', 'Tahmini net', 'Durum']}
                 rows={reconciliations.map((r) => [
                   r.orderId.slice(0, 8),
@@ -601,7 +647,23 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
               title="Giderler"
               description="Platform / etkinlik giderleri — P&L hesaplamasına dahil"
             >
-              <AccountingExpensesPanel rows={expenseRows} />
+              {canManage ? (
+                <AccountingExpensesPanel rows={expenseRows} />
+              ) : (
+                <DataTable
+                  caption="Giderler (salt okunur)"
+                  headers={['Tarih', 'Kategori', 'Açıklama', 'Etkinlik', 'Tutar', 'KDV']}
+                  rows={expenseRows.map((r) => [
+                    r.incurredAtLabel,
+                    r.category,
+                    r.description,
+                    r.eventTitle,
+                    r.amountLabel,
+                    r.vatLabel
+                  ])}
+                  empty="Gider kaydı yok."
+                />
+              )}
             </Section>
           </div>
         )}
@@ -619,9 +681,10 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
             )}
             <Section title="E-posta teslimatı" description="Fatura ve bilet onay mailleri">
               <DataTable
+                caption="E-posta teslimatı"
                 headers={['Alıcı', 'Konu', 'Şablon', 'Durum', 'Tarih']}
                 rows={emails.map((e) => [
-                  e.to,
+                  mask(e.to),
                   e.subject,
                   e.template,
                   e.status,
@@ -632,6 +695,7 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
             </Section>
             <Section title="Denetim izi" description="Değişmez muhasebe işlem logu">
               <DataTable
+                caption="Muhasebe denetim izi"
                 headers={['Tarih', 'İşlem', 'Varlık', 'ID']}
                 rows={auditLogs.map((a) => [
                   a.createdAt.toLocaleString('tr-TR'),
@@ -651,10 +715,10 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
 
 function StatCard({ label, value, sub }: { label: string; value: string; sub: string }) {
   return (
-    <div className="rounded-lg border bg-card p-4">
-      <p className="text-sm text-muted-foreground">{label}</p>
-      <p className="mt-1 text-2xl font-bold">{value}</p>
-      <p className="text-sm text-muted-foreground">{sub}</p>
+    <div className="rounded-[var(--radius-card)] border border-border bg-card p-4 shadow-[var(--shadow-sm)]">
+      <p className="text-sm font-medium text-muted-foreground">{label}</p>
+      <p className="mt-1 text-2xl font-bold tracking-tight text-foreground tabular-nums">{value}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{sub}</p>
     </div>
   );
 }
@@ -669,140 +733,114 @@ function Section({
   children: React.ReactNode;
 }) {
   return (
-    <section className="space-y-3">
-      <div>
-        <h2 className="text-lg font-semibold">{title}</h2>
-        <p className="text-sm text-muted-foreground">{description}</p>
-      </div>
+    <AdminSection title={title} description={description} className="[&>div:last-child]:p-0">
       {children}
-    </section>
+    </AdminSection>
   );
 }
 
 function OrganizerFinanceTable({
-  organizers
+  organizers,
+  mask
 }: {
   organizers: Awaited<ReturnType<typeof getAccountingOrganizersOverview>>;
+  mask: (email: string) => string;
 }) {
+  if (organizers.length === 0) {
+    return <p className="p-6 text-center text-sm text-muted-foreground">Organizatör kaydı bulunamadı.</p>;
+  }
   return (
-    <div className="overflow-x-auto rounded-lg border">
-      <table className="w-full min-w-[1100px] text-sm">
-        <thead className="border-b bg-muted/50 text-left">
-          <tr>
-            <th className="p-3 font-medium">Organizatör</th>
-            <th className="p-3 font-medium">Komisyon</th>
-            <th className="p-3 font-medium">Etkinlik</th>
-            <th className="p-3 font-medium">Ödenen Sipariş</th>
-            <th className="p-3 font-medium">Satış</th>
-            <th className="p-3 font-medium">Hizmet Bedeli</th>
-            <th className="p-3 font-medium">KDV</th>
-            <th className="p-3 font-medium" title="PSP kesintisi sabit oranla tahmin edilmiştir; sağlayıcı verisiyle doğrulanmadı">Tahmini net tahsilat</th>
-            <th className="p-3 font-medium">Bekleyen Hakediş</th>
-          </tr>
-        </thead>
-        <tbody>
-          {organizers.map((org) => (
-            <tr key={org.organizerId} className="border-b last:border-0 hover:bg-muted/20">
-              <td className="p-3">
-                <Link
-                  href={adminHref(`/muhasebe/${org.organizerId}`)}
-                  className="font-semibold hover:underline"
-                >
-                  {org.organizerName}
-                </Link>
-                <p className="text-xs text-muted-foreground">{org.ownerEmail}</p>
-              </td>
-              <td className="p-3">
-                <span className="font-medium">%{org.commissionRatePercent}</span>
-                <p className="text-xs text-muted-foreground">
-                  {org.commissionRateCustom ? 'Özel' : 'Varsayılan'}
-                </p>
-              </td>
-              <td className="p-3">{org.eventCount}</td>
-              <td className="p-3">{org.paidOrderCount}</td>
-              <td className="p-3">{money(org.grossSales)}</td>
-              <td className="p-3">
-                {money(org.serviceFee)}
-                <span className="ml-1 text-xs text-muted-foreground">
-                  (%{org.commissionRatePercent})
-                </span>
-              </td>
-              <td className="p-3">
-                {money(org.vatAmount)}
-                <span className="ml-1 text-xs text-muted-foreground">(%{org.vatRate})</span>
-              </td>
-              <td className="p-3">{money(org.paymentReceived)}</td>
-              <td className="p-3">{money(org.payoutPending)}</td>
-            </tr>
-          ))}
-          {organizers.length === 0 && (
-            <tr>
-              <td colSpan={9} className="p-8 text-center text-muted-foreground">
-                Organizatör kaydı bulunamadı.
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
+    <AdminTable
+      caption="Organizatör finans görünümü"
+      breakpoint="none"
+      minWidth={1040}
+      columns={[
+        { label: 'Organizatör' },
+        { label: 'Komisyon' },
+        { label: 'Etkinlik', align: 'right' },
+        { label: 'Ödenen sipariş', align: 'right' },
+        { label: 'Satış', align: 'right' },
+        { label: 'Hizmet bedeli', align: 'right' },
+        { label: 'KDV', align: 'right' },
+        { label: 'Tahmini net tahsilat', align: 'right' },
+        { label: 'Planlı hakediş', align: 'right' }
+      ]}
+    >
+      {organizers.map((org) => (
+        <AdminTr key={org.organizerId}>
+          <AdminTd>
+            <Link href={adminHref(`/muhasebe/${org.organizerId}`)} className="font-semibold text-foreground hover:underline">
+              {org.organizerName}
+            </Link>
+            <p className="text-xs text-muted-foreground">{mask(org.ownerEmail)}</p>
+          </AdminTd>
+          <AdminTd nowrap>
+            <span className="font-medium">%{org.commissionRatePercent}</span>
+            <p className="text-xs text-muted-foreground">{org.commissionRateCustom ? 'Özel' : 'Varsayılan'}</p>
+          </AdminTd>
+          <AdminTd align="right">{org.eventCount}</AdminTd>
+          <AdminTd align="right">{org.paidOrderCount}</AdminTd>
+          <AdminTd align="right" nowrap>{money(org.grossSales)}</AdminTd>
+          <AdminTd align="right" nowrap>{money(org.serviceFee)}</AdminTd>
+          <AdminTd align="right" nowrap>
+            {money(org.vatAmount)}
+            <span className="ml-1 text-xs text-muted-foreground">(%{org.vatRate})</span>
+          </AdminTd>
+          <AdminTd align="right" nowrap>
+            <span title="PSP kesintisi sabit oranla tahmin edilmiştir; sağlayıcı verisiyle doğrulanmadı">{money(org.paymentReceived)}</span>
+          </AdminTd>
+          <AdminTd align="right" nowrap>{money(org.payoutPending)}</AdminTd>
+        </AdminTr>
+      ))}
+    </AdminTable>
   );
 }
 
+/** Ham durum kodu → Türkçe etiket ve ton. Bilinmeyen kod olduğu gibi, nötr gösterilir. */
+const STATUS_VIEW: Record<string, { label: string; tone: StatusTone }> = {
+  issued: { label: 'Kesildi', tone: 'ok' },
+  sent: { label: 'Gönderildi', tone: 'ok' },
+  recognized: { label: 'Tanındı', tone: 'ok' },
+  paid: { label: 'Ödendi işaretli', tone: 'ok' },
+  reconciled: { label: 'İç kayıt eşleşti', tone: 'info' },
+  'iç kayıt eşleşti': { label: 'İç kayıt eşleşti', tone: 'info' },
+  scheduled: { label: 'Planlı hakediş', tone: 'neutral' },
+  pending: { label: 'Bekliyor', tone: 'warn' },
+  deferred: { label: 'Ertelendi', tone: 'neutral' },
+  draft: { label: 'Taslak', tone: 'neutral' },
+  mismatch: { label: 'Uyumsuz', tone: 'error' },
+  failed: { label: 'Başarısız', tone: 'error' },
+  cancelled: { label: 'İptal edilmiş işlem', tone: 'neutral' }
+};
+
 function DataTable({
+  caption,
   headers,
   rows,
   empty
 }: {
+  caption: string;
   headers: string[];
   rows: string[][];
   empty: string;
 }) {
+  if (rows.length === 0) {
+    return <p className="p-6 text-center text-sm text-muted-foreground">{empty}</p>;
+  }
   return (
-    <div className="overflow-x-auto rounded-lg border">
-      <table className="w-full min-w-[640px] text-sm">
-        <thead className="border-b bg-muted/50 text-left">
-          <tr>
-            {headers.map((h) => (
-              <th key={h} className="p-3 font-medium">
-                {h}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, i) => (
-            <tr key={i} className="border-b last:border-0">
-              {row.map((cell, j) => (
-                <td key={j} className="p-3">
-                  {j === row.length - 1 &&
-                  ['issued', 'reconciled', 'sent', 'recognized', 'paid'].includes(cell) ? (
-                    <Badge variant="success">{cell}</Badge>
-                  ) : j === row.length - 1 &&
-                    [
-                      'failed',
-                      'mismatch',
-                      'pending',
-                      'deferred',
-                      'cancelled',
-                      'scheduled'
-                    ].includes(cell) ? (
-                    <Badge variant="secondary">{cell}</Badge>
-                  ) : (
-                    cell
-                  )}
-                </td>
-              ))}
-            </tr>
-          ))}
-          {rows.length === 0 && (
-            <tr>
-              <td colSpan={headers.length} className="p-8 text-center text-muted-foreground">
-                {empty}
-              </td>
-            </tr>
-          )}
-        </tbody>
-      </table>
-    </div>
+    <AdminTable caption={caption} breakpoint="none" minWidth={640} columns={headers.map((h) => ({ label: h }))}>
+      {rows.map((row, i) => (
+        <AdminTr key={i}>
+          {row.map((cell, j) => {
+            const status = j === row.length - 1 ? STATUS_VIEW[cell] : undefined;
+            return (
+              <AdminTd key={j} nowrap={j === row.length - 1}>
+                {status ? <StatusPill tone={status.tone}>{status.label}</StatusPill> : cell}
+              </AdminTd>
+            );
+          })}
+        </AdminTr>
+      ))}
+    </AdminTable>
   );
 }

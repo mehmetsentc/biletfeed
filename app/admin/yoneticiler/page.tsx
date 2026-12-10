@@ -1,4 +1,5 @@
 import { enforceSuperAdminPageAccess } from '@/lib/auth/admin-api';
+import { AdminPageHeader } from '@/components/admin/control-center/ui';
 import { listManagedAdmins } from '@/lib/services/admin-access';
 import { AdminAccessPanel } from '@/components/admin/admin-access-panel';
 
@@ -12,14 +13,12 @@ export default async function AdminManagersPage() {
   }));
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Admin Yönetimi</h1>
-        <p className="text-muted-foreground">
-          Süper admin olarak kullanıcıları admin yapın, görev tanımlarını seçin ve hangi
-          işlemleri yapabileceklerini belirleyin.
-        </p>
-      </div>
+    <div>
+      <AdminPageHeader
+        eyebrow="Kullanıcılar ve Güvenlik"
+        title="Yöneticiler ve Yetkiler"
+        description="Yalnız süper admin: kayıtlı kullanıcıyı admin yapın, görev tanımı seçin ve modül yetkilerini belirleyin. Yetki vermek erişimi genişletir; en dar yetkiyle başlayın."
+      />
       <AdminAccessPanel initialAdmins={rows} />
     </div>
   );

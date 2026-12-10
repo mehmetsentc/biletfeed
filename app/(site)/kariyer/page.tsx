@@ -58,11 +58,11 @@ export default function CareersPage() {
             </div>
           ))}
         </div>
-        <Link href="/iletisim">
-          <Button size="lg" className="rounded-full">
+        <Button asChild size="lg" className="rounded-full">
+          <Link href="/iletisim">
             Genel Başvuru Gönder
-          </Button>
-        </Link>
+          </Link>
+        </Button>
       </div>
     </>
   );

@@ -16,18 +16,18 @@ export default function NotFound() {
         Aradığınız sayfa taşınmış, silinmiş veya hiç var olmamış olabilir.
       </p>
       <div className="mt-8 flex flex-wrap justify-center gap-3">
-        <Link href="/">
-          <Button className="gap-2 rounded-full">
+        <Button asChild className="gap-2 rounded-full">
+          <Link href="/">
             <Home className="size-4" />
             Ana Sayfa
-          </Button>
-        </Link>
-        <Link href="/etkinlikler">
-          <Button variant="outline" className="gap-2 rounded-full">
+          </Link>
+        </Button>
+        <Button asChild variant="outline" className="gap-2 rounded-full">
+          <Link href="/etkinlikler">
             <Search className="size-4" />
             Etkinlikleri Keşfet
-          </Button>
-        </Link>
+          </Link>
+        </Button>
       </div>
       <p className="mt-12 text-sm text-muted-foreground">
         © {new Date().getFullYear()} {siteConfig.name}

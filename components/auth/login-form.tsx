@@ -215,7 +215,7 @@ export function LoginForm() {
 
         <p className="text-center text-sm text-muted-foreground">
           {t.auth.noAccount}{' '}
-          <Link href="/kayit" className="text-[var(--bf-accent-ink)] hover:underline">
+          <Link href="/kayit" className="font-medium text-[var(--bf-accent-ink)] underline underline-offset-4">
             {t.nav.register}
           </Link>
         </p>

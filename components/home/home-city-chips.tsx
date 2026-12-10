@@ -39,7 +39,7 @@ export function HomeCityChips() {
               'hover:border-primary/60 hover:bg-primary/15',
               'md:px-3.5 md:py-2.5 md:text-sm'
             )}
-            aria-label={t.filters.changeCity}
+            aria-label={`${t.nav.cities} — ${t.filters.changeCity}`}
           >
             <MapPin className="size-3.5 shrink-0 md:size-4" />
             <span className="hidden sm:inline">{t.nav.cities}</span>

@@ -1,375 +1,123 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import {
-  Calendar,
-  ChevronDown,
-  ChevronUp,
-  FileText,
-  Mail,
-  MapPin,
-  Phone,
-  User,
-  Users
-} from 'lucide-react';
-import {
-  ProfileField,
-  profileInputClass,
-  profileSelectClass
-} from '@/components/account/profile-field';
-import { Button } from '@/components/ui/button';
+import { z } from 'zod';
 import { useAuth } from '@/components/providers/auth-provider';
-import { useTranslations } from '@/components/providers';
-import {
-  EMPTY_PROFILE_EXTRAS,
-  loadProfileExtras,
-  saveProfileExtras,
-  type UserProfileExtras
-} from '@/lib/account/profile-storage';
-import { SUPPORTED_CITIES } from '@/lib/location/cities';
-import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
+import { clearLegacyProfileExtras } from '@/lib/account/profile-storage';
 
+/** Sunucu şemasıyla aynı sınırlar (`PATCH /api/users/profile`). */
+const nameSchema = z.string().trim().min(1, 'Ad soyad boş olamaz').max(100, 'En fazla 100 karakter');
+
+/**
+ * Kişisel bilgiler — yalnız sunucuda saklanan alanlar düzenlenir (görünen ad).
+ * Telefon, doğum tarihi, TC kimlik ve fatura alanları eskiden yalnız bu
+ * tarayıcıya yazılıyordu ve hiçbir yerde kullanılmıyordu; kaldırıldı.
+ */
 export function ProfileInfoForm() {
-  const t = useTranslations();
-  const { user, loading } = useAuth();
-  const [fullName, setFullName] = useState('');
-  const [profile, setProfile] = useState<UserProfileExtras>(EMPTY_PROFILE_EXTRAS);
-  const [billingOpen, setBillingOpen] = useState(true);
+  const { user, syncSession } = useAuth();
+  const initial = user?.displayName ?? '';
+  const [name, setName] = useState(initial);
   const [saving, setSaving] = useState(false);
-  const [phoneSaving, setPhoneSaving] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [phoneSaved, setPhoneSaved] = useState(false);
-  const [error, setError] = useState('');
-
-  const genderOptions = useMemo(
-    () =>
-      [
-        { value: '', label: t.account.genderSelect },
-        { value: 'female', label: t.account.female },
-        { value: 'male', label: t.account.male },
-        { value: 'other', label: t.account.genderOther },
-        { value: 'prefer_not', label: t.account.genderPreferNot }
-      ] as const,
-    [t]
-  );
+  const [status, setStatus] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
+  const [savedName, setSavedName] = useState(initial);
 
   useEffect(() => {
-    if (!user) return;
-    setFullName(user.displayName || '');
-    setProfile(loadProfileExtras(user.uid));
-  }, [user]);
+    setName(user?.displayName ?? '');
+    setSavedName(user?.displayName ?? '');
+    if (user?.uid) clearLegacyProfileExtras(user.uid);
+  }, [user?.uid, user?.displayName]);
 
-  async function persistDisplayName(name: string) {
-    const res = await fetch('/api/users/profile', {
-      method: 'PATCH',
-      credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ displayName: name.trim() })
-    });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      throw new Error(data.error || t.account.profileUpdateFailed);
-    }
-  }
+  const dirty = name.trim() !== savedName.trim();
+  const validation = useMemo(() => nameSchema.safeParse(name), [name]);
 
-  async function handleSave() {
-    if (!user) return;
-    if (!fullName.trim()) {
-      setError(t.account.fullNameRequired);
-      return;
-    }
-    if (!profile.birthDate) {
-      setError(t.account.birthDateRequired);
-      return;
-    }
-    if (!profile.city) {
-      setError(t.account.cityRequired);
-      return;
-    }
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
 
+  async function save() {
+    if (!validation.success) return;
     setSaving(true);
-    setError('');
+    setStatus(null);
     try {
-      await persistDisplayName(fullName);
-      saveProfileExtras(user.uid, profile);
-      setSaved(true);
-      setTimeout(() => setSaved(false), 2500);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t.account.saveFailed);
+      const res = await fetch('/api/users/profile', {
+        method: 'PATCH',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ displayName: validation.data })
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || 'Profil güncellenemedi');
+      }
+      setSavedName(validation.data);
+      setStatus({ kind: 'ok', text: 'Bilgileriniz kaydedildi.' });
+      void syncSession();
+    } catch (e) {
+      setStatus({ kind: 'error', text: e instanceof Error ? e.message : 'Profil güncellenemedi' });
     } finally {
       setSaving(false);
     }
   }
 
-  async function handlePhoneUpdate() {
-    if (!user) return;
-    if (!profile.phone.trim()) {
-      setError(t.account.phoneRequired);
-      return;
-    }
-
-    setPhoneSaving(true);
-    setError('');
-    try {
-      saveProfileExtras(user.uid, profile);
-      setPhoneSaved(true);
-      setTimeout(() => setPhoneSaved(false), 2500);
-    } finally {
-      setPhoneSaving(false);
-    }
-  }
-
-  function updateProfile<K extends keyof UserProfileExtras>(
-    key: K,
-    value: UserProfileExtras[K]
-  ) {
-    setProfile((prev) => ({ ...prev, [key]: value }));
-  }
-
-  function updateBilling<K extends keyof UserProfileExtras['billing']>(
-    key: K,
-    value: string
-  ) {
-    setProfile((prev) => ({
-      ...prev,
-      billing: { ...prev.billing, [key]: value }
-    }));
-  }
-
-  if (loading) {
-    return (
-      <div className="animate-pulse space-y-6">
-        <div className="h-8 w-48 rounded bg-muted" />
-        <div className="grid gap-4 sm:grid-cols-2">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <div key={i} className="h-20 rounded-xl bg-muted" />
-          ))}
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div>
-      <div className="mb-6">
-        <h2 className="text-lg font-bold md:text-xl">{t.account.personalInfo}</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {t.account.personalInfoSubtitle}
+    <form
+      {...SAFE_FORM_PROPS}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+      className="space-y-5"
+      noValidate
+    >
+      <div className="space-y-2">
+        <Label htmlFor="profile-name">Ad soyad</Label>
+        <Input
+          id="profile-name"
+          name="displayName"
+          autoComplete="name"
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+            setStatus(null);
+          }}
+          aria-invalid={!validation.success}
+          aria-describedby="profile-name-hint"
+          className="h-11 text-base md:text-sm"
+        />
+        <p id="profile-name-hint" className={!validation.success ? 'text-xs text-[var(--danger-text)]' : 'text-xs text-muted-foreground'}>
+          {!validation.success ? validation.error.issues[0]?.message : 'Biletlerde ve değerlendirmelerde görünen adınız.'}
         </p>
       </div>
 
-      <div className="grid gap-5 sm:grid-cols-2">
-        <ProfileField label={t.account.fullName} required icon={User}>
-          <input
-            type="text"
-            value={fullName}
-            onChange={(e) => setFullName(e.target.value)}
-            placeholder={t.account.fullNamePlaceholder}
-            className={profileInputClass}
-          />
-        </ProfileField>
-
-        <ProfileField label={t.account.emailAddress} required icon={Mail}>
-          <input
-            type="email"
-            value={user?.email || ''}
-            readOnly
-            className={cn(profileInputClass, 'cursor-not-allowed opacity-80')}
-          />
-        </ProfileField>
-
-        <ProfileField label={t.account.phoneNumber} icon={Phone}>
-          <div className="flex h-12 overflow-hidden rounded-xl bg-muted/70 ring-1 ring-border/60 focus-within:bg-background focus-within:ring-2 focus-within:ring-primary/40">
-            <input
-              type="tel"
-              inputMode="tel"
-              value={profile.phone}
-              onChange={(e) => updateProfile('phone', e.target.value)}
-              placeholder="05XX… veya +49…"
-              maxLength={20}
-              className="min-w-0 flex-1 bg-transparent px-3 text-sm outline-none placeholder:text-muted-foreground"
-            />
-            <Button
-              type="button"
-              size="sm"
-              disabled={phoneSaving}
-              onClick={handlePhoneUpdate}
-              className="m-1.5 shrink-0 rounded-lg px-4 font-semibold"
-            >
-              {phoneSaved ? t.account.updated : t.account.update}
-            </Button>
-          </div>
-        </ProfileField>
-
-        <ProfileField label={t.account.birthDate} required icon={Calendar}>
-          <input
-            type="date"
-            value={profile.birthDate}
-            onChange={(e) => updateProfile('birthDate', e.target.value)}
-            className={cn(profileInputClass, 'pr-3')}
-          />
-        </ProfileField>
-
-        <ProfileField label={t.account.city} required icon={MapPin}>
-          <select
-            value={profile.city}
-            onChange={(e) => updateProfile('city', e.target.value)}
-            className={profileSelectClass}
-          >
-            <option value="">{t.account.selectCity}</option>
-            {SUPPORTED_CITIES.map((city) => (
-              <option key={city.slug} value={city.slug}>
-                {city.name}
-              </option>
-            ))}
-          </select>
-        </ProfileField>
-
-        <ProfileField label={t.account.gender} icon={Users}>
-          <select
-            value={profile.gender}
-            onChange={(e) => updateProfile('gender', e.target.value)}
-            className={profileSelectClass}
-          >
-            {genderOptions.map((option) => (
-              <option key={option.value || 'empty'} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
-        </ProfileField>
-
-        <ProfileField
-          label={t.account.tckn}
-          icon={FileText}
-          className="sm:col-span-2 lg:col-span-1"
-        >
-          <input
-            type="text"
-            inputMode="numeric"
-            maxLength={11}
-            value={profile.nationalId}
-            onChange={(e) =>
-              updateProfile('nationalId', e.target.value.replace(/\D/g, ''))
-            }
-            placeholder={t.account.tcknPlaceholder}
-            className={profileInputClass}
-          />
-        </ProfileField>
+      <div className="space-y-2">
+        <Label htmlFor="profile-email">E-posta</Label>
+        <Input id="profile-email" value={user?.email ?? ''} readOnly disabled className="h-11 text-base md:text-sm" />
+        <p className="text-xs text-muted-foreground">
+          E-posta bilgisi <a href="/profil/email" className="font-semibold text-[var(--bf-text-link)] hover:underline">E-posta</a> sayfasında.
+        </p>
       </div>
 
-      <section className="mt-8 overflow-hidden rounded-2xl border border-amber-200/70 bg-amber-50/80 dark:border-amber-900/50 dark:bg-amber-950/20">
-        <button
-          type="button"
-          onClick={() => setBillingOpen((open) => !open)}
-          className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left"
-        >
-          <div className="flex items-start gap-3">
-            <div className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
-              <FileText className="size-5" strokeWidth={1.75} />
-            </div>
-            <div>
-              <h2 className="font-semibold">{t.purchase.billingTitle}</h2>
-              <p className="text-sm text-muted-foreground">
-                {t.account.billingSectionSubtitle}
-              </p>
-            </div>
-          </div>
-          {billingOpen ? (
-            <ChevronUp className="size-5 shrink-0 text-muted-foreground" />
-          ) : (
-            <ChevronDown className="size-5 shrink-0 text-muted-foreground" />
-          )}
-        </button>
-
-        {billingOpen && (
-          <div className="grid gap-5 border-t border-amber-200/60 px-5 py-5 sm:grid-cols-2 dark:border-amber-900/40">
-            <ProfileField
-              label={t.purchase.billingTaxOffice}
-              required
-              icon={FileText}
-            >
-              <input
-                type="text"
-                value={profile.billing.taxOffice}
-                onChange={(e) => updateBilling('taxOffice', e.target.value)}
-                placeholder={t.account.profileTaxOfficePlaceholder}
-                className={cn(profileInputClass, 'bg-background/80')}
-              />
-            </ProfileField>
-
-            <ProfileField
-              label={t.account.taxNumberOrTckn}
-              required
-              icon={FileText}
-            >
-              <input
-                type="text"
-                value={profile.billing.taxNumber}
-                onChange={(e) => updateBilling('taxNumber', e.target.value)}
-                placeholder={t.account.taxNumberPlaceholder}
-                className={cn(profileInputClass, 'bg-background/80')}
-              />
-            </ProfileField>
-
-            <ProfileField
-              label={t.account.companyName}
-              required
-              icon={FileText}
-              className="sm:col-span-2"
-            >
-              <input
-                type="text"
-                value={profile.billing.companyName}
-                onChange={(e) => updateBilling('companyName', e.target.value)}
-                placeholder={t.account.companyNamePlaceholder}
-                className={cn(profileInputClass, 'bg-background/80')}
-              />
-            </ProfileField>
-
-            <ProfileField
-              label={t.purchase.billingAddress}
-              required
-              icon={FileText}
-              multiline
-              className="sm:col-span-2"
-            >
-              <textarea
-                value={profile.billing.billingAddress}
-                onChange={(e) => updateBilling('billingAddress', e.target.value)}
-                placeholder={t.account.profileBillingAddressPlaceholder}
-                rows={3}
-                className={cn(
-                  profileInputClass,
-                  'min-h-24 resize-none bg-background/80 py-3'
-                )}
-              />
-            </ProfileField>
-          </div>
-        )}
-      </section>
-
-      {error && (
-        <p className="mt-6 rounded-xl bg-destructive/10 px-4 py-3 text-sm text-destructive">
-          {error}
-        </p>
-      )}
-
-      <div className="mt-8 flex justify-end">
-        <Button
-          type="button"
-          size="lg"
-          disabled={saving}
-          onClick={handleSave}
-          className="min-w-[160px] rounded-xl px-8 font-semibold"
-        >
-          {saved
-            ? t.account.savedShort
-            : saving
-              ? t.account.saving
-              : t.common.save}
+      <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
+        <Button type="submit" className="min-h-11" disabled={saving || !dirty || !validation.success}>
+          {saving ? 'Kaydediliyor…' : 'Kaydet'}
         </Button>
+        {dirty && !saving && <span className="text-xs text-[var(--warning-text)]">Kaydedilmemiş değişiklik var</span>}
+        {status && (
+          <span role={status.kind === 'error' ? 'alert' : 'status'} className={status.kind === 'error' ? 'text-sm text-[var(--danger-text)]' : 'text-sm text-[var(--success-text)]'}>
+            {status.text}
+          </span>
+        )}
       </div>
-    </div>
+    </form>
   );
 }

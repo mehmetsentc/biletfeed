@@ -21,6 +21,9 @@ import {
 import { Prisma, type EntryPolicy, type TicketTypeEnum } from '@prisma/client';
 import type { UserRole } from '@/types';
 
+/** Yetkisiz bilette gösterilen genel ret mesajı — başka organizatöre dair bilgi içermez. */
+export const FOREIGN_TICKET_MESSAGE = 'Bu bilet seçili etkinlik için geçerli değil.';
+
 export type TicketValidationStatus =
   | 'VALID'
   | 'USED'
@@ -262,6 +265,25 @@ export async function validateTicketInput(input: {
     return { status: 'INVALID', message: 'Bilet bulunamadı' };
   }
 
+  const canScan = await canScannerAccessTicket({
+    ticketId: ticket.id,
+    eventId: ticket.eventId,
+    firebaseUid: input.scannerUid,
+    email: input.scannerEmail,
+    role: input.scannerRole,
+    scannerUserId: input.scannerUserId,
+    scannerOrganizerId: input.scannerOrganizerId,
+    eventOrganizerId: ticket.event.organizerId,
+    invitationOrganizerId: ticket.invitation?.organizerId,
+    orderOrganizerId: ticket.order.organizerId
+  });
+
+  // Yetki, etkinlik eşleşmesinden ÖNCE: başka organizatörün biletinde
+  // organizatör adı, etkinlik adı, bilet sahibi veya bilet özeti dönmez.
+  if (!canScan) {
+    return { status: 'INVALID', message: FOREIGN_TICKET_MESSAGE };
+  }
+
   const sessions = await loadSeriesSessionTargets(prisma, ticket.eventId);
   const isComboSeries = isComboSeriesTicket(ticket.ticketType.name, sessions.length);
   const sessionEventIds = sessions.map((session) => session.eventId);
@@ -309,44 +331,6 @@ export async function validateTicketInput(input: {
       status: 'INVALID',
       message: 'Bu bilet seçili etkinliğe ait değil',
       ticket: toSummary(ticket),
-    };
-  }
-
-  const canScan = await canScannerAccessTicket({
-    ticketId: ticket.id,
-    eventId: ticket.eventId,
-    firebaseUid: input.scannerUid,
-    email: input.scannerEmail,
-    role: input.scannerRole,
-    scannerUserId: input.scannerUserId,
-    scannerOrganizerId: input.scannerOrganizerId,
-    eventOrganizerId: ticket.event.organizerId,
-    invitationOrganizerId: ticket.invitation?.organizerId,
-    orderOrganizerId: ticket.order.organizerId
-  });
-
-  if (!canScan) {
-    const [eventOrganizer, scannerOrganizer] = await Promise.all([
-      prisma.organizer.findUnique({
-        where: { id: ticket.event.organizerId },
-        select: { name: true }
-      }),
-      input.scannerOrganizerId
-        ? prisma.organizer.findUnique({
-            where: { id: input.scannerOrganizerId },
-            select: { name: true }
-          })
-        : Promise.resolve(null)
-    ]);
-
-    const eventOrgName = eventOrganizer?.name ?? 'bu organizatör';
-    const scannerOrgName = scannerOrganizer?.name;
-
-    return {
-      status: 'INVALID',
-      message: scannerOrgName
-        ? `Bu bilet "${eventOrgName}" etkinliğine ait. Şu an "${scannerOrgName}" hesabıyla giriş yaptınız. Doğru organizatör hesabıyla panelde oturum açın.`
-        : 'Bu bilet için yetkiniz yok. Panelde doğru organizatör hesabıyla giriş yaptığınızdan ve etkinliğin size ait olduğundan emin olun.'
     };
   }
 
@@ -465,13 +449,17 @@ export async function validateTicketInput(input: {
   if (useDayScopedCombo) {
     try {
       const claimed = await prisma.$transaction(async (tx) => {
-        await tx.purchasedTicket.update({
-          where: { id: ticket.id },
+        // Token okutmadan sonra değiştiyse (ör. eşzamanlı aktarım) giriş verilmez.
+        const touched = await tx.purchasedTicket.updateMany({
+          where: { id: ticket.id, validationToken: ticket.validationToken },
           data: {
             scannedAt: ticket.scannedAt ?? now,
             scannedBy: input.scannerUid
           }
         });
+        if (touched.count !== 1) {
+          return { duplicate: false as const, stale: true as const, nextEntryCount: ticket.entryCount };
+        }
 
         const existingDay = await tx.ticketCheckIn.findFirst({
           where: {
@@ -521,6 +509,10 @@ export async function validateTicketInput(input: {
         };
       });
 
+      if ('stale' in claimed) {
+        return { status: 'INVALID', message: 'Bilet doğrulanamadı', ticket: summary };
+      }
+
       if (claimed.duplicate) {
         return {
           status: 'USED',
@@ -567,6 +559,9 @@ export async function validateTicketInput(input: {
       id: ticket.id,
       deletedAt: null,
       status: 'VALID',
+      // Doğrulanan token hâlâ geçerli olmalı: okutma ile aktarım aynı anda
+      // gelirse aktarım token'ı yenilediği için okutma başarısız olur.
+      validationToken: ticket.validationToken,
       ...(markAsUsed ? { entryCount: 0 } : {})
     },
     data: {

@@ -1,7 +1,7 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { Logo } from '@/components/brand/logo';
-import { siteHref } from '@/lib/config/domain';
+import { panelHref, siteHref } from '@/lib/config/domain';
 
 interface OrganizerAuthShellProps {
   children: React.ReactNode;
@@ -21,7 +21,7 @@ export function OrganizerAuthShell({ children }: OrganizerAuthShellProps) {
         />
         <div className="absolute inset-0 bg-gradient-to-br from-[#0c1017]/95 via-[#0c1017]/80 to-[#f5a623]/20" />
         <div className="relative z-10 flex flex-col justify-between p-10 text-white">
-          <Logo href="/baslangic" variant="on-dark" />
+          <Logo href={panelHref("/baslangic")} variant="on-dark" />
           <div>
             <p className="text-sm font-medium uppercase tracking-wider text-[var(--bf-accent-ink)]">
               Organizatör Paneli
@@ -43,7 +43,7 @@ export function OrganizerAuthShell({ children }: OrganizerAuthShellProps) {
       </div>
       <div className="flex flex-col items-center justify-center p-6 md:p-10">
         <div className="mb-8 lg:hidden">
-          <Logo href="/baslangic" variant="on-dark" />
+          <Logo href={panelHref("/baslangic")} variant="on-dark" />
         </div>
         <div className="w-full max-w-md">{children}</div>
         <p className="mt-8 text-center text-sm text-white/50 lg:hidden">

@@ -36,6 +36,7 @@ type OrgReq = {
 
 export function AdminRefundOpsPanel() {
   const [bank, setBank] = useState<BankRow[]>([]);
+  const [fullIban, setFullIban] = useState(false);
   const [orgReqs, setOrgReqs] = useState<OrgReq[]>([]);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -47,8 +48,9 @@ export function AdminRefundOpsPanel() {
       })
     ]);
     if (b.ok) {
-      const data = (await b.json()) as { requests: BankRow[] };
+      const data = (await b.json()) as { requests: BankRow[]; fullIban?: boolean };
       setBank(data.requests ?? []);
+      setFullIban(data.fullIban === true);
     }
     if (o.ok) {
       const data = (await o.json()) as { requests: OrgReq[] };
@@ -124,9 +126,9 @@ export function AdminRefundOpsPanel() {
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Organizatör iade talepleri</h2>
-        <div className="overflow-hidden rounded-lg border">
+        <div className="relative overflow-x-auto rounded-[var(--radius-card)] border border-border bg-card">
           <table className="w-full text-sm">
-            <thead className="border-b bg-muted/50 text-left">
+            <thead className="border-b border-border bg-[var(--bf-muted-surface)]/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
                 <th className="p-3">Tarih</th>
                 <th className="p-3">Organizatör</th>
@@ -139,7 +141,7 @@ export function AdminRefundOpsPanel() {
             </thead>
             <tbody>
               {orgReqs.map((r) => (
-                <tr key={r.id} className="border-b last:border-0">
+                <tr key={r.id} className="border-b border-border last:border-0">
                   <td className="p-3 whitespace-nowrap text-muted-foreground">
                     {new Date(r.createdAt).toLocaleDateString('tr-TR')}
                   </td>
@@ -194,9 +196,14 @@ export function AdminRefundOpsPanel() {
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Banka iade talepleri</h2>
-        <div className="overflow-hidden rounded-lg border">
+        {!fullIban && (
+          <p className="text-xs text-muted-foreground">
+            IBAN'lar maskeli. EFT için tam IBAN, süper admin tarafından verilen &quot;Tam IBAN görüntüle&quot; yetkisini gerektirir.
+          </p>
+        )}
+        <div className="relative overflow-x-auto rounded-[var(--radius-card)] border border-border bg-card">
           <table className="w-full text-sm">
-            <thead className="border-b bg-muted/50 text-left">
+            <thead className="border-b border-border bg-[var(--bf-muted-surface)]/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
                 <th className="p-3">Tarih</th>
                 <th className="p-3">Etkinlik</th>
@@ -209,7 +216,7 @@ export function AdminRefundOpsPanel() {
             </thead>
             <tbody>
               {bank.map((r) => (
-                <tr key={r.id} className="border-b last:border-0">
+                <tr key={r.id} className="border-b border-border last:border-0">
                   <td className="p-3 whitespace-nowrap text-muted-foreground">
                     {new Date(r.createdAt).toLocaleDateString('tr-TR')}
                   </td>

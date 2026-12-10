@@ -339,7 +339,7 @@ export function VenuesManager({
                       <span className="text-muted-foreground">Plan yok</span>
                     )}
                     {draft?.zones?.length ? (
-                      <p className="mt-1 text-xs text-amber-700">
+                      <p className="mt-1 text-xs text-[var(--bf-warning-text)]">
                         AI taslak: {draft.zones.length} bölge — onay bekliyor
                       </p>
                     ) : null}

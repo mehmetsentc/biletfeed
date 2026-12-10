@@ -49,7 +49,7 @@ export function AuthShell({
           </p>
         </div>
       </div>
-      <div className="flex flex-col items-center justify-center p-6 md:p-10">
+      <main id="main-content" className="flex flex-col items-center justify-center p-6 md:p-10">
         <div className="mb-8 lg:hidden">
           <Logo variant="on-light" />
         </div>
@@ -59,7 +59,7 @@ export function AuthShell({
             {backHomeLabel}
           </Link>
         </p>
-      </div>
+      </main>
     </div>
   );
 }
