@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button';
 import { getGirisUrl } from '@/lib/config/domain';
 import { redirectToPanel } from '@/lib/auth/panel-paths-server';
 import { extractSeatUnitId } from '@/lib/tickets/seat-label';
+import { EventWorkspaceNav } from '@/components/organizator-panel/event-workspace-nav';
 
 interface PageProps {
   searchParams: Promise<{ event?: string; type?: string; category?: string }>;
@@ -95,6 +96,9 @@ export default async function OrganizatorTicketsPage({ searchParams }: PageProps
 
   return (
     <div className="space-y-6">
+      {activeEvent ? (
+        <EventWorkspaceNav eventId={activeEvent.id} eventTitle={activeEvent.title} active="tickets" />
+      ) : null}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold text-foreground">{pageTitle}</h1>

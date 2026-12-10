@@ -8,6 +8,8 @@ export interface MockOrganizer {
   followerCount: number;
   eventCount: number;
   verified: boolean;
+  /** Ham sosyal bağlantılar — gösterimden önce toPublicSocialLinks ile süzülür */
+  socialLinks?: unknown;
 }
 
 export const mockOrganizers: MockOrganizer[] = [

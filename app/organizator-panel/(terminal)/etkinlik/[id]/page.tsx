@@ -5,6 +5,7 @@ import { getSiteUrl } from '@/lib/config/domain';
 import { getOrganizerEventDetail } from '@/lib/services/organizer-event-detail';
 import { EventDetailDashboard } from '@/components/organizator-panel/event-detail-dashboard';
 import { redirectToPanel } from '@/lib/auth/panel-paths-server';
+import { EventWorkspaceNav } from '@/components/organizator-panel/event-workspace-nav';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -20,6 +21,8 @@ export default async function OrganizatorEventDetailPage({ params }: PageProps) 
   if (!detail) notFound();
 
   return (
+    <div className="space-y-6">
+    <EventWorkspaceNav eventId={id} eventTitle={detail.event.title} active="overview" />
     <EventDetailDashboard
       publicUrl={getSiteUrl(`/etkinlik/${detail.event.slug}`)}
       organizerUrl={getSiteUrl(`/organizator/${detail.event.organizerSlug}`)}
@@ -48,5 +51,6 @@ export default async function OrganizatorEventDetailPage({ params }: PageProps) 
         }))
       }}
     />
+    </div>
   );
 }
