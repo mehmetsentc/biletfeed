@@ -23,6 +23,7 @@ const TONE: Record<CheckState, StatusTone> = {
   configured: 'info',
   missing: 'warn',
   disabled: 'neutral',
+  info: 'neutral',
   unknown: 'neutral'
 };
 

@@ -55,7 +55,7 @@ export function AdminSidebar({
             <div className="min-w-0">
               <Logo href={adminHref('/')} variant="on-dark" className="max-w-[140px]" />
               <p className="mt-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-organizer-chrome-muted">
-                {isSuperAdmin ? 'Süper Admin' : 'Admin'} · Kontrol Merkezi
+                {isSuperAdmin ? 'Süper Admin' : 'Admin'}
               </p>
             </div>
             {headerSlot}

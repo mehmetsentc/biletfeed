@@ -51,3 +51,11 @@ describe('sistem durumu', () => {
     expect(CRON_JOBS.map(({ path, schedule }) => ({ path, schedule }))).toEqual(vercel.crons);
   });
 });
+
+describe('bilgi satırları', () => {
+  it('ortam ve sürüm sağlık durumu gibi gösterilmez', () => {
+    const all = buildConfigStatus({ VERCEL_ENV: 'preview', VERCEL_GIT_COMMIT_SHA: 'abcdef1234' }).flatMap((g) => g.rows);
+    expect(all.find((r) => r.id === 'deployment')?.state).toBe('info');
+    expect(all.find((r) => r.id === 'commit')?.state).toBe('info');
+  });
+});

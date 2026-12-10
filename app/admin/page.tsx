@@ -66,43 +66,47 @@ export default async function AdminPage() {
         </p>
       )}
 
-      {actions && actions.length > 0 && (
-        <AdminSection
-          title="Bekleyen işler"
-          description="Yetkili olduğunuz kuyruklar. Ayrıntı ve işlem İşlem Merkezi'nde."
-          actions={
-            <Link href={href('/islem-merkezi')} className="text-sm font-semibold text-[var(--bf-accent-ink)] hover:underline">
-              İşlem Merkezi →
-            </Link>
-          }
-        >
-          <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-            {actions.map((a) => (
-              <li key={a.queue.kind}>
-                <Link
-                  href={href(a.queue.href)}
-                  className="flex min-h-14 items-center justify-between gap-3 rounded-xl border border-border px-4 py-3 outline-none transition-colors hover:border-primary/50 focus-visible:shadow-[var(--shadow-focus)]"
-                >
-                  <span className="text-sm font-medium text-foreground">{a.queue.title}</span>
-                  {a.count.ok ? (
-                    <span
-                      className={
-                        a.count.value > 0
-                          ? 'rounded-full bg-primary px-2.5 py-0.5 text-sm font-bold text-primary-foreground tabular-nums'
-                          : 'text-sm font-semibold text-muted-foreground tabular-nums'
-                      }
+      {actions && actions.length > 0 && (() => {
+        // Yalnız işi olan veya okunamayan kuyruklar; hepsi temizse tek satır
+        const open = actions.filter((a) => !a.count.ok || a.count.value > 0);
+        return (
+          <AdminSection
+            title="Bekleyen işler"
+            description="Yetkili olduğunuz kuyruklar. Ayrıntı ve işlem İşlem Merkezi'nde."
+            actions={
+              <Link href={href('/islem-merkezi')} className="text-sm font-semibold text-[var(--bf-accent-ink)] hover:underline">
+                İşlem Merkezi →
+              </Link>
+            }
+          >
+            {open.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                Bekleyen iş yok ({actions.length} kuyruk kontrol edildi).
+              </p>
+            ) : (
+              <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+                {open.map((a) => (
+                  <li key={a.queue.kind}>
+                    <Link
+                      href={href(a.queue.href)}
+                      className="flex min-h-14 items-center justify-between gap-3 rounded-xl border border-border px-4 py-3 outline-none transition-colors hover:border-primary/50 focus-visible:shadow-[var(--shadow-focus)]"
                     >
-                      {a.count.value}
-                    </span>
-                  ) : (
-                    <span className="text-xs font-semibold text-[var(--warning-text)]">Veri yok</span>
-                  )}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </AdminSection>
-      )}
+                      <span className="text-sm font-medium text-foreground">{a.queue.title}</span>
+                      {a.count.ok ? (
+                        <span className="rounded-full bg-primary px-2.5 py-0.5 text-sm font-bold text-primary-foreground tabular-nums">
+                          {a.count.value}
+                        </span>
+                      ) : (
+                        <span className="text-xs font-semibold text-[var(--warning-text)]">Okunamadı</span>
+                      )}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </AdminSection>
+        );
+      })()}
 
       {kpis && (
         <>

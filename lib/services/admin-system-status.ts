@@ -33,6 +33,8 @@ export type CheckState =
   | 'missing'
   /** Bilerek kapalı (ortam koruması vb.) */
   | 'disabled'
+  /** Yalnız bilgi (ortam adı, sürüm); sağlık durumu değil */
+  | 'info'
   /** Bilinmiyor */
   | 'unknown';
 
@@ -113,7 +115,7 @@ export function buildConfigStatus(env: Env = process.env): StatusGroup[] {
         {
           id: 'deployment',
           label: 'Dağıtım ortamı',
-          state: env.VERCEL_ENV ? 'configured' : 'unknown',
+          state: env.VERCEL_ENV ? 'info' : 'unknown',
           detail: env.VERCEL_ENV
             ? `${deployment}${env.VERCEL_REGION ? ` · bölge ${env.VERCEL_REGION}` : ''}`
             : 'Vercel dışında çalışıyor (yerel/CI)',
@@ -122,7 +124,7 @@ export function buildConfigStatus(env: Env = process.env): StatusGroup[] {
         {
           id: 'commit',
           label: 'Sürüm',
-          state: sha ? 'configured' : 'unknown',
+          state: sha ? 'info' : 'unknown',
           detail: sha
             ? `${sha.slice(0, 7)}${env.VERCEL_GIT_COMMIT_REF ? ` · ${env.VERCEL_GIT_COMMIT_REF}` : ''}`
             : 'Commit bilgisi yok'
@@ -235,5 +237,6 @@ export const CHECK_STATE_LABELS: Record<CheckState, string> = {
   configured: 'Yapılandırıldı · test edilmedi',
   missing: 'Eksik',
   disabled: 'Bilerek kapalı',
+  info: 'Bilgi',
   unknown: 'Bilinmiyor'
 };
