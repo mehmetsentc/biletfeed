@@ -245,10 +245,10 @@ export function FeedReviewCenter({ categories }: { categories: Array<{ id: strin
 
       <div className="space-y-3 rounded-lg border border-border bg-background p-3">
         <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-2 text-sm">
+          <label className="flex min-w-0 max-w-full items-center gap-2 text-sm">
             <span>Grup</span>
             <select
-              className="rounded border border-border bg-background px-2 py-1"
+              className="min-w-0 max-w-full truncate rounded border border-border bg-background px-2 py-1"
               value={groupKey}
               data-testid="recovery-group"
               onChange={(e) => {
