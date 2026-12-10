@@ -12,6 +12,7 @@ import {
   PENDING_ORDER_TTL_MINUTES
 } from '@/lib/payments/config';
 import { startPaymentCheckout } from '@/lib/payments/process';
+import { assertPaidCheckoutEnabled } from '@/lib/payments/sales-lock';
 import { checkoutBasketKey } from '@/lib/payments/checkout-basket';
 import { createPaymentAccessToken } from '@/lib/payments/payment-access-token';
 // Muhasebe/pdfkit — checkout serverless bundle'ına girmesin (Vercel ENOENT)
@@ -607,6 +608,8 @@ export async function createCheckout(params: {
   const isPaidCheckout = total > 0 && !event.isFree;
 
   if (isPaidCheckout) {
+    // Satış kilidi: sipariş, koltuk tutma veya fatura profili yazılmadan önce.
+    assertPaidCheckoutEnabled();
     if (!params.billing) {
       throw new Error('Ücretli siparişler için fatura bilgileri zorunludur');
     }
