@@ -19,7 +19,7 @@ FAZ 6 şunları ekledi veya düzeltti:
 
 Sonuçlar:
 - Güvenlik regresyonu: A/B **65/65 PASS**.
-- Entegrasyon: **85/85** (PostgreSQL **16**; PG 18 yerelde yok, bkz. §12).
+- Entegrasyon: **85/85** — PostgreSQL 16.14 ve **18.7** (bkz. §12).
 - Birim: **819 geçti / 85 atlandı**.
 - Migration yok, finans dosyasına dokunulmadı.
 - Entegre FAZ 1–6 sürüm adayı izole staging Preview'da READY.
@@ -27,7 +27,6 @@ Sonuçlar:
 **Açık kalanlar:**
 - Ana sayfa mobil Lighthouse performansı 95 hedefinin altında (medyan 75).
 - `/profil/kayitlar` tarayıcıda ölçülemedi.
-- PG 18 koşusu yapılmadı.
 - Gerçek cihaz ve QR testi yapılmadı.
 
 ## 2. Commitler (FAZ 6)
@@ -222,11 +221,16 @@ Sentetik ziyaretçi/kullanıcı/organizatör/admin akışları tarayıcıda ayr�
 
 ## 12. PostgreSQL 18
 
-**Yapılmadı — boşluk.**
-- Yerelde PostgreSQL 18 ikilileri yok. `/Applications/PostgreSQL 18` yalnız belge ve PostGIS kalıntısı içeriyor; Homebrew'da yalnız `postgresql@16` var; Docker yok.
-- Kurulum (ör. `brew install postgresql@18`) indirme gerektirdiği için **onay bekliyor**.
-- Production'a (18.7) veya ondan dallanan bir Neon dalına dokunulmadı. G02/G03 hariç; şema onarımı yok.
-- PG 16'da: entegrasyon 85/85 ve A/B 65/65.
+**Yapıldı (kullanıcı onayıyla, 2026-12-10).**
+- **Kurulum:** `brew install postgresql@18` → **18.7**, production ile aynı ana/alt sürüm. Keg-only kuruldu; arka plan servisi başlatılmadı.
+- **İzole küme:** `initdb` ile scratchpad'de, port 55433. Production'a veya Neon'a dokunulmadı; G02/G03 dalda yok.
+- **Entegrasyon paketi:** PG 18.7'de **85/85** (9 dosya). Testlerin gerçekten bu kümeye yazdığı istatistikle doğrulandı (309 ekleme / 95 silme). PG 16.14'te de 85/85.
+- **Şema:** proje yönergesine uygun olarak `prisma db push` ile kuruldu, PG 18'de hatasız.
+- **Bulgu — sürümden bağımsız:** `prisma migrate deploy` boş bir veritabanında ilk migration'da (`20260623000000_organizer_panel_full`) `relation "organizers" does not exist` ile durdu. Migration zincirinde temel şemayı oluşturan bir baseline yok; ilk dosya tabloların var olduğunu varsayıyor. Bu PG 18'e özgü değil; PG 16'da da aynı olur.
+  - Production etkilenmez: mevcut veritabanı yalnız yeni migration'ları uygular.
+  - Etkilenen durum: sıfırdan ortam kurulumu (felaket kurtarma, yeni staging) migration'larla yapılamaz.
+  - Şema onarımı veya baseline migration'ı **eklenmedi**; ayrı onay gerektirir.
+- A/B güvenlik regresyonu (65/65) yerel sunucuyla PG 16'da koşuldu; PG 18'de **tekrarlanmadı**.
 
 ## 13. CI
 
@@ -256,7 +260,7 @@ Ertelenenler (dokunulmadı): iyzico Sandbox, gerçek ödeme, 3DS değişikliği,
 
 1. **Ana sayfa mobil Lighthouse performansı** 75 (hedef 95). LCP simülasyonu 5.3–6.4 sn, gerçek tarayıcıda 276 ms. Kök neden izolasyonu gerekiyor.
 2. **`/profil/kayitlar` tarayıcı ölçümü:** Firebase Auth Emulator ile yeniden kurulmalı.
-3. **PostgreSQL 18 entegrasyon koşusu:** `postgresql@18` kurulumu için onay.
+3. **Migration zincirinde baseline yok:** boş veritabanına `migrate deploy` çalışmıyor (sürümden bağımsız). Sıfırdan kurulum için baseline migration'ı onay gerektirir. A/B regresyonu PG 18'de tekrarlanmadı.
 4. **Gerçek cihaz testleri** (iOS Safari, Android Chrome; klavye, safe-area, QR kamera tarama): cihaz yok, yapılmadı. Emülasyon gerçek cihaz yerine sayılmadı.
 5. **Açık tema logo okunurluğu:** tek renkli logo varlığı (marka dosyası) gerekli.
 6. **VideoObject `uploadDate`:** gerçek tarih kaynağı yok. Alan eklemek migration ister.
@@ -269,4 +273,4 @@ Ertelenenler (dokunulmadı): iyzico Sandbox, gerçek ödeme, 3DS değişikliği,
 
 ## 17. FAZ 7 hazırlığı
 
-Finansal aktivasyon başlatılmadı. FAZ 7 için önkoşullar: iyzico Sandbox anahtarı (kullanıcıdan), G02/G03 için ayrı onay, PG 18 entegrasyon koşusu, gerçek cihaz QR testi.
+Finansal aktivasyon başlatılmadı. FAZ 7 için önkoşullar: iyzico Sandbox anahtarı (kullanıcıdan), G02/G03 için ayrı onay (PG 18.7 yerel kümesi hazır), gerçek cihaz QR testi.
