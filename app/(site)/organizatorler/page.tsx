@@ -65,7 +65,7 @@ export default async function OrganizersPage() {
                   <OrganizerCover coverImage={org.coverImage} logo={org.logo} className="h-32" />
                   <div className="p-5">
                     <div className="flex items-start gap-3">
-                      <div className="-mt-12 flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-4 border-card bg-muted text-base font-bold">
+                      <div className="relative z-10 -mt-12 flex size-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border-4 border-card bg-muted text-base font-bold">
                         {org.logo ? (
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={org.logo} alt="" className="size-full object-cover" loading="lazy" />

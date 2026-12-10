@@ -279,3 +279,60 @@ Klasör: `docs/reports/faz2/screenshots/`. Tüm görüntüler staging Preview'da
 - **Staging:** `staging/launch-03` dalına FAZ 2 merge edildi. Yalnız Preview üretir; prod veritabanı şemasına dokunmaz. Migration sayısı 0.
 - **Production merge yapılmadı.** FAZ 1 ve FAZ 2'nin production'a alınması için ayrı ayrı kullanıcı onayı gerekiyor.
 - FAZ 3'e geçilmedi.
+
+---
+
+## Ek — FAZ 2 kapanış işlemleri (2026-12-10)
+
+Bu bölüm, yukarıdaki raporun ardından tamamlanan işleri ekler. Yukarıdaki maddelerle çelişen yerlerde bu bölüm geçerlidir.
+
+### Tamamlananlar
+
+| İş | Sonuç | Commit |
+|---|---|---|
+| `/organizatorler` gerçek veri | `mockOrganizers` kaldırıldı. Onaylı, silinmemiş organizatörler DB'den geliyor; yalnız herkese açık alanlar seçiliyor (iletişim, IBAN/hesap, komisyon, fatura alanları yok). Etkinlik sayısı profil sayfasıyla aynı kural (yayında/tamamlanmış, iç kaynak), yaklaşan etkinlik sayısı ayrı. Sorgu hatası ayrı uyarı, veri yoksa boş durum. Gerçek marka adları içeren örnek dizi silindi. | 1f41b41 |
+| QR bilgi sızıntısı | Yetkisiz bilette organizatör adı artık sorgulanmıyor ve dönmüyor. Ayrıca yetki kontrolü etkinlik eşleşmesinden önceye alındı: önceden yanlış etkinlik yanıtı yetki kontrolünden önce bilet özetini (etkinlik adı, bilet sahibi) döndürüyordu. Yeni mesaj: "Bu bilet seçili etkinlik için geçerli değil." Token, eşzamanlı okutma ve giriş işaretleme değişmedi. | 09f3368 |
+| Finans terimi | Kodda iki ekranda da "Ödeme incelemesine uygun" zaten kullanılıyordu; testle kilitlendi, rapordaki eski ifade düzeltildi. `classifyPayout` değişmedi. | 004ef7a |
+| Mükerrer etkinlik | Çift tıklama (ref kilidi), yanıtı kaybolan istek (yeniden denemeden önce sunucuda aynı başlık + başlangıç + istekten sonra oluşturulma ile arama) ve istek sürerken sayfa yenileme (oturum depolamasında 10 dk'lık işaret) senaryoları kapatıldı. Sunucu oluşturma mantığı değişmedi. | f281494 |
+| Yaş sınırı | Kural kataloğu üzerinden kaydediliyor ve etkinlik sayfasında "Yaş sınırı: 18 yaş ve üzeri" metnine dönüşüyor; dönüşüm birim testiyle kilitlendi. | f281494 |
+
+### Sihirbaz incelemesi — açık geliştirme maddeleri
+
+- **SSS:** `events.faqs` sütunu SSS değil, katılımcı soruları (`{question, required}`) tutuyor; cevap alanı yok ve herkese açık sayfada gösterilmiyor. Ayrı bir SSS editörü bu sütunu yeniden anlamlandırmayı veya yeni bir alan gerektirir. Yapılmadı, açık madde.
+- **Bilet türü satış tarihleri:** `ticket_types.sale_start_date/sale_end_date` modelde var, ama oluşturma API'si bunları otomatik atıyor (şimdi → etkinlik başlangıcı). Organizatörün düzenleyebilmesi satış kuralı değişikliği olduğu için yapılmadı, açık madde. Migration gerekmez.
+- **Ertelendi durumu:** `EventStatus` enum'unda yok. Eklemek migration gerektirir. Onaysız yapılmadı, açık madde.
+- **Sihirbaz adım sayısı:** 7 adım korundu.
+
+### Testler
+
+- **DB entegrasyon testleri: 59/59 geçti** (6 dosya). Bu makinede scratchpad içinde geçici bir PostgreSQL 16 kümesi açıldı, `prisma db push` ile şema uygulandı, `npm run test:integration` çalıştırıldı. Uzak/production veritabanına bağlanılmadı.
+- Birim testleri: yeni testler eklendi (organizatör dizini, QR izolasyonu, terim, yaş sınırı, kayıp yanıt eşleştirme).
+
+### Ekran görüntüleri — tamamlandı
+
+- Masaüstü açık (1440): 01–09 ve 11 (`*-masaustu-acik.png`).
+- Mobil koyu (375): 01–09 ve 11 (`*-mobil-koyu.jpg`).
+- QR terminali (10) her temada bilerek koyu; ayrı açık tema görüntüsü yok.
+- Önceki ara set dosyalarından tekrara düşenler kaldırıldı; menü çekmecesi ve doğrulama hatası (`ara-*`) kaldı.
+
+### Lighthouse (staging Preview, mobil profil, Lighthouse 13.8)
+
+| Sayfa | Performans | Erişilebilirlik | En iyi uygulamalar | SEO |
+|---|---|---|---|---|
+| `/` | 90 | 100 | 85 | 69 |
+| `/organizatorler` | 99 | 100 | 88 | 69 |
+| `/organizator-panel/giris` | 84 | 100 | 92 | 58 |
+
+- SEO düşüklüğünün tek nedeni `is-crawlable`: Preview bilerek `noindex`. Production'da ölçülmedi.
+- En iyi uygulamalar puanını düşürenler:
+  - Vercel Preview araç çubuğunun CSP ihlali ve 401 istekleri (Preview'a özgü).
+  - **`geolocation-on-start`:** site ilk ziyarette şehir algılamak için izinsiz konum istiyor (`components/providers/city-provider.tsx`). Mevcut ürün kararı; FAZ 2 kapsamı dışında olduğu için değiştirilmedi, açık bulgu.
+- Taslak etkinlik sayfası oturumsuz 404 döndüğü için ölçülemedi (beklenen).
+- Panel sayfaları oturum gerektirdiği için Lighthouse ile ölçülemedi; oturum çerezini araca vermek gizli bilgi taşıyacağı için yapılmadı.
+
+### Hâlâ açık gerçek engeller
+
+- Fiziksel cihaz yok: iOS/Android ve kamerayla QR testi yapılmadı.
+- Staging'de başka organizatöre ait bilet yok; yabancı bilet okutma canlı denenemedi (birim + entegrasyon testleriyle kapsanıyor).
+- Staging'de etkinlik kural kataloğu boş; yaş sınırı uçtan uca staging'de seçilemedi (doldurmak admin/cron yetkisi istiyor).
+- Finansal aktivasyon bekliyor; canlı satış NO-GO.

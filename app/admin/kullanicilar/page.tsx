@@ -1,46 +1,150 @@
+import { Users } from 'lucide-react';
+import type { Prisma } from '@prisma/client';
 import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
-import { getAdminUsers } from '@/lib/services/admin-dashboard';
-import { Badge } from '@/components/ui/badge';
+import { prisma, ensureDbConnection, isDatabaseConfigured } from '@/lib/db/prisma';
+import { ROLES } from '@/lib/auth/roles';
+import { maskEmail } from '@/lib/admin/pii';
+import { firstParam, pageWindow, parseEnum, parsePage, parseQuery, type RawSearchParams } from '@/lib/admin/list-params';
+import { AdminListFooter, AdminListToolbar } from '@/components/admin/control-center/list-toolbar';
+import { AdminPageHeader, StatusPill, formatDateTime, type StatusTone } from '@/components/admin/control-center/ui';
+import { EmptyState } from '@/components/ui/empty-state';
+import { adminHref } from '@/lib/config/domain';
 
-export default async function AdminUsersPage() {
-  await enforceAdminPageAccess('/admin/kullanicilar');
-  const users = await getAdminUsers();
+export const dynamic = 'force-dynamic';
+
+const ROLE_VALUES = [ROLES.USER, ROLES.ORGANIZER, ROLES.ADMIN, ROLES.SUPER_ADMIN] as const;
+const ROLE_LABEL: Record<string, string> = {
+  [ROLES.USER]: 'Kullanıcı',
+  [ROLES.ORGANIZER]: 'Organizatör',
+  [ROLES.ADMIN]: 'Admin',
+  [ROLES.SUPER_ADMIN]: 'Süper Admin'
+};
+const ROLE_TONE: Record<string, StatusTone> = {
+  [ROLES.USER]: 'neutral',
+  [ROLES.ORGANIZER]: 'info',
+  [ROLES.ADMIN]: 'warn',
+  [ROLES.SUPER_ADMIN]: 'error'
+};
+
+/**
+ * Kullanıcılar (salt okunur). Rol değişikliği bu ekrandan yapılmaz; yönetici
+ * yetkileri yalnız süper admin tarafından "Yöneticiler ve Yetkiler"de verilir.
+ * Normal admin e-postayı maskeli görür; süper admin tam görür.
+ */
+export default async function AdminUsersPage({ searchParams }: { searchParams: Promise<RawSearchParams> }) {
+  const access = await enforceAdminPageAccess('/admin/kullanicilar');
+  const sp = await searchParams;
+  const q = parseQuery(sp);
+  const rol = parseEnum(sp, 'rol', ROLE_VALUES);
+  const page = parsePage(sp);
+  const current = { q, rol, sayfa: firstParam(sp, 'sayfa') };
+  const basePath = adminHref('/kullanicilar');
+
+  let rows: Array<{ id: string; displayName: string; email: string; role: string; createdAt: Date; ownedOrganizer: { name: string } | null }> = [];
+  let total = 0;
+  let failed = !isDatabaseConfigured();
+
+  if (!failed) {
+    try {
+      await ensureDbConnection();
+      const where: Prisma.UserWhereInput = {
+        deletedAt: null,
+        ...(rol ? { role: rol } : {}),
+        ...(q
+          ? {
+              OR: [
+                { displayName: { contains: q, mode: 'insensitive' } },
+                { email: { contains: q, mode: 'insensitive' } }
+              ]
+            }
+          : {})
+      };
+      [total, rows] = await Promise.all([
+        prisma.user.count({ where }),
+        prisma.user.findMany({
+          where,
+          orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+          ...pageWindow(page),
+          select: { id: true, displayName: true, email: true, role: true, createdAt: true, ownedOrganizer: { select: { name: true } } }
+        })
+      ]);
+    } catch {
+      failed = true;
+    }
+  }
+
+  const email = (e: string) => (access.isSuperAdmin ? e : maskEmail(e));
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Kullanıcılar</h1>
-        <p className="text-muted-foreground">Kayıtlı kullanıcılar</p>
-      </div>
-
-      <div className="overflow-hidden rounded-lg border">
-        <table className="w-full text-sm">
-          <thead className="border-b bg-muted/50 text-left">
-            <tr>
-              <th className="p-3 font-medium">Ad</th>
-              <th className="p-3 font-medium">E-posta</th>
-              <th className="p-3 font-medium">Rol</th>
-              <th className="p-3 font-medium">Organizatör</th>
-              <th className="p-3 font-medium">Kayıt</th>
-            </tr>
-          </thead>
-          <tbody>
-            {users.map((user) => (
-              <tr key={user.id} className="border-b last:border-0">
-                <td className="p-3 font-medium">{user.displayName}</td>
-                <td className="p-3 text-muted-foreground">{user.email}</td>
-                <td className="p-3">
-                  <Badge variant="secondary">{user.role.replace('ROLE_', '')}</Badge>
-                </td>
-                <td className="p-3">{user.ownedOrganizer?.name || '—'}</td>
-                <td className="p-3 whitespace-nowrap text-muted-foreground">
-                  {user.createdAt.toLocaleDateString('tr-TR')}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+    <div className="space-y-5">
+      <AdminPageHeader
+        eyebrow="Kullanıcılar ve Güvenlik"
+        title="Kullanıcılar"
+        description={
+          access.isSuperAdmin
+            ? 'Salt okunur liste. Yönetici yetkileri “Yöneticiler ve Yetkiler” ekranından verilir.'
+            : 'Salt okunur liste. E-posta adresleri maskelidir; e-postayla arama yapılabilir.'
+        }
+      />
+      <section className="overflow-hidden rounded-[var(--radius-card)] border border-border bg-card shadow-[var(--shadow-sm)]">
+        <div className="border-b border-border p-4">
+          <AdminListToolbar
+            action={basePath}
+            query={q}
+            searchPlaceholder="Ad veya e-posta"
+            hasFilters={Boolean(q || rol)}
+            selects={[{ name: 'rol', label: 'Rol', value: rol, options: ROLE_VALUES.map((r) => ({ value: r, label: ROLE_LABEL[r] })) }]}
+          />
+        </div>
+        {failed ? (
+          <p role="alert" className="p-6 text-sm text-[var(--warning-text)]">Kullanıcılar okunamadı.</p>
+        ) : rows.length === 0 ? (
+          <div className="p-6">
+            <EmptyState size="compact" icon={Users} title="Kullanıcı bulunamadı" description={q || rol ? 'Filtreleri değiştirip tekrar deneyin.' : undefined} />
+          </div>
+        ) : (
+          <>
+            <div className="hidden overflow-x-auto md:block">
+              <table className="w-full text-sm">
+                <caption className="sr-only">Kullanıcı listesi</caption>
+                <thead>
+                  <tr className="border-b border-border bg-[var(--bf-muted-surface)]/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+                    <th scope="col" className="px-4 py-3 font-semibold">Ad</th>
+                    <th scope="col" className="px-4 py-3 font-semibold">E-posta</th>
+                    <th scope="col" className="px-4 py-3 font-semibold">Rol</th>
+                    <th scope="col" className="px-4 py-3 font-semibold">Organizatör</th>
+                    <th scope="col" className="px-4 py-3 font-semibold">Kayıt</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((u) => (
+                    <tr key={u.id} className="border-b border-border last:border-0">
+                      <td className="px-4 py-3 font-medium text-foreground">{u.displayName || '—'}</td>
+                      <td className="px-4 py-3 text-muted-foreground">{email(u.email)}</td>
+                      <td className="px-4 py-3"><StatusPill tone={ROLE_TONE[u.role] ?? 'neutral'}>{ROLE_LABEL[u.role] ?? u.role}</StatusPill></td>
+                      <td className="px-4 py-3 text-muted-foreground">{u.ownedOrganizer?.name ?? '—'}</td>
+                      <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{formatDateTime(u.createdAt)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <ul className="divide-y divide-border md:hidden">
+              {rows.map((u) => (
+                <li key={u.id} className="flex items-start justify-between gap-3 p-4">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-foreground">{u.displayName || '—'}</p>
+                    <p className="truncate text-xs text-muted-foreground">{email(u.email)}</p>
+                    <p className="text-xs text-muted-foreground">{formatDateTime(u.createdAt)}{u.ownedOrganizer ? ` · ${u.ownedOrganizer.name}` : ''}</p>
+                  </div>
+                  <StatusPill tone={ROLE_TONE[u.role] ?? 'neutral'}>{ROLE_LABEL[u.role] ?? u.role}</StatusPill>
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
+        {!failed && <AdminListFooter basePath={basePath} current={current} page={page} shown={rows.length} total={total} />}
+      </section>
     </div>
   );
 }

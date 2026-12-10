@@ -1,220 +1,172 @@
 'use client';
 
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useState } from 'react';
-import {
-  LayoutDashboard,
-  Users,
-  Calendar,
-  LayoutGrid,
-  MapPin,
-  Building2,
-  ShoppingCart,
-  CreditCard,
-  Settings,
-  BarChart3,
-  Image,
-  FileText,
-  Ticket,
-  Rss,
-  Clock,
-  Shield,
-  Menu,
-  X,
-  RotateCcw
-} from 'lucide-react';
+import { ChevronRight, Inbox, Menu, X } from 'lucide-react';
 import { Logo } from '@/components/brand/logo';
 import { ProfileDropdown } from '@/components/layout/profile-dropdown';
-import {
-  canAccessAdminNavPath,
-  type AdminPermission
-} from '@/lib/auth/admin-permissions';
-import { useTranslations } from '@/components/providers';
-import { adminHref, normalizeAdminPath } from '@/lib/config/domain';
+import { ThemeToggle } from '@/components/theme/theme-toggle';
+import { AdminSidebar } from '@/components/admin/control-center/admin-sidebar';
+import { AdminCommandSearch } from '@/components/admin/control-center/admin-command-search';
+import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import { adminBreadcrumbs, visibleAdminNavGroups } from '@/lib/admin/admin-nav';
+import type { AdminPermission } from '@/lib/auth/admin-permissions';
+import { adminHref } from '@/lib/config/domain';
 import { cn } from '@/lib/utils';
 
-type AdminLink = {
-  href: string;
-  label: string;
-  icon: typeof LayoutDashboard;
-  superAdminOnly?: boolean;
-};
-
-function AdminNavLinks({
-  links,
-  pathname,
-  onNavigate
-}: {
-  links: AdminLink[];
-  pathname: string;
-  onNavigate?: () => void;
-}) {
-  const normalizedPath = normalizeAdminPath(pathname);
-
-  return (
-    <nav className="space-y-1 p-4">
-      {links.map((link) => {
-        const linkPath = normalizeAdminPath(link.href);
-        const active =
-          normalizedPath === linkPath ||
-          (linkPath !== '/' && normalizedPath.startsWith(`${linkPath}/`));
-        return (
-          <Link
-            key={link.href}
-            href={adminHref(link.href)}
-            onClick={onNavigate}
-            aria-current={active ? 'page' : undefined}
-            className={cn(
-              'flex min-h-11 items-center gap-3 rounded-[var(--radius-button)] px-3 py-2.5 text-sm transition-colors duration-[var(--duration-fast)]',
-              active
-                ? 'bg-primary font-bold text-primary-foreground shadow-[var(--shadow-sm)]'
-                : 'font-semibold text-[var(--admin-sidebar-fg)] hover:bg-[var(--admin-sidebar-hover)] hover:text-[var(--admin-sidebar-fg-active)]'
-            )}
-          >
-            <link.icon
-              className="size-[18px] shrink-0"
-              strokeWidth={active ? 2.5 : 2}
-              aria-hidden
-            />
-            {link.label}
-          </Link>
-        );
-      })}
-    </nav>
-  );
-}
+const SIDEBAR_COLLAPSED_KEY = 'bf_admin_sidebar_collapsed';
 
 interface AdminShellProps {
   children: React.ReactNode;
   isSuperAdmin: boolean;
   permissions: AdminPermission[];
+  /** Yetkili kuyruklarda bekleyen iş sayısı; null = bilinmiyor (sorgu hatası) */
+  pendingActions?: number | null;
 }
 
-export function AdminShell({
-  children,
-  isSuperAdmin,
-  permissions
-}: AdminShellProps) {
+export function AdminShell({ children, isSuperAdmin, permissions, pendingActions = null }: AdminShellProps) {
   const pathname = usePathname();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const t = useTranslations();
+  const [collapsed, setCollapsed] = useState(false);
+  const groups = useMemo(
+    () => visibleAdminNavGroups({ isSuperAdmin, permissions }),
+    [isSuperAdmin, permissions]
+  );
+  const crumbs = adminBreadcrumbs(pathname);
+  const canSeeActions = groups.some((g) => g.items.some((i) => i.href === '/admin/islem-merkezi'));
 
-  const adminLinks: AdminLink[] = [
-    { href: '/admin', label: t.admin.title, icon: LayoutDashboard },
-    { href: '/admin/kullanicilar', label: t.admin.users, icon: Users },
-    { href: '/admin/organizatorler', label: t.admin.organizers, icon: Users },
-    { href: '/admin/etkinlikler', label: t.admin.events, icon: Calendar },
-    { href: '/admin/etkinlik-onay', label: t.admin.eventApproval, icon: Clock },
-    { href: '/admin/feed', label: t.admin.feed, icon: Rss },
-    { href: '/admin/kategoriler', label: t.admin.categories, icon: LayoutGrid },
-    { href: '/admin/sehirler', label: t.admin.cities, icon: MapPin },
-    { href: '/admin/mekanlar', label: t.admin.venues, icon: Building2 },
-    { href: '/admin/siparisler', label: t.admin.orders, icon: ShoppingCart },
-    { href: '/admin/iade-islemleri', label: 'İade işlemleri', icon: RotateCcw },
-    { href: '/admin/biletler', label: t.tickets.title, icon: Ticket },
-    { href: '/admin/islemler', label: t.admin.transactions, icon: CreditCard },
-    { href: '/admin/analitik', label: t.admin.analytics, icon: BarChart3 },
-    { href: '/admin/bannerlar', label: t.admin.banners, icon: Image },
-    { href: '/admin/muhasebe', label: t.admin.accounting, icon: FileText },
-    { href: '/admin/ayarlar', label: t.admin.settings, icon: Settings },
-    {
-      href: '/admin/yoneticiler',
-      label: t.admin.adminManagement,
-      icon: Shield,
-      superAdminOnly: true
+  useEffect(() => {
+    try {
+      setCollapsed(window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1');
+    } catch {
+      /* depolama kapalı olabilir */
     }
-  ];
+  }, []);
+  useEffect(() => setMobileOpen(false), [pathname]);
 
-  const access = {
-    isSuperAdmin,
-    permissions,
-    userId: '',
-    role: 'ROLE_ADMIN' as const
-  };
-  const visibleLinks = adminLinks.filter((link) => {
-    if (link.superAdminOnly) {
-      return isSuperAdmin;
-    }
-    return canAccessAdminNavPath(access, link.href);
-  });
-
-  const sidebarStyle = {
-    backgroundColor: 'var(--admin-sidebar-bg)',
-    borderColor: 'var(--admin-sidebar-border)'
-  };
+  const toggleCollapsed = () =>
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, next ? '1' : '0');
+      } catch {
+        /* yok say */
+      }
+      return next;
+    });
 
   return (
     <div className="flex min-h-screen bg-background">
-      <aside
-        className="hidden w-64 shrink-0 border-r lg:block"
-        style={sidebarStyle}
+      <a
+        href="#admin-main"
+        className="sr-only z-[60] rounded-md bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground focus:not-sr-only focus:fixed focus:left-3 focus:top-3"
       >
-        <div
-          className="flex h-16 items-center border-b px-6"
-          style={{ borderColor: 'var(--admin-sidebar-border)' }}
-        >
-          <Logo href={adminHref('/')} variant="on-dark" className="max-w-[150px]" />
-        </div>
-        <AdminNavLinks links={visibleLinks} pathname={pathname} />
-      </aside>
+        İçeriğe geç
+      </a>
 
-      <aside
-        className={cn(
-          'fixed inset-y-0 left-0 z-50 w-64 border-r transition-transform duration-200 lg:hidden',
-          mobileOpen ? 'translate-x-0' : '-translate-x-full'
-        )}
-        style={sidebarStyle}
-      >
-        <div
-          className="flex h-16 items-center justify-between border-b px-4"
-          style={{ borderColor: 'var(--admin-sidebar-border)' }}
-        >
-          <Logo href={adminHref('/')} variant="on-dark" className="max-w-[130px]" />
-          <button
-            type="button"
-            onClick={() => setMobileOpen(false)}
-            className="flex size-11 items-center justify-center rounded-lg hover:bg-[var(--admin-sidebar-hover)]"
-            aria-label={t.common.close}
-          >
-            <X className="size-5" />
-          </button>
-        </div>
-        <AdminNavLinks
-          links={visibleLinks}
-          pathname={pathname}
-          onNavigate={() => setMobileOpen(false)}
-        />
-      </aside>
+      <AdminSidebar
+        groups={groups}
+        isSuperAdmin={isSuperAdmin}
+        collapsed={collapsed}
+        onToggleCollapsed={toggleCollapsed}
+        className="sticky top-0 hidden h-screen lg:flex"
+      />
 
-      {mobileOpen && (
-        <button
-          type="button"
-          className="fixed inset-0 z-40 bg-black/40 lg:hidden"
-          onClick={() => setMobileOpen(false)}
-          aria-label={t.common.close}
-        />
-      )}
+      {/* Mobil/tablet: odak tuzaklı çekmece; Esc ve dış tıklamayla kapanır */}
+      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+        <SheetContent
+          side="left"
+          showCloseButton={false}
+          aria-describedby={undefined}
+          className="w-[17rem] border-0 bg-transparent p-0 lg:hidden"
+        >
+          <SheetTitle className="sr-only">Admin menüsü</SheetTitle>
+          <AdminSidebar
+            groups={groups}
+            isSuperAdmin={isSuperAdmin}
+            className="h-full"
+            headerSlot={
+              <SheetClose
+                className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-white/80 outline-none hover:bg-white/10 hover:text-white focus-visible:shadow-[var(--shadow-focus)]"
+                aria-label="Menüyü kapat"
+              >
+                <X className="size-5" aria-hidden />
+              </SheetClose>
+            }
+          />
+        </SheetContent>
+      </Sheet>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center justify-between border-b bg-background px-4 md:px-6">
+        <header className="sticky top-0 z-30 flex h-16 shrink-0 items-center gap-2 border-b border-border bg-background/95 px-3 backdrop-blur supports-[backdrop-filter]:bg-background/80 sm:gap-3 md:px-6">
           <button
             type="button"
             onClick={() => setMobileOpen(true)}
-            className="flex size-11 items-center justify-center rounded-lg text-foreground hover:bg-muted lg:hidden"
-            aria-label={t.common.menu}
+            className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-foreground outline-none hover:bg-[var(--bf-muted-surface)] focus-visible:shadow-[var(--shadow-focus)] lg:hidden"
+            aria-label="Menüyü aç"
+            aria-expanded={mobileOpen}
           >
-            <Menu className="size-5" />
+            <Menu className="size-5" aria-hidden />
           </button>
-          <div className="lg:hidden">
-            <Logo href={adminHref('/')} variant="auto" className="max-w-[120px]" />
+          <div className="sm:hidden">
+            <Logo href={adminHref('/')} variant="auto" className="max-w-[96px]" />
           </div>
-          <div className="ml-auto">
+
+          <nav aria-label="Konum" className="hidden min-w-0 flex-1 sm:block">
+            <ol className="flex min-w-0 items-center gap-1 text-sm">
+              {crumbs.map((c, i) => {
+                const last = i === crumbs.length - 1;
+                return (
+                  <li key={`${c.label}-${i}`} className="flex min-w-0 items-center gap-1">
+                    {i > 0 && <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />}
+                    {c.href && !last ? (
+                      <Link href={adminHref(c.href)} className="truncate text-muted-foreground hover:text-foreground">
+                        {c.label}
+                      </Link>
+                    ) : (
+                      <span
+                        className={cn('truncate', last ? 'font-semibold text-foreground' : 'text-muted-foreground')}
+                        aria-current={last ? 'page' : undefined}
+                      >
+                        {c.label}
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ol>
+          </nav>
+
+          <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+            <AdminCommandSearch groups={groups} />
+            {canSeeActions && (
+              <Link
+                href={adminHref('/islem-merkezi')}
+                className="relative inline-flex size-10 items-center justify-center rounded-full text-foreground outline-none hover:bg-[var(--bf-muted-surface)] focus-visible:shadow-[var(--shadow-focus)]"
+                aria-label={
+                  pendingActions == null
+                    ? 'İşlem Merkezi'
+                    : `İşlem Merkezi, ${pendingActions} bekleyen iş`
+                }
+                title="İşlem Merkezi"
+              >
+                <Inbox className="size-5" aria-hidden />
+                {pendingActions != null && pendingActions > 0 && (
+                  <span className="absolute -right-0.5 -top-0.5 inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold leading-5 text-primary-foreground">
+                    {pendingActions > 99 ? '99+' : pendingActions}
+                  </span>
+                )}
+              </Link>
+            )}
+            <div className="hidden sm:block [--header-fg:var(--foreground)] [--header-hover:var(--bf-muted-surface)]">
+              <ThemeToggle />
+            </div>
             <ProfileDropdown />
           </div>
         </header>
-        <main className="flex-1 overflow-auto bg-[var(--bf-surface)]">
-          <div className="p-4 md:p-6 lg:p-8">{children}</div>
+        <main id="admin-main" tabIndex={-1} className="flex-1 bg-[var(--bf-surface)] outline-none">
+          <div className="mx-auto w-full max-w-[1600px] p-4 md:p-6 lg:p-8">{children}</div>
         </main>
       </div>
     </div>
