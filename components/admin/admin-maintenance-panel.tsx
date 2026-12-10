@@ -64,12 +64,12 @@ export function AdminMaintenancePanel() {
           Etkinlik Kurallarını Seed Et
         </Button>
         {message && (
-          <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">
+          <p className="rounded-md bg-[var(--bf-success-soft)] px-3 py-2 text-sm text-[var(--success-text)]">
             {message}
           </p>
         )}
         {error && (
-          <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+          <p className="rounded-md bg-[var(--bf-danger-soft)] px-3 py-2 text-sm text-[var(--danger-text)]">
             {error}
           </p>
         )}

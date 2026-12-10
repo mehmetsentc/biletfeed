@@ -151,13 +151,13 @@ export function ScrapeNowButton() {
         <p className="text-xs text-muted-foreground">{message}</p>
       )}
       {status === 'success' && (
-        <p className="flex items-center gap-1.5 text-xs text-emerald-600">
+        <p className="flex items-center gap-1.5 text-xs text-[var(--success-text)]">
           <CheckCircle2 className="size-3.5" />
           {message}
         </p>
       )}
       {status === 'error' && (
-        <p className="flex items-center gap-1.5 text-xs text-red-500">
+        <p className="flex items-center gap-1.5 text-xs text-[var(--danger-text)]">
           <AlertCircle className="size-3.5" />
           {message || 'Scrape başarısız'}
         </p>

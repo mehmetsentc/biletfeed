@@ -42,7 +42,7 @@ export function AdminEventsSalesTable({ rows }: { rows: AdminEventSalesRow[] }) 
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.id} className="border-b last:border-0 hover:bg-muted/20">
+                <tr key={row.id} className="border-b border-border last:border-0 hover:bg-[var(--bf-muted-surface)]/40">
                   <td className="p-3 font-medium">{row.title}</td>
                   <td className="p-3 whitespace-nowrap text-muted-foreground">
                     {formatEventDate(row.startDate.toISOString())}

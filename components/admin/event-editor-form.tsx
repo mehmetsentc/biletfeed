@@ -144,7 +144,7 @@ export function EventEditorForm({ event }: EventEditorFormProps) {
   return (
     <form {...SAFE_FORM_PROPS} onSubmit={handleSubmit} className="mx-auto max-w-3xl space-y-6">
       <div className="flex items-start gap-6">
-        <div className="relative size-32 shrink-0 overflow-hidden rounded-lg border bg-zinc-950">
+        <div className="relative size-32 shrink-0 overflow-hidden rounded-lg border bg-card">
           {form.coverImage ? (
             <EventCoverFrame
               src={form.coverImage}

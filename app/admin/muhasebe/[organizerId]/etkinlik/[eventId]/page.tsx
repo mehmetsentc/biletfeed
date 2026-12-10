@@ -1,4 +1,5 @@
 import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
+import { AdminPageHeader } from '@/components/admin/control-center/ui';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Badge } from '@/components/ui/badge';
@@ -21,14 +22,15 @@ export default async function AdminAccountingOrganizerEventDetailPage({
 
   return (
     <div className="space-y-8">
-      <div className="space-y-1">
-        <Link href={adminHref(`/muhasebe/${organizerId}`)} className="text-sm text-muted-foreground hover:underline">
-          ← Organizatör Detayı
+      <div>
+        <Link href={adminHref(`/muhasebe/${organizerId}`)} className="mb-3 inline-flex text-sm text-muted-foreground hover:text-foreground">
+          ← Organizatör finansı
         </Link>
-        <h1 className="text-2xl font-bold">{detail.event.title}</h1>
-        <p className="text-sm text-muted-foreground">
-          {detail.event.startDate.toLocaleDateString('tr-TR')} • {detail.event.organizer.name}
-        </p>
+        <AdminPageHeader
+          eyebrow="Finans · Etkinlik"
+          title={detail.event.title}
+          description={`${detail.event.startDate.toLocaleDateString('tr-TR')} · ${detail.event.organizer.name}. PSP kesintisi tahminidir; sağlayıcı raporuyla doğrulanmadı.`}
+        />
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -93,9 +95,9 @@ export default async function AdminAccountingOrganizerEventDetailPage({
       {detail.expenses.length > 0 && (
         <section className="space-y-3">
           <h2 className="text-lg font-semibold">Etkinlik giderleri</h2>
-          <div className="overflow-x-auto rounded-lg border">
+          <div className="relative overflow-x-auto rounded-[var(--radius-card)] border border-border bg-card">
             <table className="w-full min-w-[720px] text-sm">
-              <thead className="border-b bg-muted/50 text-left">
+              <thead className="border-b border-border bg-[var(--bf-muted-surface)]/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
                   <th className="p-3 font-medium">Tarih</th>
                   <th className="p-3 font-medium">Kategori</th>
@@ -106,7 +108,7 @@ export default async function AdminAccountingOrganizerEventDetailPage({
               </thead>
               <tbody>
                 {detail.expenses.map((row) => (
-                  <tr key={row.id} className="border-b last:border-0">
+                  <tr key={row.id} className="border-b border-border last:border-0">
                     <td className="p-3">{row.incurredAt.toLocaleDateString('tr-TR')}</td>
                     <td className="p-3">
                       <Badge variant="secondary">{row.category}</Badge>
@@ -129,9 +131,9 @@ export default async function AdminAccountingOrganizerEventDetailPage({
             Satılan bilet ve gönderilen davetiye, kategori bazında
           </p>
         </div>
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="relative overflow-x-auto rounded-[var(--radius-card)] border border-border bg-card">
           <table className="w-full min-w-[920px] text-sm">
-            <thead className="border-b bg-muted/50 text-left">
+            <thead className="border-b border-border bg-[var(--bf-muted-surface)]/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
                 <th className="p-3 font-medium">Kategori</th>
                 <th className="p-3 font-medium">Birim fiyat</th>
@@ -143,7 +145,7 @@ export default async function AdminAccountingOrganizerEventDetailPage({
             </thead>
             <tbody>
               {detail.categories.map((cat) => (
-                <tr key={cat.ticketTypeId} className="border-b last:border-0">
+                <tr key={cat.ticketTypeId} className="border-b border-border last:border-0">
                   <td className="p-3 font-medium">{cat.name}</td>
                   <td className="p-3">{money(cat.unitPrice)}</td>
                   <td className="p-3">{cat.soldCount}</td>
@@ -168,9 +170,9 @@ export default async function AdminAccountingOrganizerEventDetailPage({
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Satış detayları</h2>
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="relative overflow-x-auto rounded-[var(--radius-card)] border border-border bg-card">
           <table className="w-full min-w-[980px] text-sm">
-            <thead className="border-b bg-muted/50 text-left">
+            <thead className="border-b border-border bg-[var(--bf-muted-surface)]/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
                 <th className="p-3 font-medium">Sipariş</th>
                 <th className="p-3 font-medium">Alıcı</th>
@@ -185,7 +187,7 @@ export default async function AdminAccountingOrganizerEventDetailPage({
             </thead>
             <tbody>
               {detail.recentOrders.map((order) => (
-                <tr key={order.id} className="border-b last:border-0">
+                <tr key={order.id} className="border-b border-border last:border-0">
                   <td className="p-3 font-mono text-xs">{order.id.slice(0, 8)}</td>
                   <td className="p-3">{order.buyerName}</td>
                   <td className="p-3">
@@ -217,9 +219,9 @@ export default async function AdminAccountingOrganizerEventDetailPage({
 
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Hakediş kayıtları</h2>
-        <div className="overflow-x-auto rounded-lg border">
+        <div className="relative overflow-x-auto rounded-[var(--radius-card)] border border-border bg-card">
           <table className="w-full min-w-[840px] text-sm">
-            <thead className="border-b bg-muted/50 text-left">
+            <thead className="border-b border-border bg-[var(--bf-muted-surface)]/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
                 <th className="p-3 font-medium">Kayıt</th>
                 <th className="p-3 font-medium">Brüt</th>
@@ -232,7 +234,7 @@ export default async function AdminAccountingOrganizerEventDetailPage({
             </thead>
             <tbody>
               {detail.payouts.map((row) => (
-                <tr key={row.id} className="border-b last:border-0">
+                <tr key={row.id} className="border-b border-border last:border-0">
                   <td className="p-3 font-mono text-xs">{row.id.slice(0, 8)}</td>
                   <td className="p-3">{money(row.grossAmount)}</td>
                   <td className="p-3">{money(row.commissionAmount)}</td>
@@ -276,7 +278,7 @@ function MetricCard({
   hint?: string;
 }) {
   return (
-    <div className="rounded-lg border bg-card p-4">
+    <div className="rounded-[var(--radius-card)] border border-border bg-card p-4 shadow-[var(--shadow-sm)]">
       <p className="text-sm text-muted-foreground">{label}</p>
       <p className="mt-1 text-xl font-semibold">{value}</p>
       {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}

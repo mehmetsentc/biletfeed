@@ -519,7 +519,7 @@ export function FeedEditorForm(props: FeedEditorFormProps) {
       <section className="space-y-4 rounded-xl border border-border bg-card p-5">
         <h2 className="text-sm font-bold uppercase tracking-wider text-muted-foreground">Kapak Görseli</h2>
         {missingCover && (
-          <div className="flex items-start gap-2 rounded-lg border border-amber-400 bg-amber-50 px-3 py-2.5 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-300">
+          <div className="flex items-start gap-2 rounded-lg border border-[var(--bf-warning)]/40 bg-[var(--bf-warning-soft)] px-3 py-2.5 text-sm text-[var(--warning-text)] ">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" />
             <div>
               <p className="font-semibold">Görsel eksik</p>
@@ -745,7 +745,7 @@ export function FeedEditorForm(props: FeedEditorFormProps) {
           />
           Öne çıkan haber
           {missingCover ? (
-            <span className="text-xs text-amber-700 dark:text-amber-300">(görsel gerekli)</span>
+            <span className="text-xs text-[var(--warning-text)] ">(görsel gerekli)</span>
           ) : null}
         </label>
       </section>

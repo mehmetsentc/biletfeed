@@ -1,4 +1,6 @@
 import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
+import { maskDisplayName, maskEmail } from '@/lib/admin/pii';
+import { AdminPageHeader } from '@/components/admin/control-center/ui';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getAccountingOrganizerDetail } from '@/lib/services/accounting-admin';
@@ -37,9 +39,9 @@ function EventFinanceTable({
   return (
     <section className="space-y-3">
       <h2 className="text-lg font-semibold">{title}</h2>
-      <div className="overflow-x-auto rounded-lg border">
+      <div className="relative overflow-x-auto rounded-[var(--radius-card)] border border-border bg-card">
         <table className="w-full min-w-[1280px] text-sm">
-          <thead className="border-b bg-muted/50 text-left">
+          <thead className="border-b border-border bg-[var(--bf-muted-surface)]/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
             <tr>
               <th className="p-3 font-medium">Etkinlik</th>
               <th className="p-3 font-medium">Tarih</th>
@@ -55,7 +57,7 @@ function EventFinanceTable({
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.eventId} className="border-b last:border-0 hover:bg-muted/20">
+              <tr key={row.eventId} className="border-b border-border last:border-0 hover:bg-[var(--bf-muted-surface)]/40">
                 <td className="p-3">
                   <Link
                     className="font-semibold hover:underline"
@@ -102,33 +104,38 @@ export default async function AdminAccountingOrganizerDetailPage({
 }: {
   params: Promise<{ organizerId: string }>;
 }) {
-  await enforceAdminPageAccess('/admin/muhasebe');
+  const access = await enforceAdminPageAccess('/admin/muhasebe');
   const { organizerId } = await params;
   const detail = await getAccountingOrganizerDetail(organizerId);
   if (!detail) notFound();
+  const owner = detail.organizer.owner;
+  const ownerLabel = access.isSuperAdmin
+    ? `${owner.displayName} (${owner.email})`
+    : `${maskDisplayName(owner.displayName, owner.email)} (${maskEmail(owner.email)})`;
 
   return (
     <div className="space-y-8">
-      <div className="space-y-1">
-        <Link href={adminHref('/muhasebe')} className="text-sm text-muted-foreground hover:underline">
+      <div>
+        <Link href={adminHref('/muhasebe')} className="mb-3 inline-flex text-sm text-muted-foreground hover:text-foreground">
           ← Muhasebe
         </Link>
-        <h1 className="text-2xl font-bold">{detail.organizer.name}</h1>
-        <p className="text-sm text-muted-foreground">
-          {detail.organizer.owner.displayName} ({detail.organizer.owner.email}) • {detail.organizer.slug}
-        </p>
+        <AdminPageHeader
+          eyebrow="Finans · Organizatör"
+          title={detail.organizer.name}
+          description={`${ownerLabel} · ${detail.organizer.slug}. Tutarlar sipariş kayıtlarından hesaplanır; banka mutabakatı yapılmamış tutarlar kesinleşmiş borç değildir.`}
+        />
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-lg border bg-card p-4">
+        <div className="rounded-[var(--radius-card)] border border-border bg-card p-4 shadow-[var(--shadow-sm)]">
           <p className="text-sm text-muted-foreground">Gelecek etkinlik</p>
           <p className="mt-1 text-2xl font-bold">{detail.upcomingEvents.length}</p>
         </div>
-        <div className="rounded-lg border bg-card p-4">
+        <div className="rounded-[var(--radius-card)] border border-border bg-card p-4 shadow-[var(--shadow-sm)]">
           <p className="text-sm text-muted-foreground">Geçmiş etkinlik</p>
           <p className="mt-1 text-2xl font-bold">{detail.pastEvents.length}</p>
         </div>
-        <div className="rounded-lg border bg-card p-4">
+        <div className="rounded-[var(--radius-card)] border border-border bg-card p-4 shadow-[var(--shadow-sm)]">
           <p className="text-sm text-muted-foreground">Platform komisyonu</p>
           <p className="mt-1 text-2xl font-bold">%{detail.organizer.commissionRatePercent}</p>
           <p className="mt-1 text-xs text-muted-foreground">
@@ -137,7 +144,7 @@ export default async function AdminAccountingOrganizerDetailPage({
               : 'Platform varsayılan oranı'}
           </p>
         </div>
-        <div className="rounded-lg border bg-card p-4">
+        <div className="rounded-[var(--radius-card)] border border-border bg-card p-4 shadow-[var(--shadow-sm)]">
           <p className="text-sm text-muted-foreground">KDV oranı</p>
           <p className="mt-1 text-2xl font-bold">%{detail.vatRate}</p>
           <p className="mt-1 text-xs text-muted-foreground">Brüt satıştan ayrıştırılır</p>

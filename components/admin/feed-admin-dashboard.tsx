@@ -698,12 +698,12 @@ export function FeedAdminDashboard() {
       </div>
 
       {actionError && (
-        <div className="rounded-lg border border-amber-400 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/30 dark:text-amber-200">
+        <div className="rounded-lg border border-[var(--bf-warning)]/40 bg-[var(--bf-warning-soft)] px-4 py-3 text-sm text-[var(--warning-text)] ">
           {actionError}
         </div>
       )}
       {actionInfo && (
-        <div className="rounded-lg border border-emerald-400/60 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-900/40 dark:bg-emerald-950/30 dark:text-emerald-200">
+        <div className="rounded-lg border border-[var(--bf-success)]/30 bg-[var(--bf-success-soft)] px-4 py-3 text-sm text-[var(--success-text)] ">
           {actionInfo}
         </div>
       )}
@@ -781,9 +781,9 @@ export function FeedAdminDashboard() {
                   : undefined
               }
               className={cn(
-                item.warn && (item.value ?? 0) > 0 && 'border-amber-500/50',
-                item.clickable && 'cursor-pointer transition hover:border-amber-500',
-                item.clickable && item.active && 'ring-2 ring-amber-500'
+                item.warn && (item.value ?? 0) > 0 && 'border-[var(--bf-warning)]/40',
+                item.clickable && 'cursor-pointer transition hover:border-[var(--bf-warning)]/40',
+                item.clickable && item.active && 'ring-2 ring-[var(--bf-warning)]/40'
               )}
             >
               <CardHeader className="pb-2">
@@ -795,7 +795,7 @@ export function FeedAdminDashboard() {
                 <p
                   className={cn(
                     'text-3xl font-bold tabular-nums',
-                    item.warn && (item.value ?? 0) > 0 && 'text-amber-600 dark:text-amber-400'
+                    item.warn && (item.value ?? 0) > 0 && 'text-[var(--warning-text)] '
                   )}
                 >
                   {item.value.toLocaleString('tr-TR')}
@@ -1016,7 +1016,7 @@ export function FeedAdminDashboard() {
               <button
                 type="button"
                 onClick={() => setShowMissingOnly(false)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-amber-100 px-3 py-1 text-xs font-semibold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bf-warning-soft)] px-3 py-1 text-xs font-semibold text-[var(--warning-text)] "
               >
                 <ImageOff className="size-3.5" />
                 Sadece görseli eksik olanlar gösteriliyor
@@ -1027,7 +1027,7 @@ export function FeedAdminDashboard() {
               <button
                 type="button"
                 onClick={() => setShowQualityLowOnly(false)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-zinc-200 px-3 py-1 text-xs font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[var(--bf-muted-surface)] px-3 py-1 text-xs font-semibold text-muted-foreground "
               >
                 Kalite düşük filtresi açık
                 <X className="size-3.5" />
@@ -1126,7 +1126,7 @@ export function FeedAdminDashboard() {
                     key={post.id}
                     className={cn(
                       'border-b border-border last:border-0',
-                      selectedIds.has(post.id) && 'bg-red-500/5'
+                      selectedIds.has(post.id) && 'bg-[var(--bf-danger)]/5'
                     )}
                   >
                     <td className="px-4 py-3">
@@ -1166,27 +1166,27 @@ export function FeedAdminDashboard() {
                             className={cn(
                               'rounded-full px-2 py-0.5 text-[11px] font-semibold',
                               ['owned', 'licensed'].includes(post.editorial.license)
-                                ? 'bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-200'
-                                : 'bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200'
+                                ? 'bg-[var(--bf-success-soft)] text-[var(--success-text)]  '
+                                : 'bg-[var(--bf-warning-soft)] text-[var(--warning-text)]  '
                             )}
                           >
                             {LICENSE_CHIP[post.editorial.license] ?? post.editorial.license}
                           </span>
                           {post.editorial.factCheckOk === false && (
                             <span
-                              className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-semibold text-red-800 dark:bg-red-950 dark:text-red-200"
+                              className="rounded-full bg-[var(--bf-danger-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--danger-text)] "
                               title={post.editorial.factIssues.join('\n')}
                             >
                               Olgu kontrolü: {post.editorial.factIssues.length} uyarı
                             </span>
                           )}
                           {post.editorial.coverRights && post.editorial.coverRights !== 'branded' && post.editorial.coverRights !== 'owned' && (
-                            <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[11px] text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                            <span className="rounded-full bg-[var(--bf-warning-soft)] px-2 py-0.5 text-[11px] text-[var(--warning-text)] ">
                               Kapak hakkı: {post.editorial.coverRights}
                             </span>
                           )}
                           {post.editorial.relation && (
-                            <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] text-sky-900 dark:bg-sky-950 dark:text-sky-200">
+                            <span className="rounded-full bg-[var(--bf-info-soft)] px-2 py-0.5 text-[11px] text-[var(--bf-info-text)] ">
                               {post.editorial.relation}
                             </span>
                           )}
@@ -1216,13 +1216,13 @@ export function FeedAdminDashboard() {
                       <div className="mt-0.5 flex flex-wrap items-center gap-2">
                         <p className="text-xs text-muted-foreground">{post.contentType}</p>
                         {missingCover && (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:bg-amber-900/40 dark:text-amber-300">
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bf-warning-soft)] px-2 py-0.5 text-[11px] font-semibold text-[var(--warning-text)] ">
                             <ImageOff className="size-3" />
                             Görsel eksik
                           </span>
                         )}
                         {post.qualityLow && (
-                          <span className="inline-flex items-center rounded-full bg-zinc-200 px-2 py-0.5 text-[11px] font-semibold text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+                          <span className="inline-flex items-center rounded-full bg-[var(--bf-muted-surface)] px-2 py-0.5 text-[11px] font-semibold text-muted-foreground ">
                             Kalite düşük
                             {typeof post.qualityScore === 'number'
                               ? ` · ${post.qualityScore}`
@@ -1351,7 +1351,7 @@ export function FeedAdminDashboard() {
                           variant="outline"
                           disabled={actionId === post.id}
                           onClick={() => void deletePost(post.id)}
-                          className="border-red-500/40 text-red-600 hover:bg-red-500/10 hover:text-red-600 dark:text-red-400"
+                          className="border-[var(--bf-danger)]/30 text-[var(--danger-text)] hover:bg-[var(--bf-danger)]/10 hover:text-[var(--danger-text)] "
                         >
                           <Trash2 className="mr-1 size-3.5" />
                           Sil

@@ -290,7 +290,7 @@ export function BannerAdminPanel() {
                         <img
                           src={event.coverImage}
                           alt=""
-                          className="size-10 rounded bg-zinc-950 object-contain"
+                          className="size-10 rounded bg-card object-contain"
                         />
                       ) : null}
                       <span>{event.title}</span>
@@ -441,7 +441,7 @@ export function BannerAdminPanel() {
               <div className="flex flex-wrap items-center gap-2">
                 <p className="font-semibold">{banner.title}</p>
                 {banner.isPinned ? (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-800">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[var(--bf-warning-soft)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--warning-text)]">
                     <Pin className="size-3" />
                     Sabit
                   </span>
@@ -458,7 +458,7 @@ export function BannerAdminPanel() {
                   href={resolvePublicBannerHref(banner.linkUrl)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="mt-1 flex items-center gap-1 text-xs text-blue-600 hover:underline"
+                  className="mt-1 flex items-center gap-1 text-xs text-[var(--bf-info-text)] hover:underline"
                 >
                   <ExternalLink className="size-3" />
                   {banner.linkUrl}
@@ -528,7 +528,7 @@ export function BannerAdminPanel() {
               <Button
                 size="icon"
                 variant="ghost"
-                className="size-8 text-red-500 hover:text-red-700"
+                className="size-8 text-[var(--danger-text)] hover:text-[var(--danger-text)]"
                 onClick={() => void deleteBanner(banner.id)}
                 aria-label="Sil"
               >
