@@ -5,7 +5,6 @@ import {
   Building2,
   Calendar,
   Clock,
-  CreditCard,
   FileText,
   Image,
   Inbox,
@@ -100,10 +99,9 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
     id: 'biletleme',
     label: 'Biletleme',
     items: [
-      { href: '/admin/siparisler', label: 'Siparişler', icon: ShoppingCart, permission: 'orders.view', keywords: ['order'] },
+      { href: '/admin/siparisler', label: 'Siparişler', icon: ShoppingCart, permission: 'orders.view', keywords: ['order', 'işlem', 'ödeme', 'transaction'] },
       { href: '/admin/biletler', label: 'Biletler', icon: Ticket, permission: 'tickets.view', keywords: ['bilet kodu', 'qr'] },
       { href: '/admin/iade-islemleri', label: 'İade İncelemeleri', icon: RotateCcw, permission: 'orders.refund', keywords: ['iade', 'refund'] },
-      { href: '/admin/islemler', label: 'Ödeme İşlemleri', icon: CreditCard, permission: 'transactions.view', keywords: ['işlem', 'transaction'] }
     ]
   },
   {
