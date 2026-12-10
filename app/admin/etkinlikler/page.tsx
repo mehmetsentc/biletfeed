@@ -127,7 +127,7 @@ export default async function AdminEventsPage({ searchParams }: { searchParams: 
         ) : (
           <>
             {/* Masaüstü tablo */}
-            <div className="hidden overflow-x-auto lg:block">
+            <div className="relative hidden overflow-x-auto lg:block">
               <table className="w-full text-sm">
                 <caption className="sr-only">Etkinlik listesi</caption>
                 <thead>

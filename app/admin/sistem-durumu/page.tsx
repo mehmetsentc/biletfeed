@@ -117,7 +117,7 @@ export default async function SystemStatusPage() {
         title="Zamanlanmış işler"
         description="Tanımlar vercel.json’dan. Son çalışma yalnız kayıt tutan işler için gösterilir; diğerleri için kayıt yok ve durum bilinmiyor."
       >
-        <div className="-mx-5 overflow-x-auto">
+        <div className="relative -mx-5 overflow-x-auto">
           <table className="w-full min-w-[560px] text-sm">
             <thead>
               <tr className="border-b border-border text-left text-xs uppercase tracking-wide text-muted-foreground">
