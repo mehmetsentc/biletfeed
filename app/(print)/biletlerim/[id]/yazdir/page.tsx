@@ -60,7 +60,6 @@ export default async function OwnerTicketPrintPage({ params }: Props) {
           holderName: ticket.attendeeName ?? "",
           ticketCode: ticket.code,
           qrDataUrl,
-          qrData: ticket.qrData,
           status: 'VALID'
         }}
       />
