@@ -27,6 +27,16 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: 'Bilet bulunamadı' }, { status: 404 });
   }
 
+  // E-postadaki eski bağlantı: iade / iptal / kullanılmış veya bitmiş etkinlik
+  // biletinden QR içeren giriş belgesi üretilmez.
+  const ended = new Date(ticket.event.endDate ?? ticket.event.startDate).getTime() < Date.now();
+  if (ticket.status !== 'VALID' || ended) {
+    return NextResponse.json(
+      { error: 'Bu bilet girişte kullanılamaz; giriş belgesi üretilmez' },
+      { status: 409, headers: { 'Cache-Control': 'private, no-store' } }
+    );
+  }
+
   const pdfInput = mapPublicTicketToPdf(ticket);
   const buffer = await generateTicketPdf(pdfInput);
   const filename = buildTicketPdfFilename(ticket.event.title, ticket.ticketCode);
