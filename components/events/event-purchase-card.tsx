@@ -35,8 +35,6 @@ export function EventPurchaseCard({
   const accent = external ? theme.accent : brandTheme.orange;
   const ctaLabel = external ? theme.ctaLabel : t.events.buyTicket;
 
-  // Fiyatı bilinmeyen ücretli etkinlikte yanıltıcı "Ücretsiz" yerine fiyat bloğu gizlenir.
-  const priceHint = event.isFree ? t.events.freeEntry : t.chrome.fromPrice;
 
   return (
     <aside
@@ -64,8 +62,8 @@ export function EventPurchaseCard({
               >
                 {cta.priceLabel}
               </p>
-              {cta.kind !== 'disabled' && (
-                <p className="mt-0.5 text-sm text-muted-foreground">{priceHint}</p>
+              {cta.kind !== 'disabled' && event.isFree && (
+                <p className="mt-0.5 text-sm text-muted-foreground">{t.events.freeEntry}</p>
               )}
             </div>
           </div>

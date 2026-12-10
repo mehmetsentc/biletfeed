@@ -1,4 +1,3 @@
-import Image from 'next/image';
 import type { ReactNode } from 'react';
 import { IMAGE_SPECS } from '@/lib/config/image-dimensions';
 import { cn } from '@/lib/utils';
@@ -23,9 +22,10 @@ export function EventCoverMedia({
 
   return (
     <div className="flex w-full items-center justify-center overflow-hidden bg-zinc-950">
-      <Image
+      <CoverImage
         src={src}
         alt={alt}
+        fallbackClassName="relative block aspect-video w-full"
         width={width}
         height={height}
         className="mx-auto block aspect-auto h-auto max-h-[min(70vh,760px)] w-full object-contain object-center"
