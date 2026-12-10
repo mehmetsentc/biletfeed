@@ -418,3 +418,31 @@ Bunlar en sona bırakıldı. Ticari belgeler (`docs/PROJECT_INSTRUCTIONS.md`, `S
 7. #26 CI'ı #25 sonrası yeniden çalıştırılmalı.
 8. Staging'de oturumlu `/admin/feed` ölçümü (yalnız yerelde yapıldı) ve banner CDN önbelleği (§3).
 9. Ana sayfa yerel ölçümünde hero banner render'ı (sharp, CDN'siz) LCP'yi 2,9–3,2 sn'ye çekiyor; staging'de bu yol temsil edilmedi.
+
+---
+
+## Ek — Production yayını (2026-12-11, kullanıcı onayıyla)
+
+**Merge ve dağıtım:**
+1. #25 main'e merge edildi (merge commit `83b5c30`). Değişen dosya yalnız bir test.
+2. #27 main'e merge edildi (merge commit `bdb144b`).
+   - Merge öncesi kontrol: main ile release'in birleşik ağacı, release ağacıyla birebir aynıydı (fark 0).
+   - `test-and-build` hem PR başında hem main'de yeşil.
+3. Production dağıtımı `dpl_68iv1GxZPV6eRD6FRBnrQPyn5p4r` READY. `biletfeed.com` ve bütün alt alan adları bu dağıtıma bağlandı. Production migration uygulanmadı (fark 0).
+
+**Duman testi (salt okunur):**
+- 200 dönen sayfalar: `/`, `/feed`, `/sehirler/istanbul`, `/giris`, `/etkinlikler`, `robots.txt`, `sitemap.xml`, bir feed detayı.
+- `robots.txt` → `Allow: /`. Production'da `X-Robots-Tag` yok.
+- `/bilet/…` → `Referrer-Policy: no-referrer`. Genel sayfalarda `strict-origin-when-cross-origin` ve `X-Frame-Options: DENY`.
+- `admin.biletfeed.com` oturumsuz → girişe 307. `/api/admin/feed/shelves` oturumsuz → 403.
+- Vercel runtime hataları (yayın sonrası 20 dk): **0.**
+
+**PR'lar:**
+- #19 GitHub tarafından otomatik "merged" sayıldı.
+- #20–#24 #27 bağlantısıyla kapatıldı. Dallar korunuyor.
+- #26 açık; CI'ı #25 sonrası yeniden çalıştırılmalı.
+
+**Açık kalanlar:**
+- 24 saatlik izleme.
+- Fiziksel cihaz testleri.
+- **Ticari satış hâlâ NO-GO** (§18).
