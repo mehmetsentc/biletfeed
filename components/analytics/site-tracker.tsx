@@ -5,6 +5,7 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { useReportWebVitals } from 'next/web-vitals';
 import { hasAnalyticsConsent } from '@/lib/cookies/consent';
 import { isTrackingAuthorized } from '@/lib/tracking/att';
+import { isPrivateTicketPath } from '@/lib/analytics/private-paths';
 
 const SESSION_KEY = 'bf_analytics_sid';
 
@@ -80,7 +81,8 @@ export function SiteTracker() {
       pathname.startsWith('/admin') ||
       pathname.startsWith('/organizator-panel') ||
       pathname.startsWith('/giris-terminal') ||
-      pathname.startsWith('/api')
+      pathname.startsWith('/api') ||
+      isPrivateTicketPath(pathname)
     ) {
       return;
     }
@@ -110,7 +112,12 @@ export function SiteTracker() {
 
   useEffect(() => {
     if (!hasAnalyticsConsent() || !trackingAuthorized) return;
-    if (!pathname || pathname.startsWith('/admin') || pathname.startsWith('/organizator-panel')) {
+    if (
+      !pathname ||
+      pathname.startsWith('/admin') ||
+      pathname.startsWith('/organizator-panel') ||
+      isPrivateTicketPath(pathname)
+    ) {
       return;
     }
 

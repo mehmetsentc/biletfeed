@@ -14,7 +14,6 @@ import {
 interface TicketActionsProps {
   ticketId: string;
   ticketCode: string;
-  validationToken?: string;
   eventTitle: string;
   startDate: string;
   endDate: string;
@@ -29,7 +28,6 @@ interface TicketActionsProps {
 export function TicketActions({
   ticketId,
   ticketCode,
-  validationToken,
   eventTitle,
   startDate,
   endDate,
@@ -60,9 +58,9 @@ export function TicketActions({
     }
   }
 
-  const printUrl =
-    validationToken &&
-    `/bilet/${encodeURIComponent(ticketCode)}/print?token=${encodeURIComponent(validationToken)}&id=${encodeURIComponent(ticketId)}`;
+  // Yazdırma sayfası oturum + sahiplikle açılır; adres çubuğunda, referrer'da
+  // veya loglarda doğrulama token'ı taşınmaz.
+  const printUrl = usable ? `/biletlerim/${encodeURIComponent(ticketId)}/yazdir` : null;
 
   const calendarInput = {
     title: eventTitle,
