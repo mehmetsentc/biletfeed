@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import {
   describeSaveFailure,
+  findRecentlyCreatedEvent,
   validateBasicsStep,
   validateContentStep,
   validateVenueStep,
@@ -421,6 +422,41 @@ interface CreateOrganizerEventWizardProps {
   wasPreviouslyApproved?: boolean;
 }
 
+
+const PENDING_CREATE_KEY = 'bf_event_create_pending';
+const PENDING_CREATE_TTL_MS = 10 * 60_000;
+type PendingCreate = { title: string; startDate: string; sentAt: number };
+
+function writePendingCreate(p: PendingCreate) {
+  try {
+    sessionStorage.setItem(PENDING_CREATE_KEY, JSON.stringify(p));
+  } catch {
+    /* depolama kapalı — koruma yalnız bu sekmede çalışır */
+  }
+}
+function clearPendingCreate() {
+  try {
+    sessionStorage.removeItem(PENDING_CREATE_KEY);
+  } catch {
+    /* yok say */
+  }
+}
+function readPendingCreate(): PendingCreate | null {
+  try {
+    const raw = sessionStorage.getItem(PENDING_CREATE_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as PendingCreate;
+    if (typeof p?.title !== 'string' || typeof p?.startDate !== 'string' || typeof p?.sentAt !== 'number') return null;
+    if (Date.now() - p.sentAt > PENDING_CREATE_TTL_MS) {
+      sessionStorage.removeItem(PENDING_CREATE_KEY);
+      return null;
+    }
+    return p;
+  } catch {
+    return null;
+  }
+}
+
 export function CreateOrganizerEventWizard({
   mode = 'create',
   eventId,
@@ -494,6 +530,36 @@ export function CreateOrganizerEventWizard({
   const [submitSuccess, setSubmitSuccess] = useState<'pending' | null>(null);
   /** Oluşturma başarılı ama kurallar kaydedilemedi — tekrar POST mükerrer etkinlik üretmesin */
   const [partialSavedId, setPartialSavedId] = useState<string | null>(null);
+  // Aynı anda iki kaydetme isteği (çift tıklama, Enter) gönderilmesini engeller;
+  // state güncellemesi bir sonraki render'a kadar görünmediği için ref kullanılır.
+  const savingRef = useRef(false);
+
+  // Sayfa bir oluşturma isteği sürerken yenilendiyse, etkinliğin sunucuda
+  // oluşup oluşmadığını kontrol et; oluştuysa yeniden POST yerine düzenlemeye yönlendir.
+  useEffect(() => {
+    if (isEdit) return;
+    const pending = readPendingCreate();
+    if (!pending) return;
+    let cancelled = false;
+    void fetch('/api/organizer/events', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { events?: Array<{ id: string; title?: string; startDate?: string; createdAt?: string }> } | null) => {
+        if (cancelled || !d) return;
+        const existingId = findRecentlyCreatedEvent(d.events ?? [], pending);
+        clearPendingCreate();
+        if (existingId) {
+          clearEventWizardDraft();
+          setDirty(false);
+          setPartialSavedId(existingId);
+          setError('Önceki kaydetme isteğinde etkinlik oluşturulmuş. Mükerrer kayıt oluşmaması için düzenleme sayfasından devam edin.');
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEdit]);
   const [dirty, setDirty] = useState(false);
   const dirtyBaselineRef = useRef(true);
   const [error, setError] = useState<string | null>(null);
@@ -851,6 +917,16 @@ export function CreateOrganizerEventWizard({
   }
 
   async function saveEvent(targetStatus?: 'draft' | 'pending' | 'published') {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    try {
+      await saveEventOnce(targetStatus);
+    } finally {
+      savingRef.current = false;
+    }
+  }
+
+  async function saveEventOnce(targetStatus?: 'draft' | 'pending' | 'published') {
     setError(null);
     if (!isEdit && partialSavedId) {
       // Etkinlik zaten oluşturuldu; yeniden POST mükerrer kayıt üretir
@@ -1018,15 +1094,44 @@ export function CreateOrganizerEventWizard({
           : {})
       };
 
-      const res = await fetch(
-        isEdit && eventId ? `/api/organizer/events/${eventId}` : '/api/organizer/events',
-        {
-          method: isEdit ? 'PATCH' : 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
+      const sentAt = Date.now();
+      if (!isEdit) writePendingCreate({ title: payload.title, startDate, sentAt });
+      let res: Response;
+      try {
+        res = await fetch(
+          isEdit && eventId ? `/api/organizer/events/${eventId}` : '/api/organizer/events',
+          {
+            method: isEdit ? 'PATCH' : 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          }
+        );
+      } catch (networkErr) {
+        // Yanıt kayboldu: istek sunucuya ulaşıp etkinlik oluşmuş olabilir.
+        // Yeniden POST mükerrer kayıt üretmesin diye önce sunucuda ara.
+        if (!isEdit) {
+          const existingId = await fetch('/api/organizer/events', { credentials: 'include' })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d: { events?: Array<{ id: string; title?: string; startDate?: string; createdAt?: string }> } | null) =>
+              findRecentlyCreatedEvent(d?.events ?? [], { title: payload.title, startDate, sentAt })
+            )
+            .catch(() => null);
+          if (existingId) {
+            clearPendingCreate();
+            clearEventWizardDraft();
+            setDirty(false);
+            setPartialSavedId(existingId);
+            setError(
+              'Bağlantı kesildi ancak etkinlik kaydedilmiş. Mükerrer kayıt oluşmaması için düzenleme sayfasından devam edin.'
+            );
+            setPublishing(false);
+            return;
+          }
         }
-      );
+        throw networkErr;
+      }
+      if (!isEdit) clearPendingCreate();
       const data = (await res.json().catch(() => ({}))) as {
         error?: string;
         events?: Array<{ id: string }>;
