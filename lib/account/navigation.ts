@@ -3,6 +3,7 @@ import {
   Bell,
   Calendar,
   Heart,
+  Receipt,
   LifeBuoy,
   Settings,
   ShoppingBag,
@@ -88,6 +89,12 @@ export function getAccountMenuGroups(t: TranslationKeys): AccountMenuGroup[] {
           isActive: (p) => p.startsWith('/biletlerim')
         },
         {
+          href: '/siparislerim',
+          label: 'Siparişlerim',
+          icon: Receipt,
+          isActive: (p) => p.startsWith('/siparislerim')
+        },
+        {
           href: '/favorilerim',
           label: t.account.favorites,
           icon: Heart,
@@ -119,6 +126,7 @@ export function isAccountAreaActive(pathname: string): boolean {
     pathname.startsWith('/profil') ||
     pathname.startsWith('/sepet') ||
     pathname.startsWith('/biletlerim') ||
+    pathname.startsWith('/siparislerim') ||
     pathname === '/favorilerim' ||
     pathname === '/degerlendirmelerim' ||
     pathname === '/profil/destek' ||

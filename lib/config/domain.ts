@@ -245,6 +245,7 @@ export function supportHref(path = ''): string {
 export const ACCOUNT_SITE_PATH_PREFIXES = [
   '/profil',
   '/biletlerim',
+  '/siparislerim',
   '/favorilerim',
   '/degerlendirmelerim',
   '/bildirimler',
