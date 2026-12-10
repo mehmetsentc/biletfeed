@@ -20,6 +20,8 @@ export type FeedPostCard = {
   eventTitle: string | null;
   cityName: string | null;
   tags: string[];
+  /** İzinli oynatıcıda (YouTube nocookie / Vimeo / Spotify) veya kendi depomuzda video var. */
+  hasVideo: boolean;
 };
 
 export type FeedPostDetail = FeedPostCard & {

@@ -1,5 +1,6 @@
 import type { FeedPostStatus, FeedPostType, Prisma } from '@prisma/client';
 import { paginateChronological } from '@/lib/feed/pagination';
+import { isOwnHostedVideo, toSafeEmbed } from '@/lib/feed/embed';
 import { prisma, ensureDbConnection, isDatabaseConfigured } from '@/lib/db/prisma';
 import { uniqueSlug } from '@/lib/utils/slug';
 import { DatabaseWriteBlockedError } from '@/lib/runtime/deployment-env';
@@ -192,7 +193,14 @@ const postCardSelect = {
   tags: true,
   feedCategory: { select: { slug: true, name: true } },
   event: { select: { slug: true, title: true } },
-  city: { select: { name: true } }
+  city: { select: { name: true } },
+  // Video rozeti/rafı için: aynı sorguda en fazla 3 video medyası (N+1 yok).
+  media: {
+    where: { type: { in: ['video', 'embed', 'reel'] } },
+    select: { url: true, type: true },
+    orderBy: { sortOrder: 'asc' },
+    take: 3
+  }
 } satisfies Prisma.FeedPostSelect;
 
 function mapPostCard(row: Prisma.FeedPostGetPayload<{ select: typeof postCardSelect }>): FeedPostCard {
@@ -215,7 +223,10 @@ function mapPostCard(row: Prisma.FeedPostGetPayload<{ select: typeof postCardSel
     eventSlug: row.event?.slug ?? null,
     eventTitle: row.event?.title ?? null,
     cityName: row.city?.name ?? null,
-    tags: sanitizeFeedTags(row.tags)
+    tags: sanitizeFeedTags(row.tags),
+    hasVideo: row.media.some(
+      (m) => toSafeEmbed(m.url) !== null || (m.type === 'video' && isOwnHostedVideo(m.url))
+    )
   };
 }
 
@@ -347,6 +358,50 @@ export async function listPublishedFeedPosts(params: {
     if (isFeedDbUnavailable(error)) {
       return { posts: [], nextCursor: null };
     }
+    throw error;
+  }
+}
+
+/**
+ * Ana sayfa rafları için havuz: son yayınlanan haberler (tek sorgu, yayın kapısı).
+ * Kategoriye göre gruplama bellekte yapılır (`buildFeedHomeSections`); kategori
+ * başına ayrı sorgu yok.
+ */
+export async function listFeedRailPool(limit = 60): Promise<FeedPostCard[]> {
+  if (!isDatabaseConfigured()) return [];
+  try {
+    await ensureDbConnection();
+    const rows = await prisma.feedPost.findMany({
+      where: publishedWithImageWhere(),
+      select: postCardSelect,
+      orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+      take: Math.min(limit, 120)
+    });
+    return rows.map(mapPostCard);
+  } catch (error) {
+    if (isFeedDbUnavailable(error)) return [];
+    throw error;
+  }
+}
+
+/** Video rafı: izinli oynatıcıda videosu olan yayınlanmış haberler (yayın kapısı + medya filtresi). */
+export async function listFeedVideoPosts(limit = 8): Promise<FeedPostCard[]> {
+  if (!isDatabaseConfigured()) return [];
+  try {
+    await ensureDbConnection();
+    const rows = await prisma.feedPost.findMany({
+      where: {
+        ...publishedWithImageWhere(),
+        media: { some: { type: { in: ['video', 'embed', 'reel'] } } }
+      },
+      select: postCardSelect,
+      orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+      take: Math.min(limit * 2, 40)
+    });
+    // Medya var ama izinli oynatıcıda değilse video sayılmaz.
+    return rows.map(mapPostCard).filter((p) => p.hasVideo).slice(0, limit);
+  } catch (error) {
+    if (isFeedDbUnavailable(error)) return [];
     throw error;
   }
 }

@@ -34,6 +34,7 @@ export function FeedCategorySideMenu({
         <li>
           <Link
             href="/feed"
+            aria-current={!activeSlug ? 'page' : undefined}
             className={cn(
               'flex min-h-11 items-center justify-between gap-2 rounded-xl px-3 text-sm font-semibold transition',
               !activeSlug
@@ -50,6 +51,7 @@ export function FeedCategorySideMenu({
             <li key={cat.slug}>
               <Link
                 href={`/feed?kategori=${encodeURIComponent(cat.slug)}`}
+                aria-current={active ? 'page' : undefined}
                 className={cn(
                   'flex min-h-11 items-center justify-between gap-2 rounded-xl px-3 text-sm font-semibold transition',
                   active
