@@ -9,7 +9,6 @@ import {
   DialogTitle
 } from '@/components/ui/dialog';
 import { useAuth } from '@/components/providers/auth-provider';
-import { saveLocalReview } from '@/lib/account/local-reviews';
 import type {
   PendingReviewEvent,
   UserReviewItem
@@ -66,39 +65,24 @@ export function SubmitReviewDialog({
     setError('');
 
     try {
-      if (isConfigured) {
-        const res = await fetch('/api/reviews', {
-          method: 'POST',
-          credentials: 'same-origin',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            eventId: event.eventId,
-            rating,
-            comment: comment.trim()
-          })
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          throw new Error(data.error || 'Değerlendirme kaydedilemedi');
-        }
-        onSubmitted(data.review, event.eventId);
-      } else {
-        const localReview: UserReviewItem = {
-          id: `local-${Date.now()}`,
-          rating,
-          comment: comment.trim(),
-          createdAt: new Date().toISOString(),
-          event: {
-            title: event.title,
-            slug: event.slug,
-            coverImage: event.coverImage,
-            organizerName: event.organizerName,
-            organizerSlug: event.organizerSlug
-          }
-        };
-        saveLocalReview(user.uid, localReview);
-        onSubmitted(localReview, event.eventId);
+      if (!isConfigured) {
+        throw new Error('Değerlendirme şu an kaydedilemiyor. Hiçbir şey gönderilmedi');
       }
+      const res = await fetch('/api/reviews', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          eventId: event.eventId,
+          rating,
+          comment: comment.trim()
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.review) {
+        throw new Error(data.error || 'Değerlendirme kaydedilemedi');
+      }
+      onSubmitted(data.review, event.eventId);
 
       handleOpenChange(false);
     } catch (err) {

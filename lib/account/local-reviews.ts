@@ -1,23 +1,14 @@
-import type { UserReviewItem } from '@/lib/services/user-reviews';
-
 const STORAGE_PREFIX = 'bf-local-reviews:';
 
-export function loadLocalReviews(uid: string): UserReviewItem[] {
-  if (typeof window === 'undefined') return [];
-  try {
-    const raw = localStorage.getItem(`${STORAGE_PREFIX}${uid}`);
-    if (!raw) return [];
-    return JSON.parse(raw) as UserReviewItem[];
-  } catch {
-    return [];
-  }
-}
-
-export function saveLocalReview(uid: string, review: UserReviewItem) {
+/**
+ * Eski sürümün yalnız tarayıcıya yazdığı (sunucuya hiç gitmemiş)
+ * değerlendirmeleri siler.
+ */
+export function clearLegacyLocalReviews(uid: string): void {
   if (typeof window === 'undefined') return;
-  const existing = loadLocalReviews(uid);
-  localStorage.setItem(
-    `${STORAGE_PREFIX}${uid}`,
-    JSON.stringify([review, ...existing])
-  );
+  try {
+    localStorage.removeItem(`${STORAGE_PREFIX}${uid}`);
+  } catch {
+    // depolama erişilemiyorsa yapılacak bir şey yok
+  }
 }

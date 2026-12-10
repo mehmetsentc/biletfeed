@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { Calendar, MapPin, Star } from 'lucide-react';
 import { EventCoverFrame } from '@/components/events/event-cover-media';
 import { SubmitReviewDialog } from '@/components/account/submit-review-dialog';
-import { loadLocalReviews } from '@/lib/account/local-reviews';
+import { clearLegacyLocalReviews } from '@/lib/account/local-reviews';
 import { formatEventDate } from '@/lib/data/mock-events';
 import type {
   PendingReviewEvent,
@@ -159,33 +159,10 @@ export function MyReviewsPageClient({
   const [dialogOpen, setDialogOpen] = useState(false);
 
   useEffect(() => {
-    if (!user) return;
-    const local = loadLocalReviews(user.uid);
-    if (local.length === 0) return;
-
-    setReviews((prev) => {
-      const ids = new Set(prev.map((r) => r.id));
-      const merged = [...prev];
-      for (const item of local) {
-        if (!ids.has(item.id)) merged.push(item);
-      }
-      return merged.sort(
-        (a, b) =>
-          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-      );
-    });
-
-    setPending((prev) =>
-      prev.filter(
-        (item) =>
-          !local.some(
-            (review) =>
-              review.event.slug === item.slug ||
-              review.event.title === item.title
-          )
-      )
-    );
-  }, [user]);
+    // Eski sürüm, sunucu yokken değerlendirmeleri yalnız bu tarayıcıya
+    // yazıyordu; bunlar hiçbir yerde yayımlanmadı. Ortak cihazda kalmasın.
+    if (user?.uid) clearLegacyLocalReviews(user.uid);
+  }, [user?.uid]);
 
   function openReviewDialog(event: PendingReviewEvent) {
     setSelectedEvent(event);
@@ -205,17 +182,22 @@ export function MyReviewsPageClient({
   return (
     <div className="max-w-6xl">
 
-      <section className="mt-2 overflow-hidden rounded-2xl border border-border bg-card">
+      <header className="mb-6">
+        <h1 className="text-2xl font-bold tracking-tight md:text-3xl">Değerlendirmelerim</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Katıldığınız etkinlikleri puanlayın ve yorumlarınızı görün.</p>
+      </header>
+      <section className="overflow-hidden rounded-[var(--radius-card)] border border-border bg-card shadow-[var(--shadow-sm)]">
         <div className="flex flex-col gap-4 border-b border-border px-5 py-5 sm:flex-row sm:items-center sm:justify-between md:px-6">
-          <h1 className="text-xl font-bold tracking-tight">Değerlendirmelerim</h1>
-          <div className="inline-flex w-fit rounded-full bg-muted/80 p-1">
+          <div role="tablist" aria-label="Değerlendirmeler" className="inline-flex w-fit rounded-full bg-muted/80 p-1">
             {tabs.map((item) => (
               <button
                 key={item.id}
                 type="button"
+                role="tab"
+                aria-selected={tab === item.id}
                 onClick={() => setTab(item.id)}
                 className={cn(
-                  'rounded-full px-4 py-2 text-sm font-medium transition-colors',
+                  'min-h-10 rounded-full px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:shadow-[var(--shadow-focus)]',
                   tab === item.id
                     ? 'bg-primary text-primary-foreground'
                     : 'text-muted-foreground hover:text-foreground'
