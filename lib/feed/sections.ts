@@ -25,7 +25,7 @@ export function postMatchesFeedCategory(post: Pick<FeedPostCard, 'categorySlug' 
 
 /**
  * Feed ana sayfası bölümleri. Kurallar:
- * - Bir haber sayfada en fazla bir kez görünür (manşet → öne çıkan → raflar → video → trend → akış).
+ * - Bir haber sayfada en fazla bir kez görünür (manşet → öne çıkan → video → kategori rafları → trend → akış).
  * - Raflar yalnız verilen gerçek kategorilerden kurulur; `minPerRail` altındaki raf gösterilmez.
  * - Trend, sayfada zaten görünen haberlerle doldurulmaz (eski davranış: ilk sayfaya düşüyordu).
  */
@@ -56,6 +56,12 @@ export function buildFeedHomeSections(input: {
 
   // Raflar ve video, ilk sayfanın kalanından ÖNCE yer ayırır; akış bunları atlar.
   const firstPageIds = new Set(input.firstPage.map((p) => p.id));
+  // Video rafı kategori raflarından önce: video içerikleri ayrı bir formatta öne çıkar.
+  const video = (input.videoPool ?? [])
+    .filter((p) => p.hasVideo && hasCover(p) && !used.has(p.id) && !firstPageIds.has(p.id))
+    .slice(0, perRail);
+  const videoOk = video.length >= minPerRail ? video.filter(take) : [];
+
   const rails: FeedRail[] = [];
   for (const cat of input.categories) {
     const candidates = input.categoryPool.filter(
@@ -65,10 +71,6 @@ export function buildFeedHomeSections(input: {
     rails.push({ slug: cat.slug, label: cat.label, posts: candidates.slice(0, perRail).filter(take) });
   }
 
-  const video = (input.videoPool ?? [])
-    .filter((p) => p.hasVideo && hasCover(p) && !used.has(p.id) && !firstPageIds.has(p.id))
-    .slice(0, perRail);
-  const videoOk = video.length >= minPerRail ? video.filter(take) : [];
 
   const latest = input.firstPage.filter((p) => !used.has(p.id));
   latest.forEach((p) => used.add(p.id));
