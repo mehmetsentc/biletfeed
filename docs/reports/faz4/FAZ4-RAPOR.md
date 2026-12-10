@@ -125,7 +125,7 @@ B'nin oturumu etkilenmez. Yerelde kalmış eski profil ve değerlendirme anahtar
 | `npm run test:integration` (yerel izole PG) | 59/59 |
 | `SKIP_MIGRATE=true next build` | EXIT 0; hesap sayfaları dinamik |
 | A/B izolasyon | 56/56 |
-| Staging deploy | `0d1c0b8` itildi; migration farkı 0 (durum aşağıda) |
+| Staging deploy | `dpl_6amv7QkBJuPfuK3SDqgwLUoHwx1h` READY (`0d1c0b8`, migration farkı 0). Anonim kontrol: `/api/notifications` 401, bilet PDF 401, `/profil/destek` → `/giris` yönlendirmesi |
 | Ekran görüntüleri | 15 adet (aşağıda) |
 | Lighthouse | **Çalıştırılmadı.** Ortamda Lighthouse/Chrome DevTools denetim aracı yok; staging Vercel koruması arkasında. Atlanan test başarılı sayılmadı. |
 | Otomatik a11y denetimi (axe vb.) | **Çalıştırılmadı.** Elle: `aria-current`, `role=tab`, `role=alert`, odak halkaları, ≥16 px giriş, ≥44 px dokunma hedefi kodda kontrol edildi. |
