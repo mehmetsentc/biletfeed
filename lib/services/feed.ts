@@ -1,4 +1,5 @@
 import type { FeedPostStatus, FeedPostType, Prisma } from '@prisma/client';
+import { paginateChronological } from '@/lib/feed/pagination';
 import { prisma, ensureDbConnection, isDatabaseConfigured } from '@/lib/db/prisma';
 import { uniqueSlug } from '@/lib/utils/slug';
 import { DatabaseWriteBlockedError } from '@/lib/runtime/deployment-env';
@@ -297,10 +298,6 @@ export async function listPublishedFeedPosts(params: {
     const limit = Math.min(params.limit ?? 12, 24);
     const personalize = Boolean(params.userId) && !params.cursor;
     const cityBoost = Boolean(params.preferredCityName) && !params.cursor;
-    // Kişiselleştirme / şehir boost için daha geniş pencere; cursor sayfalarında limit+1.
-    const windowSize =
-      personalize || cityBoost ? Math.min(limit * 3, 60) : limit + 1;
-
     const where: Prisma.FeedPostWhereInput = {
       ...publishedWithImageWhere(),
       ...(params.categorySlug ? categoryFilterWhere(params.categorySlug) : {}),
@@ -308,11 +305,13 @@ export async function listPublishedFeedPosts(params: {
       ...(params.featured ? { isFeatured: true } : {})
     };
 
+    // Her zaman kronolojik limit+1 satır; kişiselleştirme ve şehir önceliği
+    // yalnız sayfa içinde sıralar (bkz. paginateChronological).
     const rows = await prisma.feedPost.findMany({
       where,
       select: postCardSelect,
-      orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
-      take: windowSize,
+      orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
       ...(params.cursor
         ? {
             cursor: { id: params.cursor },
@@ -321,34 +320,29 @@ export async function listPublishedFeedPosts(params: {
         : {})
     });
 
-    let orderedCards = rows.map(mapPostCard);
+    const cards = rows.map(mapPostCard);
+    const seenIds = personalize
+      ? new Set(
+          (
+            await prisma.feedView.findMany({
+              where: { userId: params.userId, postId: { in: rows.map((r) => r.id) } },
+              select: { postId: true }
+            })
+          ).map((v) => v.postId)
+        )
+      : null;
 
-    if (personalize) {
-      const seenIds = new Set(
-        (
-          await prisma.feedView.findMany({
-            where: { userId: params.userId, postId: { in: rows.map((r) => r.id) } },
-            select: { postId: true }
-          })
-        ).map((v) => v.postId)
-      );
-
-      const unseen = orderedCards.filter((r) => !seenIds.has(r.id));
-      const seen = orderedCards.filter((r) => seenIds.has(r.id));
-      orderedCards = [
-        ...applyCitySoftBoost(unseen, params.preferredCityName),
-        ...applyCitySoftBoost(seen, params.preferredCityName)
-      ];
-    } else if (cityBoost) {
-      orderedCards = applyCitySoftBoost(orderedCards, params.preferredCityName);
-    }
-
-    const hasMore = orderedCards.length > limit;
-    const slice = hasMore ? orderedCards.slice(0, limit) : orderedCards;
-    return {
-      posts: slice,
-      nextCursor: hasMore ? slice[slice.length - 1]?.id ?? null : null
-    };
+    return paginateChronological(cards, limit, (page) => {
+      if (seenIds) {
+        const unseen = page.filter((r) => !seenIds.has(r.id));
+        const seen = page.filter((r) => seenIds.has(r.id));
+        return [
+          ...applyCitySoftBoost(unseen, params.preferredCityName),
+          ...applyCitySoftBoost(seen, params.preferredCityName)
+        ];
+      }
+      return cityBoost ? applyCitySoftBoost(page, params.preferredCityName) : page;
+    });
   } catch (error) {
     if (isFeedDbUnavailable(error)) {
       return { posts: [], nextCursor: null };
