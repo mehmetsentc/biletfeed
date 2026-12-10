@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { maskDisplayName, maskEmail } from './pii';
+import { maskDisplayName, maskEmail, maskIban, maskPhone } from './pii';
 
 describe('maskEmail', () => {
   it('yerel kısmı gizler, alan adını korur', () => {
@@ -22,5 +22,21 @@ describe('maskDisplayName', () => {
   it('gerçek adı korur', () => {
     expect(maskDisplayName('Ayşe Yılmaz', 'ayse.yilmaz@example.com')).toBe('Ayşe Yılmaz');
     expect(maskDisplayName('', 'a@b.com')).toBe('—');
+  });
+});
+
+
+describe('maskIban / maskPhone', () => {
+  it('IBAN yalnız ülke kodu ve son 4 hane gösterir', () => {
+    const m = maskIban('TR33 0006 1005 1978 6457 8413 26');
+    expect(m).toBe('TR•• •••• 1326');
+    expect(m).not.toContain('0006');
+  });
+  it('kısa veya boş IBAN tamamen gizlenir', () => {
+    expect(maskIban('')).toBe('•••');
+  });
+  it('telefon yalnız son 2 hane gösterir', () => {
+    expect(maskPhone('+90 532 123 45 67')).toBe('••• 67');
+    expect(maskPhone(null)).toBe('—');
   });
 });

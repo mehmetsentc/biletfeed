@@ -29,3 +29,17 @@ export function maskDisplayName(
   }
   return name;
 }
+
+/** IBAN: yalnız ülke kodu ve son 4 hane görünür. */
+export function maskIban(iban: string | null | undefined): string {
+  const v = (iban ?? '').replace(/\s+/g, '');
+  if (v.length < 8) return '•••';
+  return `${v.slice(0, 2)}•• •••• ${v.slice(-4)}`;
+}
+
+/** Telefon: yalnız son 2 hane görünür. */
+export function maskPhone(phone: string | null | undefined): string {
+  const d = (phone ?? '').replace(/\D/g, '');
+  if (d.length < 4) return '—';
+  return `••• ${d.slice(-2)}`;
+}
