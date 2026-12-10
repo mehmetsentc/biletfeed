@@ -279,7 +279,7 @@ export function BulkInvitationsPanel({
       </p>
 
       {overDirectLimit && (
-        <div className="mt-4 flex gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+        <div className="mt-4 flex gap-2 rounded-lg border border-[var(--bf-warning)]/30 bg-[var(--bf-warning-soft)] px-3 py-2 text-sm text-[var(--bf-warning-text)]">
           <AlertCircle className="mt-0.5 size-4 shrink-0" />
           <span>
             {MAX_DIRECT_INVITATION_PDFS} adetten fazla davetiyede doğrudan PDF paylaşımı
@@ -289,7 +289,7 @@ export function BulkInvitationsPanel({
       )}
 
       {overCapacity && (
-        <div className="mt-4 flex gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+        <div className="mt-4 flex gap-2 rounded-lg border border-[var(--bf-danger)]/30 bg-[var(--bf-danger-soft)] px-3 py-2 text-sm text-[var(--bf-danger-text)]">
           <AlertCircle className="mt-0.5 size-4 shrink-0" />
           <span>
             Seçilen bilet türünde yalnızca {remainingCapacity} kontenjan kaldı (
@@ -509,11 +509,11 @@ export function BulkInvitationsPanel({
         )}
 
         {success && (
-          <div className="rounded-lg bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{success}</div>
+          <div className="rounded-lg bg-[var(--bf-success-soft)] px-3 py-2 text-sm text-[var(--bf-success-text)]">{success}</div>
         )}
 
         {error && (
-          <div className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</div>
+          <div className="rounded-lg bg-[var(--bf-danger-soft)] px-3 py-2 text-sm text-[var(--bf-danger-text)]">{error}</div>
         )}
 
         {lastCreated.length > 0 && (

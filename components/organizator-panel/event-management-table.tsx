@@ -28,7 +28,9 @@ import {
   formatEventDate,
   formatEventTime
 } from '@/lib/data/mock-events';
-import { eventStatusLabel } from '@/lib/organizator/status';
+import { eventStatusLabel, eventStatusTone } from '@/lib/organizator/status';
+import { Badge } from '@/components/ui/badge';
+import { toast } from 'sonner';
 import type { EventStatus } from '@prisma/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -48,25 +50,6 @@ export interface OrganizatorEventRow {
   category: { name: string };
 }
 
-function statusStyles(label: string): string {
-  if (label === 'Yayında') {
-    return 'bg-emerald-50 text-emerald-700 ring-emerald-600/20';
-  }
-  if (label === 'Onay Bekliyor') {
-    return 'bg-amber-50 text-amber-800 ring-amber-600/20';
-  }
-  if (label === 'Taslak') {
-    return 'bg-slate-100 text-slate-600 ring-slate-500/15';
-  }
-  if (label === 'İptal') {
-    return 'bg-red-50 text-red-700 ring-red-600/20';
-  }
-  if (label === 'Eski Etkinlik' || label === 'Tamamlandı') {
-    return 'bg-muted text-muted-foreground ring-border';
-  }
-  return 'bg-muted text-muted-foreground ring-border';
-}
-
 function StatusBadge({
   status,
   endDate
@@ -74,16 +57,11 @@ function StatusBadge({
   status: EventStatus;
   endDate: string;
 }) {
-  const label = eventStatusLabel(status, new Date(endDate));
+  const end = new Date(endDate);
   return (
-    <span
-      className={cn(
-        'inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset',
-        statusStyles(label)
-      )}
-    >
-      {label}
-    </span>
+    <Badge variant={eventStatusTone(status, end)} size="lg" className="rounded-full font-semibold">
+      {eventStatusLabel(status, end)}
+    </Badge>
   );
 }
 
@@ -105,7 +83,14 @@ function TicketProgress({ sold, capacity }: { sold: number; capacity: number }) 
         )}
       </div>
       {capacity > 0 && (
-        <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+        <div
+          className="h-1.5 overflow-hidden rounded-full bg-muted"
+          role="progressbar"
+          aria-label="Satılan bilet oranı"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={pct}
+        >
           <div
             className="h-full rounded-full bg-primary transition-all"
             style={{ width: `${pct}%` }}
@@ -161,10 +146,13 @@ export function EventManagementTable({
       });
       if (!res.ok) {
         const d = (await res.json().catch(() => ({}))) as { error?: string };
-        alert(d.error ?? 'Silme başarısız');
+        toast.error(d.error ?? 'Etkinlik silinemedi');
         return;
       }
+      toast.success('Etkinlik silindi');
       router.refresh();
+    } catch {
+      toast.error('Bağlantı hatası — etkinlik silinemedi');
     } finally {
       setDeletingId(null);
     }
@@ -201,7 +189,9 @@ export function EventManagementTable({
   }, [events]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / perPage));
-  const pageEvents = filtered.slice((page - 1) * perPage, page * perPage);
+  // Arama / silme sonrası sayfa aralık dışında kalmasın
+  const currentPage = Math.min(page, totalPages);
+  const pageEvents = filtered.slice((currentPage - 1) * perPage, currentPage * perPage);
 
   return (
     <div className="mx-auto max-w-6xl space-y-8">
@@ -262,8 +252,10 @@ export function EventManagementTable({
             </p>
           </div>
           <div className="relative w-full sm:max-w-xs">
-            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
             <Input
+              type="search"
+              aria-label="Etkinliklerde ara"
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
@@ -340,11 +332,12 @@ export function EventManagementTable({
                       <AlertDialog>
                         <AlertDialogTrigger asChild>
                           <button
-                            className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
+                            type="button"
+                            className="flex items-center gap-1 rounded px-2 py-1 text-xs text-muted-foreground outline-none transition-colors hover:bg-destructive/10 hover:text-destructive focus-visible:shadow-[var(--shadow-focus)] disabled:opacity-50"
                             disabled={deletingId === event.id}
-                            title="Etkinliği panelden sil"
+                            aria-label={`${event.title} etkinliğini panelden sil`}
                           >
-                            <Trash2 className="size-3.5" />
+                            <Trash2 className="size-3.5" aria-hidden />
                             Sil
                           </button>
                         </AlertDialogTrigger>
@@ -380,23 +373,15 @@ export function EventManagementTable({
           {pageEvents.map((event) => (
             <article
               key={event.id}
-              role="button"
-              tabIndex={0}
-              className="cursor-pointer space-y-4 px-5 py-5 outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-              onClick={() =>
-                router.push(`/organizator-panel/etkinlik/${event.id}`)
-              }
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  router.push(`/organizator-panel/etkinlik/${event.id}`);
-                }
-              }}
+              className="relative space-y-4 px-5 py-5 transition-colors hover:bg-muted/30 has-[a:focus-visible]:bg-muted/30"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
+                  {/* Kartın tamamı bu bağlantıyla tıklanır (stretched link); silme
+                      alanı üstte (z-10) kalır — iç içe etkileşimli öğe yok. */}
                   <Link
                     href={`/organizator-panel/etkinlik/${event.id}`}
-                    className="text-base font-semibold text-foreground hover:text-[var(--bf-accent-ink)]"
+                    className="text-base font-semibold text-foreground outline-none after:absolute after:inset-0 hover:text-[var(--bf-accent-ink)] focus-visible:underline"
                   >
                     {event.title}
                   </Link>
@@ -404,16 +389,18 @@ export function EventManagementTable({
                     {event.displayId} · {event.category.name}
                   </p>
                 </div>
-                <div className="flex flex-col items-end gap-2" onClick={(e) => e.stopPropagation()}>
+                <div className="relative z-10 flex flex-col items-end gap-2">
                   <StatusBadge status={event.status} endDate={event.endDate} />
                   {canDelete(event) && (
                     <AlertDialog>
                       <AlertDialogTrigger asChild>
                         <button
-                          className="flex items-center gap-1 text-xs text-muted-foreground hover:text-destructive"
+                          type="button"
+                          className="flex min-h-11 items-center gap-1 rounded px-2 text-xs text-muted-foreground outline-none hover:text-destructive focus-visible:shadow-[var(--shadow-focus)] disabled:opacity-50"
                           disabled={deletingId === event.id}
+                          aria-label={`${event.title} etkinliğini panelden sil`}
                         >
-                          <Trash2 className="size-3" />
+                          <Trash2 className="size-3" aria-hidden />
                           Sil
                         </button>
                       </AlertDialogTrigger>
@@ -467,7 +454,7 @@ export function EventManagementTable({
               <CalendarDays className="size-7" />
             </span>
             <p className="mt-4 text-base font-semibold text-foreground">
-              Henüz etkinlik yok
+              {query ? 'Sonuç bulunamadı' : 'Henüz etkinlik yok'}
             </p>
             <p className="mt-1 max-w-sm text-sm text-muted-foreground">
               {query
@@ -489,14 +476,14 @@ export function EventManagementTable({
         {filtered.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/20 px-5 py-4">
             <p className="text-sm text-muted-foreground">
-              Sayfa {page} / {totalPages}
+              Sayfa {currentPage} / {totalPages}
             </p>
             <div className="flex gap-2">
               <Button
                 variant="outline"
                 size="sm"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => p - 1)}
+                disabled={currentPage <= 1}
+                onClick={() => setPage(currentPage - 1)}
                 className="gap-1 border-border bg-background"
               >
                 <ChevronLeft className="size-4" />
@@ -505,8 +492,8 @@ export function EventManagementTable({
               <Button
                 variant="outline"
                 size="sm"
-                disabled={page >= totalPages}
-                onClick={() => setPage((p) => p + 1)}
+                disabled={currentPage >= totalPages}
+                onClick={() => setPage(currentPage + 1)}
                 className="gap-1 border-border bg-background"
               >
                 Sonraki

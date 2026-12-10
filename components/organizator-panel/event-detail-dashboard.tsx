@@ -32,7 +32,7 @@ import {
   formatEventDate,
   formatEventTime
 } from '@/lib/data/mock-events';
-import { eventStatusLabel } from '@/lib/organizator/status';
+import { eventStatusLabel, eventStatusTone } from '@/lib/organizator/status';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Switch } from '@/components/ui/switch';
@@ -484,16 +484,7 @@ export function EventDetailDashboard({
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <Badge variant="secondary">{event.category}</Badge>
-              <Badge
-                className={cn(
-                  statusLabel === 'Yayında' && 'bg-emerald-50 text-emerald-700',
-                  (statusLabel === 'Eski Etkinlik' || statusLabel === 'Tamamlandı') &&
-                    'bg-muted text-muted-foreground',
-                  statusLabel === 'Taslak' && 'bg-slate-100 text-slate-600',
-                  statusLabel === 'Onay Bekliyor' && 'bg-amber-50 text-amber-800',
-                  statusLabel === 'İptal' && 'bg-red-50 text-red-700'
-                )}
-              >
+              <Badge variant={eventStatusTone(event.status, endDate)} size="lg">
                 {statusLabel}
               </Badge>
             </div>
@@ -526,10 +517,10 @@ export function EventDetailDashboard({
         <div
           className={cn(
             'rounded-[var(--radius-card)] border px-5 py-4 text-sm',
-            alertMessage.tone === 'past' && 'border-amber-200 bg-amber-50 text-amber-950',
-            alertMessage.tone === 'cancelled' && 'border-red-200 bg-red-50 text-red-900',
-            alertMessage.tone === 'draft' && 'border-slate-200 bg-slate-50 text-slate-800',
-            alertMessage.tone === 'pending' && 'border-amber-200 bg-amber-50 text-amber-950',
+            alertMessage.tone === 'past' && 'border-[var(--bf-warning)]/30 bg-[var(--bf-warning-soft)] text-[var(--bf-warning-text)]',
+            alertMessage.tone === 'cancelled' && 'border-[var(--bf-danger)]/30 bg-[var(--bf-danger-soft)] text-[var(--bf-danger-text)]',
+            alertMessage.tone === 'draft' && 'border-border bg-[var(--bf-muted-surface)] text-foreground',
+            alertMessage.tone === 'pending' && 'border-[var(--bf-warning)]/30 bg-[var(--bf-warning-soft)] text-[var(--bf-warning-text)]',
             alertMessage.tone === 'upcoming' && 'border-primary/20 bg-primary/5 text-foreground'
           )}
         >
@@ -835,7 +826,7 @@ export function EventDetailDashboard({
               </div>
             )}
             {transferSuccess && (
-              <p className="text-xs text-green-600 font-medium">{transferSuccess}</p>
+              <p className="text-xs text-[var(--bf-success-text)] font-medium">{transferSuccess}</p>
             )}
 
             {status !== 'cancelled' && !isPast && (
