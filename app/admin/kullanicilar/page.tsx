@@ -104,7 +104,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
           </div>
         ) : (
           <>
-            <div className="hidden overflow-x-auto md:block">
+            <div className="relative hidden overflow-x-auto md:block">
               <table className="w-full text-sm">
                 <caption className="sr-only">Kullanıcı listesi</caption>
                 <thead>
