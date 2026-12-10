@@ -83,12 +83,12 @@ export default async function TicketPurchaseSuccessPage({
         sayfasından görüntüleyebilirsiniz.
       </p>
       <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-        <Link href="/biletlerim">
-          <Button className="gap-2">
+        <Button asChild className="gap-2">
+          <Link href="/biletlerim">
             <Ticket className="size-4" />
             Biletlerimi Gör
-          </Button>
-        </Link>
+          </Link>
+        </Button>
         <Link href={`/etkinlik/${slug}`}>
           <Button variant="outline">Etkinlik Detayı</Button>
         </Link>

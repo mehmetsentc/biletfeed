@@ -79,15 +79,14 @@ export default async function HomePage() {
               ))}
             </div>
             <div className="mt-10 flex justify-center">
-              <Link href="/etkinlikler?online=1">
-                <Button
-                  variant="outline"
-                  size="lg"
-                  className="min-w-[200px] rounded-md border-foreground/20 px-12 font-semibold"
-                >
-                  {t.common.more}
-                </Button>
-              </Link>
+              <Button
+                asChild
+                variant="outline"
+                size="lg"
+                className="min-w-[200px] rounded-md border-foreground/20 px-12 font-semibold"
+              >
+                <Link href="/etkinlikler?online=1">{t.common.more}</Link>
+              </Button>
             </div>
           </div>
         </section>
