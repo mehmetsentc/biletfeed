@@ -1,6 +1,5 @@
 import { FeedCoverImage } from '@/components/feed/feed-cover-image';
 import Link from 'next/link';
-import { MessageCircle } from 'lucide-react';
 import {
   FEED_CATEGORY_BADGE_COLORS,
   FEED_CATEGORY_BADGE_FALLBACK,
@@ -71,10 +70,7 @@ export function FeedMagazineCard({
         </h3>
         <div className="mt-2 flex items-center gap-3 text-xs text-white/70">
           <span>{dateLabel}</span>
-          <span className="inline-flex items-center gap-1">
-            <MessageCircle className="size-3.5" />
-            {post.commentCount}
-          </span>
+          <span>{post.readingTimeMinutes} dk okuma</span>
         </div>
       </div>
     </Link>
