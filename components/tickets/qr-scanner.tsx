@@ -2,7 +2,19 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { EntryMetaBadges } from '@/components/tickets/entry-meta-badges';
-import { CheckCircle2, XCircle, AlertCircle, Camera, Keyboard } from 'lucide-react';
+import {
+  AlertCircle,
+  Ban,
+  CalendarClock,
+  CalendarX2,
+  Camera,
+  CheckCircle2,
+  Keyboard,
+  RotateCcw,
+  ShieldAlert,
+  WifiOff,
+  XCircle
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { QrCameraReader } from '@/components/tickets/qr-camera-reader';
@@ -12,75 +24,42 @@ import {
 } from '@/hooks/use-ticket-scan-validation';
 import { resolveManualScanInput } from '@/lib/tickets/sign';
 import { cn } from '@/lib/utils';
+import {
+  describeScanError,
+  describeScanOutcome,
+  type ScanOutcomeKind,
+  type ScanTone
+} from '@/lib/tickets/scan-outcome';
 
-const statusConfig: Record<
-  string,
-  { icon: typeof CheckCircle2; cardClass: string; iconClass: string; label: string }
-> = {
-  VALID: {
-    icon: CheckCircle2,
-    cardClass: 'border-primary/35 bg-primary/10',
-    iconClass: 'text-[var(--bf-accent-ink)]',
-    label: 'Giriş yapıldı'
-  },
-  USED: {
-    icon: AlertCircle,
-    cardClass: 'border-amber-500/35 bg-amber-500/10',
-    iconClass: 'text-amber-600 dark:text-amber-400',
-    label: 'Daha önce kullanıldı'
-  },
-  REFUNDED: {
-    icon: XCircle,
-    cardClass: 'border-destructive/35 bg-destructive/10',
-    iconClass: 'text-destructive',
-    label: 'İade edilmiş'
-  },
-  CANCELLED: {
-    icon: XCircle,
-    cardClass: 'border-destructive/35 bg-destructive/10',
-    iconClass: 'text-destructive',
-    label: 'İptal edilmiş'
-  },
-  EXPIRED: {
-    icon: AlertCircle,
-    cardClass: 'border-amber-500/35 bg-amber-500/10',
-    iconClass: 'text-amber-600 dark:text-amber-400',
-    label: 'Süresi dolmuş'
-  },
-  INVALID: {
-    icon: XCircle,
-    cardClass: 'border-destructive/35 bg-destructive/10',
-    iconClass: 'text-destructive',
-    label: 'Geçersiz bilet'
-  }
+const OUTCOME_ICON: Record<ScanOutcomeKind, typeof CheckCircle2> = {
+  valid: CheckCircle2,
+  used: AlertCircle,
+  expired: CalendarClock,
+  cancelled: Ban,
+  refunded: RotateCcw,
+  wrong_event: CalendarX2,
+  unauthorized: ShieldAlert,
+  invalid: XCircle
 };
 
-function getEntryStatusStyle(status: string): {
-  iconWrap: string;
-  titleClass: string;
-  messageClass: string;
-} {
-  if (status === 'VALID') {
-    return {
-      iconWrap:
-        'bg-primary text-primary-foreground shadow-[0_8px_32px_rgba(217,246,26,0.4)]',
-      titleClass: 'text-white',
-      messageClass: 'text-white/75'
-    };
-  }
-  if (status === 'USED' || status === 'EXPIRED') {
-    return {
-      iconWrap: 'bg-amber-500/15 text-amber-400 ring-2 ring-amber-500/35',
-      titleClass: 'text-white',
-      messageClass: 'text-white/75'
-    };
-  }
-  return {
-    iconWrap: 'bg-destructive/15 text-destructive ring-2 ring-destructive/35',
-    titleClass: 'text-white',
-    messageClass: 'text-white/75'
-  };
-}
+const TONE_CARD: Record<ScanTone, string> = {
+  success: 'border-primary/35 bg-primary/10',
+  warning: 'border-[var(--bf-warning)]/40 bg-[var(--bf-warning-soft)]',
+  danger: 'border-destructive/40 bg-destructive/10'
+};
+
+const TONE_ICON: Record<ScanTone, string> = {
+  success: 'text-[var(--bf-accent-ink)]',
+  warning: 'text-[var(--bf-warning-text)]',
+  danger: 'text-destructive'
+};
+
+/** Kapı (tam ekran, koyu) modunda ikon halkası. */
+const TONE_ENTRY_WRAP: Record<ScanTone, string> = {
+  success: 'bg-primary text-primary-foreground shadow-[0_8px_32px_rgba(217,246,26,0.4)]',
+  warning: 'bg-[var(--bf-warning)]/15 text-[var(--bf-warning)] ring-2 ring-[var(--bf-warning)]/40',
+  danger: 'bg-destructive/15 text-destructive ring-2 ring-destructive/40'
+};
 
 function TicketScanDetails({
   ticket,
@@ -151,7 +130,7 @@ export function QrScanner({
   const [cameraActive, setCameraActive] = useState(false);
   const [manualCode, setManualCode] = useState('');
 
-  const { validate, result, loading, error, clearResult } = useTicketScanValidation({
+  const { validate, result, loading, error, errorKind, clearResult } = useTicketScanValidation({
     eventId,
     scannerId
   });
@@ -229,13 +208,14 @@ export function QrScanner({
     if (!useManual) setCameraActive(true);
   };
 
-  const config = result ? statusConfig[result.status] ?? statusConfig.INVALID : null;
-  const StatusIcon = config?.icon ?? XCircle;
-  const entryStyle = result ? getEntryStatusStyle(result.status) : null;
+  const outcome = result ? describeScanOutcome(String(result.status), result.message) : null;
+  const StatusIcon = outcome ? OUTCOME_ICON[outcome.kind] : XCircle;
+  const errorInfo = error ? describeScanError(errorKind ?? 'server') : null;
+  const ErrorIcon = errorKind === 'offline' || errorKind === 'network' ? WifiOff : XCircle;
 
   return (
     <div className={cn('mx-auto w-full max-w-lg space-y-4', isEntry && 'max-w-none')}>
-      {isEntry && result && entryStyle && (
+      {isEntry && result && outcome && (
         <div
           className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#0a0a0a]/92 px-6 text-center backdrop-blur-sm transition-colors duration-300"
           role="alert"
@@ -244,15 +224,13 @@ export function QrScanner({
           <div
             className={cn(
               'mb-5 flex size-24 items-center justify-center rounded-full',
-              entryStyle.iconWrap
+              TONE_ENTRY_WRAP[outcome.tone]
             )}
           >
-            <StatusIcon className="size-14" strokeWidth={1.75} />
+            <StatusIcon className="size-14" strokeWidth={1.75} aria-hidden />
           </div>
-          <p className={cn('text-3xl font-bold tracking-tight', entryStyle.titleClass)}>
-            {config?.label}
-          </p>
-          <p className={cn('mt-2 max-w-sm text-lg', entryStyle.messageClass)}>
+          <p className="text-3xl font-bold tracking-tight text-white">{outcome.title}</p>
+          <p className="mt-2 max-w-sm text-lg text-white/75">
             {result.message}
           </p>
           {result.ticket && (
@@ -376,32 +354,44 @@ export function QrScanner({
         </p>
       )}
 
-      {error && (
+      {error && errorInfo && (
         <div
+          role="alert"
           className={cn(
-            'flex items-start gap-3 rounded-2xl border px-4 py-4',
+            'flex items-start gap-3 rounded-2xl border-2 px-4 py-4',
             isEntry
-              ? 'border-red-500/40 bg-red-500/10 text-red-200'
-              : 'border-destructive/50 bg-destructive/10 text-destructive'
+              ? cn(
+                  'text-white',
+                  errorInfo.tone === 'warning'
+                    ? 'border-[var(--bf-warning)]/40 bg-[var(--bf-warning)]/10'
+                    : 'border-destructive/40 bg-destructive/10'
+                )
+              : TONE_CARD[errorInfo.tone]
           )}
         >
-          <XCircle className="mt-0.5 size-5 shrink-0" />
-          <p className="text-sm leading-relaxed">{error}</p>
+          <ErrorIcon
+            className={cn('mt-0.5 size-6 shrink-0', isEntry && errorInfo.tone === 'warning' ? 'text-[var(--bf-warning)]' : TONE_ICON[errorInfo.tone])}
+            aria-hidden
+          />
+          <div className="min-w-0">
+            <p className="font-semibold">{errorInfo.title}</p>
+            <p className={cn('mt-0.5 text-sm leading-relaxed', isEntry ? 'text-white/75' : 'text-muted-foreground')}>
+              {error}
+            </p>
+          </div>
         </div>
       )}
 
-      {result && config && !isEntry && (
+      {result && outcome && !isEntry && (
         <div
-          className={cn(
-            'rounded-2xl border-2 p-5 transition-colors',
-            config.cardClass,
-            isEntry && 'text-white'
-          )}
+          role="status"
+          aria-live="polite"
+          className={cn('rounded-2xl border-2 p-5 transition-colors', TONE_CARD[outcome.tone])}
         >
           <div className="flex items-start gap-4">
-            <StatusIcon className={cn('size-10 shrink-0', config.iconClass)} strokeWidth={2} />
+            <StatusIcon className={cn('size-10 shrink-0', TONE_ICON[outcome.tone])} strokeWidth={2} aria-hidden />
             <div className="min-w-0 flex-1">
-              <p className="text-xl font-bold">{config.label}</p>
+              <p className="text-xl font-bold">{outcome.title}</p>
               <p className="mt-1 text-sm opacity-90">{result.message}</p>
               {result.ticket && <TicketScanDetails ticket={result.ticket} />}
             </div>

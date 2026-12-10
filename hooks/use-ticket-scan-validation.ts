@@ -3,6 +3,7 @@
 import { useCallback, useRef, useState } from 'react';
 import type { EntryCategory, EntryTicketKind } from '@/lib/tickets/entry-display';
 import { getScannerAuthHeaders } from '@/lib/auth/scanner-bearer';
+import type { ScanErrorKind } from '@/lib/tickets/scan-outcome';
 
 export type ScanStatus =
   | 'VALID'
@@ -134,6 +135,7 @@ export function useTicketScanValidation(options: {
   const [result, setResult] = useState<ScanResult | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorKind, setErrorKind] = useState<ScanErrorKind | null>(null);
 
   const playFeedback = useCallback((status: string) => {
     playScanSound(status);
@@ -151,6 +153,7 @@ export function useTicketScanValidation(options: {
       setLoading(true);
       setResult(null);
       setError(null);
+      setErrorKind(null);
 
       try {
         let { res, data } = await postValidate(payload, eventId, scannerId);
@@ -163,6 +166,7 @@ export function useTicketScanValidation(options: {
         }
 
         if (res.status === 401) {
+          setErrorKind('session');
           setError(
             'Oturum süresi doldu. Kapı kodu veya organizatör girişi ile tekrar deneyin.'
           );
@@ -170,6 +174,7 @@ export function useTicketScanValidation(options: {
         }
 
         if (res.status === 403) {
+          setErrorKind('rejected');
           setError(
             data.error === 'Geçersiz istek'
               ? 'İstek güvenlik kontrolünden geçemedi. Sayfayı yenileyip tekrar deneyin.'
@@ -179,6 +184,7 @@ export function useTicketScanValidation(options: {
         }
 
         if (res.status === 429) {
+          setErrorKind('rate_limited');
           setError(
             data.message ||
               data.error ||
@@ -188,6 +194,7 @@ export function useTicketScanValidation(options: {
         }
 
         if (!res.ok) {
+          setErrorKind('server');
           setError(data.message || data.error || 'Doğrulama başarısız');
           return;
         }
@@ -203,9 +210,13 @@ export function useTicketScanValidation(options: {
             eventId,
             scannerId: scannerId ?? 'unknown'
           });
-          setError('Çevrimdışı — tarama kuyruğa alındı. Bağlantı gelince senkronize edilir.');
+          setErrorKind('offline');
+          setError(
+            'Tarama kuyruğa alındı; bağlantı gelince sunucuda doğrulanacak. Bu ekran giriş onayı değildir.'
+          );
         } else {
-          setError('Bağlantı hatası. İnternet bağlantınızı kontrol edin.');
+          setErrorKind('network');
+          setError('Sunucuya ulaşılamadı. Bağlantıyı kontrol edip bileti tekrar okutun.');
         }
       } finally {
         setLoading(false);
@@ -220,6 +231,7 @@ export function useTicketScanValidation(options: {
   const clearResult = useCallback(() => {
     setResult(null);
     setError(null);
+    setErrorKind(null);
   }, []);
 
   return {
@@ -227,6 +239,7 @@ export function useTicketScanValidation(options: {
     result,
     loading,
     error,
+    errorKind,
     setError,
     clearResult
   };
