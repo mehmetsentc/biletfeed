@@ -1,6 +1,7 @@
 import { notFound } from 'next/navigation';
 import { PageHero } from '@/components/layout/page-hero';
 import { EventCard } from '@/components/events/event-card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { getEventsByCity, getCities } from '@/lib/services/events';
 import { createPageMetadata } from '@/lib/seo/metadata';
 
@@ -30,18 +31,27 @@ export default async function CityDetailPage({ params }: Props) {
     <>
       <PageHero
         title={city.name}
-        subtitle={`${city.count} etkinlik`}
+        subtitle={`${events.length} yaklaşan etkinlik`}
         breadcrumbs={[
           { label: 'Şehirler', href: '/sehirler' },
           { label: city.name }
         ]}
       />
       <div className="container mx-auto px-4 py-12">
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {events.map((event) => (
-            <EventCard key={event.id} event={event} />
-          ))}
-        </div>
+        {events.length === 0 ? (
+          <EmptyState
+            title={`${city.name} için yaklaşan etkinlik yok`}
+            description="Yeni etkinlikler eklendiğinde burada görünecek. Bu arada diğer şehirlere göz atabilirsin."
+            action={{ label: 'Tüm etkinlikler', href: '/etkinlikler' }}
+            secondaryAction={{ label: 'Şehirler', href: '/sehirler' }}
+          />
+        ) : (
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {events.map((event) => (
+              <EventCard key={event.id} event={event} />
+            ))}
+          </div>
+        )}
       </div>
     </>
   );

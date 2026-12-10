@@ -4,20 +4,28 @@ import { corporateLegacyRedirects } from '@/lib/layout/corporate-links';
 
 const nextConfig: NextConfig = {
   async headers() {
-    const csp = [
+    // 3D Secure: bankanın ACS sayfası iyzico çerçevesinin içinde açılır ve
+    // her bankada farklı bir alan adındadır. Bu yüzden yalnızca güvenli ödeme
+    // sayfasında frame-src tüm HTTPS kaynaklarına açılır; diğer sayfalar dar kalır.
+    const buildCsp = (frameSrc: string) => [
       "default-src 'self'",
       "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://apis.google.com https://www.gstatic.com https://accounts.google.com https://va.vercel-scripts.com",
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob: https:",
       "font-src 'self' data:",
       "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://accounts.google.com https://www.googleapis.com https://oauth2.googleapis.com https://www.google.com wss://*.firebaseio.com https://vitals.vercel-insights.com",
-      "frame-src 'self' https://accounts.google.com https://*.firebaseapp.com https://*.google.com https://apis.google.com https://www.gstatic.com https://*.iyzipay.com https://*.iyzico.com",
+      `frame-src ${frameSrc}`,
       "object-src 'none'",
       "base-uri 'self'",
       "form-action 'self' https://accounts.google.com https://*.firebaseapp.com https://*.iyzipay.com https://*.iyzico.com https://*.tosla.com",
       "frame-ancestors 'none'",
       "media-src 'self' blob:"
     ].join('; ');
+    const defaultFrameSrc =
+      "'self' https://accounts.google.com https://*.firebaseapp.com https://*.google.com https://apis.google.com https://www.gstatic.com https://*.iyzipay.com https://*.iyzico.com";
+    const csp = buildCsp(defaultFrameSrc);
+    // Aynı anahtarı ayarlayan sonraki kural öncekini ezer (Next.js headers).
+    const securePaymentCsp = buildCsp(`${defaultFrameSrc} https:`);
 
     return [
       {
@@ -45,6 +53,10 @@ const nextConfig: NextConfig = {
             value: 'same-origin-allow-popups'
           }
         ]
+      },
+      {
+        source: '/odeme/guvenli/:path*',
+        headers: [{ key: 'Content-Security-Policy', value: securePaymentCsp }]
       }
     ];
   },

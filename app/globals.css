@@ -59,6 +59,11 @@
   --color-error: var(--error);
   --color-error-foreground: var(--error-foreground);
   --color-surface: var(--surface);
+  --color-surface-elevated: var(--surface-elevated);
+  --color-success-text: var(--success-text);
+  --color-warning-text: var(--warning-text);
+  --color-danger-text: var(--danger-text);
+  --color-info-text: var(--info-text);
   --color-primary-hover: var(--primary-hover);
   --color-primary-active: var(--primary-active);
   --color-hover: var(--hover);

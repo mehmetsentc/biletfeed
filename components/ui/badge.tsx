@@ -14,50 +14,50 @@ const badgeVariants = cva(
         outline:
           'border-border bg-background text-foreground',
         destructive:
-          'border-transparent bg-[var(--bf-danger-soft)] text-[var(--bf-danger)]',
+          'border-transparent bg-[var(--bf-danger-soft)] text-[var(--bf-danger-text)]',
         success:
-          'border-transparent bg-[var(--bf-success-soft)] text-[var(--bf-success)]',
+          'border-transparent bg-[var(--bf-success-soft)] text-[var(--bf-success-text)]',
         warning:
-          'border-transparent bg-[var(--bf-warning-soft)] text-[var(--bf-warning)]',
+          'border-transparent bg-[var(--bf-warning-soft)] text-[var(--bf-warning-text)]',
         info:
-          'border-transparent bg-[var(--bf-info-soft)] text-[var(--bf-info)]',
+          'border-transparent bg-[var(--bf-info-soft)] text-[var(--bf-info-text)]',
         /* Event & commerce */
         featured:
           'border-transparent bg-primary text-primary-foreground',
         vip:
           'border-[var(--bf-neon-soft-border)] bg-[var(--bf-neon-light-surface)] text-[var(--bf-text)]',
         earlyBird:
-          'border-transparent bg-[var(--bf-info-soft)] text-[var(--bf-info)]',
+          'border-transparent bg-[var(--bf-info-soft)] text-[var(--bf-info-text)]',
         soldOut:
-          'border-transparent bg-[var(--bf-muted-surface)] text-[var(--bf-text-muted)]',
+          'border-transparent bg-[var(--bf-muted-surface)] text-[var(--bf-text-secondary)]',
         lastTickets:
-          'border-transparent bg-[var(--bf-warning-soft)] text-[var(--bf-warning)]',
+          'border-transparent bg-[var(--bf-warning-soft)] text-[var(--bf-warning-text)]',
         discount:
           'border-transparent bg-primary text-primary-foreground',
         cancelled:
-          'border-transparent bg-[var(--bf-danger-soft)] text-[var(--bf-danger)]',
+          'border-transparent bg-[var(--bf-danger-soft)] text-[var(--bf-danger-text)]',
         free:
-          'border-transparent bg-[var(--bf-success-soft)] text-[var(--bf-success)]',
+          'border-transparent bg-[var(--bf-success-soft)] text-[var(--bf-success-text)]',
         new:
           'border-transparent bg-[var(--bf-neon)] text-[var(--bf-neon-on)]',
         trending:
           'border-transparent bg-[var(--bf-neon-light-surface)] text-[var(--bf-text)]',
         live:
-          'border-transparent bg-[var(--bf-danger-soft)] text-[var(--bf-danger)] animate-pulse',
+          'border-transparent bg-[var(--bf-danger-soft)] text-[var(--bf-danger-text)] animate-pulse',
         today:
           'border-[var(--bf-neon-soft-border)] bg-[var(--bf-neon-light-surface)] text-[var(--bf-text)]',
         tomorrow:
           'border-transparent bg-secondary text-secondary-foreground',
         verified:
-          'border-[var(--bf-success-soft)] bg-[var(--bf-success-soft)] text-[var(--bf-success)]',
+          'border-[var(--bf-success-soft)] bg-[var(--bf-success-soft)] text-[var(--bf-success-text)]',
         official:
           'border-transparent bg-[var(--bf-text)] text-[var(--bf-text-inverse)]',
         sponsor:
-          'border-transparent bg-[var(--bf-info-soft)] text-[var(--bf-info)]',
+          'border-transparent bg-[var(--bf-info-soft)] text-[var(--bf-info-text)]',
         promotion:
           'border-transparent bg-primary text-primary-foreground',
         ai:
-          'border-[var(--bf-info-soft)] bg-[var(--bf-info-soft)] text-[var(--bf-info)]',
+          'border-[var(--bf-info-soft)] bg-[var(--bf-info-soft)] text-[var(--bf-info-text)]',
         category:
           'border border-border/60 bg-[var(--bf-secondary-bg)] text-[var(--bf-text-secondary)]',
         organizer:

@@ -96,6 +96,14 @@
   --bf-danger-soft: #fee2e2;
   --bf-info: #2563eb;
   --bf-info-soft: #dbeafe;
+  /* Yumuşak zemin üzerindeki durum METNİ — WCAG AA (≥4,5:1) için dolgudan ayrı.
+     lib/config/design-tokens.test.ts kontrastı doğrular. */
+  --bf-success-text: #15803d; /* success-soft üzerinde 4,6:1 */
+  --bf-danger-text: #b91c1c; /* danger-soft üzerinde 5,3:1 */
+  --bf-info-text: #1d4ed8; /* info-soft üzerinde 5,5:1 */
+
+  /* ── Yükseltilmiş yüzey (popover, dropdown, sheet, sabit alt bar) ── */
+  --bf-elevated: #ffffff;
 
   /* ── Etkileşim durumları (nötr) ── */
   --bf-hover-surface: rgba(0, 0, 0, 0.04);
@@ -189,6 +197,11 @@
   --focus-ring: var(--bf-focus-ring);
   --disabled: var(--bf-disabled-surface);
   --disabled-foreground: var(--bf-text-disabled);
+  --surface-elevated: var(--bf-elevated);
+  --success-text: var(--bf-success-text);
+  --warning-text: var(--bf-warning-text);
+  --danger-text: var(--bf-danger-text);
+  --info-text: var(--bf-info-text);
 
   /* Brand aliases */
   --brand-orange: var(--bf-neon);
@@ -288,6 +301,10 @@
 
   --bf-success: #22c55e;
   --bf-warning-text: #fbbf24;
+  --bf-success-text: #4ade80;
+  --bf-danger-text: #f87171;
+  --bf-info-text: #60a5fa;
+  --bf-elevated: #181818;
   --bf-hover-surface: rgba(255, 255, 255, 0.06);
   --bf-active-surface: rgba(255, 255, 255, 0.1);
   --bf-disabled-surface: #1a1a1a;
@@ -379,6 +396,10 @@
   --bf-accent-ink: var(--bf-text);
   --bf-success: #15803d;
   --bf-warning-text: #b45309;
+  --bf-success-text: #15803d;
+  --bf-danger-text: #b91c1c;
+  --bf-info-text: #1d4ed8;
+  --bf-elevated: #ffffff;
   --bf-hover-surface: rgba(0, 0, 0, 0.04);
   --bf-active-surface: rgba(0, 0, 0, 0.08);
   --bf-disabled-surface: #f2f2f2;
