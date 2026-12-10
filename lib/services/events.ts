@@ -208,6 +208,32 @@ export async function getEventsByOrganizer(
   return fetchPublishedEvents({ organizer: { slug: organizerSlug } });
 }
 
+/**
+ * Herkese açık organizatör profili — geçmiş (başlamış) yayınlanmış etkinlikler.
+ * Yalnız okuma; taslak/onay bekleyen/iptal ve dış platform kayıtları dahil değil.
+ */
+export async function getPastEventsByOrganizerForProfile(
+  organizerSlug: string,
+  limit = 12
+): Promise<MockEvent[]> {
+  if (!isDatabaseConfigured()) return [];
+  await ensureDbConnection();
+  const now = new Date();
+  const events = await prisma.event.findMany({
+    where: {
+      organizer: { slug: organizerSlug, deletedAt: null },
+      deletedAt: null,
+      status: { in: ['published', 'completed'] },
+      listingType: 'internal',
+      startDate: { lt: now }
+    },
+    include: eventInclude,
+    orderBy: { startDate: 'desc' },
+    take: limit
+  });
+  return events.map((event) => toMockEvent(event as EventWithRelations));
+}
+
 export async function getEventsByOrganizerForProfile(
   organizerSlug: string,
   viewerUserId?: string | null

@@ -1,26 +1,10 @@
 import Link from 'next/link';
-import { Calendar, MapPin, Pencil } from 'lucide-react';
+import { Pencil } from 'lucide-react';
+import { EventCard } from '@/components/events/event-card';
 import { Badge } from '@/components/ui/badge';
-import { EventCoverFrame } from '@/components/events/event-cover-media';
-import {
-  type MockEvent,
-  formatEventDate,
-  formatPrice
-} from '@/lib/data/mock-events';
-import type { EventStatus } from '@prisma/client';
+import type { MockEvent } from '@/lib/data/mock-events';
+import { eventStatusLabel, eventStatusTone } from '@/lib/organizator/status';
 import { cn } from '@/lib/utils';
-
-const STATUS_LABELS: Record<'draft' | 'pending' | 'published', string> = {
-  draft: 'Taslak',
-  pending: 'Onay Bekliyor',
-  published: 'Yayında'
-};
-
-const STATUS_STYLES: Record<'draft' | 'pending' | 'published', string> = {
-  draft: 'bg-slate-100 text-slate-600',
-  pending: 'bg-amber-50 text-amber-800',
-  published: 'bg-emerald-50 text-emerald-700'
-};
 
 interface OrganizerProfileEventCardProps {
   event: MockEvent;
@@ -28,69 +12,40 @@ interface OrganizerProfileEventCardProps {
   className?: string;
 }
 
-function statusBadge(status: EventStatus | undefined) {
-  if (!status || status === 'published') return null;
-  const key = status as keyof typeof STATUS_LABELS;
-  if (!(key in STATUS_LABELS)) return null;
-  return (
-    <Badge className={cn('absolute left-3 top-3 z-10 text-xs', STATUS_STYLES[key])}>
-      {STATUS_LABELS[key]}
-    </Badge>
-  );
-}
-
+/**
+ * Organizatör profilindeki etkinlik kartı — merkezi EventCard'ı kullanır
+ * (durum, fiyat ve satış mantığı tek yerde). Sahibi, yayında olmayan
+ * etkinliklerinde yalnız kendisine görünen durum şeridi ve düzenleme
+ * bağlantısı görür.
+ */
 export function OrganizerProfileEventCard({
   event,
   isOwner,
   className
 }: OrganizerProfileEventCardProps) {
-  const href = `/etkinlik/${event.slug}`;
+  const ownerOnly = isOwner && event.status && event.status !== 'published';
 
   return (
-    <div className={cn('group relative', className)}>
-      <Link
-        href={href}
-        className="block overflow-hidden rounded-2xl border bg-card transition-all hover:shadow-lg"
-      >
-        <EventCoverFrame
-          src={event.coverImage}
-          alt={event.title}
-          className="aspect-video"
-          sizes="(max-width:768px) 100vw, 33vw"
-        >
-          {statusBadge(event.status)}
-        </EventCoverFrame>
-        <div className="p-4">
-          <Badge variant="secondary" className="mb-2 text-xs">
-            {event.category}
-          </Badge>
-          <h3 className="line-clamp-2 font-semibold leading-tight group-hover:text-[var(--bf-accent-ink)]">
-            {event.title}
-          </h3>
-          <div className="mt-2 flex flex-wrap gap-3 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1">
-              <Calendar className="size-3" />
-              {formatEventDate(event.startDate)}
-            </span>
-            <span className="flex items-center gap-1">
-              <MapPin className="size-3" />
-              {event.city}
-            </span>
-          </div>
-          <p className="mt-2 text-sm font-semibold text-[var(--bf-accent-ink)]">
-            {formatPrice(event)}
-          </p>
+    <div className={cn('flex flex-col gap-2', className)}>
+      {ownerOnly && event.status ? (
+        <div className="flex items-center justify-between gap-2 rounded-[var(--radius-input)] border border-dashed border-border bg-[var(--bf-muted-surface)] px-3 py-1.5">
+          <span className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Badge variant={eventStatusTone(event.status, new Date(event.endDate))} size="sm">
+              {eventStatusLabel(event.status, new Date(event.endDate))}
+            </Badge>
+            Yalnız size görünür
+          </span>
+          <Link
+            href={`/organizator-panel/etkinlik/${event.id}/duzenle`}
+            className="inline-flex min-h-9 items-center gap-1 rounded-md px-2 text-xs font-semibold text-foreground outline-none hover:text-[var(--bf-accent-ink)] focus-visible:shadow-[var(--shadow-focus)]"
+          >
+            <Pencil className="size-3.5" aria-hidden />
+            Düzenle
+            <span className="sr-only">: {event.title}</span>
+          </Link>
         </div>
-      </Link>
-      {isOwner && event.status !== 'published' && (
-        <Link
-          href={`/organizator-panel/etkinlik/${event.id}/duzenle`}
-          className="absolute right-3 top-3 z-10 flex size-8 items-center justify-center rounded-full bg-background/90 text-muted-foreground shadow-sm transition-colors hover:text-[var(--bf-accent-ink)]"
-          aria-label="Düzenle"
-        >
-          <Pencil className="size-3.5" />
-        </Link>
-      )}
+      ) : null}
+      <EventCard event={event} />
     </div>
   );
 }

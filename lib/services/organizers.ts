@@ -14,6 +14,7 @@ function toMockOrganizer(row: {
   coverImage: string | null;
   followerCount: number;
   verified: boolean;
+  socialLinks?: unknown;
   _count?: { events: number };
 }): MockOrganizer {
   return {
@@ -27,7 +28,8 @@ function toMockOrganizer(row: {
       'https://images.unsplash.com/photo-1492684223066-81342ee5ff30?w=800&q=80',
     followerCount: row.followerCount,
     eventCount: row._count?.events ?? 0,
-    verified: row.verified
+    verified: row.verified,
+    socialLinks: row.socialLinks
   };
 }
 
