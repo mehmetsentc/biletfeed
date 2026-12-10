@@ -17,7 +17,11 @@ export type ScanTone = 'success' | 'warning' | 'danger';
 
 export type ScanOutcome = { kind: ScanOutcomeKind; title: string; tone: ScanTone };
 
-const WRONG_EVENT = [/seçili etkinliğe ait değil/i, /yalnızca tanımlı etkinlik/i];
+const WRONG_EVENT = [
+  /seçili etkinliğe ait değil/i,
+  /seçili etkinlik için geçerli değil/i,
+  /yalnızca tanımlı etkinlik/i
+];
 const UNAUTHORIZED = [/yetkiniz yok/i, /hesabıyla giriş yaptınız/i];
 
 export function describeScanOutcome(status: string, message = ''): ScanOutcome {

@@ -96,3 +96,25 @@ export function describeSaveFailure(err: unknown, online: boolean): string {
   if (err instanceof Error && err.message.trim()) return err.message;
   return 'Etkinlik kaydedilemedi. Lütfen tekrar deneyin.';
 }
+
+/**
+ * Yanıtı kaybolan (ağ kesintisi) bir oluşturma isteğinden sonra, aynı
+ * etkinliğin sunucuda zaten oluşup oluşmadığını bulur. Eşleşme: aynı başlık,
+ * aynı başlangıç anı ve isteğin gönderildiği andan sonra oluşturulmuş olmak.
+ */
+export function findRecentlyCreatedEvent(
+  events: Array<{ id: string; title?: string | null; startDate?: string | null; createdAt?: string | null }>,
+  target: { title: string; startDate: string; sentAt: number },
+  toleranceMs = 120_000
+): string | null {
+  const wantTitle = target.title.trim().toLocaleLowerCase('tr-TR');
+  const wantStart = Date.parse(target.startDate);
+  if (!wantTitle || Number.isNaN(wantStart)) return null;
+  const match = events.find((ev) => {
+    if ((ev.title ?? '').trim().toLocaleLowerCase('tr-TR') !== wantTitle) return false;
+    if (Date.parse(ev.startDate ?? '') !== wantStart) return false;
+    const created = Date.parse(ev.createdAt ?? '');
+    return !Number.isNaN(created) && created >= target.sentAt - toleranceMs;
+  });
+  return match?.id ?? null;
+}

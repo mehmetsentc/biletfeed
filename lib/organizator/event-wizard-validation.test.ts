@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { validateBasicsStep } from './event-wizard-validation';
+import { findRecentlyCreatedEvent, validateBasicsStep } from './event-wizard-validation';
 
 const ok = {
   title: 'Konser',
@@ -62,5 +62,22 @@ describe('describeSaveFailure', () => {
     expect(describeSaveFailure(new TypeError('Failed to fetch'), false)).toMatch(/kaydedilmedi/);
     expect(describeSaveFailure(new TypeError('Failed to fetch'), true)).toMatch(/kaydedilmedi/);
     expect(describeSaveFailure(new Error('Kategori bulunamadı'), true)).toBe('Kategori bulunamadı');
+  });
+});
+
+describe('findRecentlyCreatedEvent — yanıtı kaybolan oluşturma', () => {
+  const sentAt = Date.parse('2026-12-10T10:00:00.000Z');
+  const start = '2027-02-20T17:00:00.000Z';
+  const events = [
+    { id: 'eski', title: 'Konser', startDate: start, createdAt: '2026-12-01T10:00:00.000Z' },
+    { id: 'yeni', title: 'Konser ', startDate: start, createdAt: '2026-12-10T10:00:01.000Z' },
+    { id: 'baska', title: 'Başka', startDate: start, createdAt: '2026-12-10T10:00:01.000Z' }
+  ];
+  it('istekten sonra oluşmuş aynı etkinliği bulur', () => {
+    expect(findRecentlyCreatedEvent(events, { title: 'konser', startDate: start, sentAt })).toBe('yeni');
+  });
+  it('eski veya farklı etkinliği eşleştirmez', () => {
+    expect(findRecentlyCreatedEvent(events.slice(0, 1), { title: 'Konser', startDate: start, sentAt })).toBeNull();
+    expect(findRecentlyCreatedEvent(events, { title: 'Konser', startDate: '2027-02-21T17:00:00.000Z', sentAt })).toBeNull();
   });
 });

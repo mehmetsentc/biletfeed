@@ -21,6 +21,9 @@ import {
 import { Prisma, type EntryPolicy, type TicketTypeEnum } from '@prisma/client';
 import type { UserRole } from '@/types';
 
+/** Yetkisiz bilette gösterilen genel ret mesajı — başka organizatöre dair bilgi içermez. */
+export const FOREIGN_TICKET_MESSAGE = 'Bu bilet seçili etkinlik için geçerli değil.';
+
 export type TicketValidationStatus =
   | 'VALID'
   | 'USED'
@@ -262,6 +265,25 @@ export async function validateTicketInput(input: {
     return { status: 'INVALID', message: 'Bilet bulunamadı' };
   }
 
+  const canScan = await canScannerAccessTicket({
+    ticketId: ticket.id,
+    eventId: ticket.eventId,
+    firebaseUid: input.scannerUid,
+    email: input.scannerEmail,
+    role: input.scannerRole,
+    scannerUserId: input.scannerUserId,
+    scannerOrganizerId: input.scannerOrganizerId,
+    eventOrganizerId: ticket.event.organizerId,
+    invitationOrganizerId: ticket.invitation?.organizerId,
+    orderOrganizerId: ticket.order.organizerId
+  });
+
+  // Yetki, etkinlik eşleşmesinden ÖNCE: başka organizatörün biletinde
+  // organizatör adı, etkinlik adı, bilet sahibi veya bilet özeti dönmez.
+  if (!canScan) {
+    return { status: 'INVALID', message: FOREIGN_TICKET_MESSAGE };
+  }
+
   const sessions = await loadSeriesSessionTargets(prisma, ticket.eventId);
   const isComboSeries = isComboSeriesTicket(ticket.ticketType.name, sessions.length);
   const sessionEventIds = sessions.map((session) => session.eventId);
@@ -309,44 +331,6 @@ export async function validateTicketInput(input: {
       status: 'INVALID',
       message: 'Bu bilet seçili etkinliğe ait değil',
       ticket: toSummary(ticket),
-    };
-  }
-
-  const canScan = await canScannerAccessTicket({
-    ticketId: ticket.id,
-    eventId: ticket.eventId,
-    firebaseUid: input.scannerUid,
-    email: input.scannerEmail,
-    role: input.scannerRole,
-    scannerUserId: input.scannerUserId,
-    scannerOrganizerId: input.scannerOrganizerId,
-    eventOrganizerId: ticket.event.organizerId,
-    invitationOrganizerId: ticket.invitation?.organizerId,
-    orderOrganizerId: ticket.order.organizerId
-  });
-
-  if (!canScan) {
-    const [eventOrganizer, scannerOrganizer] = await Promise.all([
-      prisma.organizer.findUnique({
-        where: { id: ticket.event.organizerId },
-        select: { name: true }
-      }),
-      input.scannerOrganizerId
-        ? prisma.organizer.findUnique({
-            where: { id: input.scannerOrganizerId },
-            select: { name: true }
-          })
-        : Promise.resolve(null)
-    ]);
-
-    const eventOrgName = eventOrganizer?.name ?? 'bu organizatör';
-    const scannerOrgName = scannerOrganizer?.name;
-
-    return {
-      status: 'INVALID',
-      message: scannerOrgName
-        ? `Bu bilet "${eventOrgName}" etkinliğine ait. Şu an "${scannerOrgName}" hesabıyla giriş yaptınız. Doğru organizatör hesabıyla panelde oturum açın.`
-        : 'Bu bilet için yetkiniz yok. Panelde doğru organizatör hesabıyla giriş yaptığınızdan ve etkinliğin size ait olduğundan emin olun.'
     };
   }
 
