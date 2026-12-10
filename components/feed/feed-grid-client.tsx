@@ -15,12 +15,13 @@ import type { FeedHomeSections } from '@/lib/feed/sections';
 import type { FeedPostCard } from '@/lib/feed/types';
 
 /**
- * Geri gelişte (tarayıcı geri tuşu) yüklenmiş ek sayfalar ve kaydırma konumu
- * geri yüklenir. Yalnız oturum (sekme) depolaması ve yalnız herkese açık haber
- * kartları saklanır; kullanıcıya ait veri yok. Kişiselleştirilmiş sıralama
- * yalnız ilk sayfada ve sunucudan gelir; burada saklanmaz.
+ * Geri gelişte (tarayıcı geri tuşu) yüklenmiş ek sayfa SAYISI ve kaydırma konumu
+ * geri yüklenir. Kart içeriği saklanmaz: sayfalar sunucudan, yayın kapısından
+ * geçerek yeniden çekilir — arada yayından kaldırılan haber geri gelmez.
+ * Yalnız oturum (sekme) depolaması; kullanıcıya ait veri yok.
  */
 const RESTORE_TTL_MS = 30 * 60_000;
+const RESTORE_MAX_PAGES = 5;
 let lastPopStateAt = 0;
 if (typeof window !== 'undefined') {
   window.addEventListener('popstate', () => {
@@ -28,10 +29,18 @@ if (typeof window !== 'undefined') {
   });
 }
 
-type SavedState = { extra: FeedPostCard[]; cursor: string | null; scrollY: number; at: number; head: string | null };
+type SavedState = { pages: number; scrollY: number; at: number; head: string | null };
+
+async function fetchFeedPage(cursor: string, categorySlug?: string) {
+  const params = new URLSearchParams({ cursor });
+  if (categorySlug) params.set('category', categorySlug);
+  const res = await fetch(`/api/feed?${params.toString()}`);
+  if (!res.ok) throw new Error(String(res.status));
+  return (await res.json()) as { posts: FeedPostCard[]; nextCursor: string | null };
+}
 
 function storageKey(categorySlug?: string) {
-  return `bf-feed:v1:${categorySlug || 'tumu'}`;
+  return `bf-feed:v2:${categorySlug || 'tumu'}`;
 }
 
 function loadMoreHref(cursor: string, categorySlug?: string) {
@@ -52,6 +61,7 @@ export function FeedGridClient({
 }) {
   const reserved = useMemo(() => new Set(sections.reservedIds), [sections.reservedIds]);
   const [extra, setExtra] = useState<FeedPostCard[]>([]);
+  const [pagesLoaded, setPagesLoaded] = useState(0);
   const [cursor, setCursor] = useState(initialCursor);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState(false);
@@ -66,49 +76,71 @@ export function FeedGridClient({
   const latest = useMemo(() => appendUniqueById(sections.latest, extra), [sections.latest, extra]);
   const headId = sections.lead?.id ?? null;
 
-  // Kategori veya ilk sayfa değişince sıfırla; geri gelişte kaydedilmiş durumu yükle.
+  // Kategori veya ilk sayfa değişince sıfırla; geri gelişte sayfaları sunucudan yeniden çek.
   useEffect(() => {
+    let cancelled = false;
     setExtra([]);
+    setPagesLoaded(0);
     setCursor(initialCursor);
     setLoadError(false);
     setSearchQuery('');
     setSearchResults(null);
     if (Date.now() - lastPopStateAt > 3000) return;
+    let saved: SavedState | null = null;
     try {
       const raw = sessionStorage.getItem(storageKey(categorySlug));
-      if (!raw) return;
-      const saved = JSON.parse(raw) as SavedState;
-      if (Date.now() - saved.at > RESTORE_TTL_MS || saved.head !== headId) return;
-      setExtra(saved.extra.filter((p) => !reserved.has(p.id)));
-      setCursor(saved.cursor);
-      requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, saved.scrollY)));
+      saved = raw ? (JSON.parse(raw) as SavedState) : null;
     } catch {
-      /* bozuk kayıt: yok say */
+      saved = null;
     }
+    if (!saved || Date.now() - saved.at > RESTORE_TTL_MS || saved.head !== headId) return;
+    const target = Math.min(Math.max(0, Math.floor(saved.pages) || 0), RESTORE_MAX_PAGES);
+    const scrollY = saved.scrollY;
+    void (async () => {
+      let next = initialCursor;
+      let acc: FeedPostCard[] = [];
+      let loaded = 0;
+      try {
+        while (next && loaded < target) {
+          const data = await fetchFeedPage(next, categorySlug);
+          acc = appendUniqueById(acc, (data.posts ?? []).filter((p) => !reserved.has(p.id)));
+          next = data.nextCursor;
+          loaded += 1;
+        }
+      } catch {
+        /* yeniden çekilemeyen sayfalar gösterilmez */
+      }
+      if (cancelled) return;
+      setExtra(acc);
+      setPagesLoaded(loaded);
+      setCursor(next);
+      requestAnimationFrame(() => requestAnimationFrame(() => window.scrollTo(0, scrollY)));
+    })();
+    return () => {
+      cancelled = true;
+    };
   }, [categorySlug, initialCursor, headId, reserved]);
 
   const saveForReturn = useCallback(() => {
     try {
-      const state: SavedState = { extra, cursor, scrollY: window.scrollY, at: Date.now(), head: headId };
+      const state: SavedState = { pages: pagesLoaded, scrollY: window.scrollY, at: Date.now(), head: headId };
       sessionStorage.setItem(storageKey(categorySlug), JSON.stringify(state));
+      sessionStorage.removeItem(`bf-feed:v1:${categorySlug || 'tumu'}`);
       sessionStorage.setItem('bf-feed:from', String(Date.now()));
     } catch {
       /* depolama kapalı: geri gelişte yalnız ilk sayfa */
     }
-  }, [extra, cursor, headId, categorySlug]);
+  }, [pagesLoaded, headId, categorySlug]);
 
   const loadMore = useCallback(async () => {
     if (!cursor || loading || isSearchMode) return;
     setLoading(true);
     setLoadError(false);
     try {
-      const params = new URLSearchParams({ cursor });
-      if (categorySlug) params.set('category', categorySlug);
-      const res = await fetch(`/api/feed?${params.toString()}`);
-      if (!res.ok) throw new Error(String(res.status));
-      const data = (await res.json()) as { posts: FeedPostCard[]; nextCursor: string | null };
+      const data = await fetchFeedPage(cursor, categorySlug);
       const incoming = (data.posts ?? []).filter((p) => !reserved.has(p.id));
       setExtra((prev) => appendUniqueById(prev, incoming));
+      setPagesLoaded((n) => n + 1);
       setCursor(data.nextCursor);
       setAnnounce(
         incoming.length > 0 ? `${incoming.length} haber daha yüklendi` : 'Yeni haber yok'
