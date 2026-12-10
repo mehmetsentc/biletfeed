@@ -2,6 +2,7 @@ import { notFound } from 'next/navigation';
 import { CategoryIcon } from '@/components/categories/category-icon';
 import { PageHero } from '@/components/layout/page-hero';
 import { EventCard } from '@/components/events/event-card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { getEventsByCategory, getCategories } from '@/lib/services/events';
 import { createPageMetadata } from '@/lib/seo/metadata';
 import { getPreferredCitySlug } from '@/lib/location/city-preference.server';
@@ -45,9 +46,12 @@ export default async function CategoryDetailPage({ params }: Props) {
       />
       <div className="container mx-auto px-4 py-12">
         {events.length === 0 ? (
-          <p className="text-center text-muted-foreground">
-            Bu kategoride henüz etkinlik yok.
-          </p>
+          <EmptyState
+            title={`${category.name} kategorisinde yaklaşan etkinlik yok`}
+            description="Yeni etkinlikler eklendiğinde burada görünecek."
+            action={{ label: 'Tüm etkinlikler', href: '/etkinlikler' }}
+            secondaryAction={{ label: 'Kategoriler', href: '/kategoriler' }}
+          />
         ) : (
           <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {events.map((event) => (
