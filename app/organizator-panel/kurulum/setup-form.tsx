@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { siteConfig } from '@/lib/config/site';
 import { panelHref, siteHref } from '@/lib/config/domain';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 export function OrganizatorSetupForm() {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -77,7 +78,7 @@ export function OrganizatorSetupForm() {
           ek bir kayıt gerekmez.
         </p>
 
-        <form onSubmit={submit} className="mt-8 space-y-4">
+        <form {...SAFE_FORM_PROPS} onSubmit={submit} className="mt-8 space-y-4">
           <div className="space-y-2">
             <Label htmlFor="org-name" className="text-organizer-chrome">
               Organizasyon Adı

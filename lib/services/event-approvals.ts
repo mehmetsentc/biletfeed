@@ -3,6 +3,11 @@ import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { eventInclude, toMockEvent } from '@/lib/mappers/event';
 import { sendEventApprovedEmail } from '@/lib/email/send-event-approved-email';
 import { parseEventSeriesMeta } from '@/lib/organizator/event-series-meta';
+import {
+  eventsHavePaidTickets,
+  getOrganizerSalesReadiness,
+  salesNotReadyMessage
+} from '@/lib/services/organizer-sales-readiness';
 
 async function findPendingSeriesEventIds(eventId: string): Promise<string[]> {
   const existing = await prisma.event.findFirst({
@@ -80,6 +85,16 @@ export async function approveInternalEvent(eventId: string) {
   const ids = await findPendingSeriesEventIds(eventId);
   if (ids.length === 0) {
     throw new Error('Onay bekleyen etkinlik bulunamadı');
+  }
+
+  // Ücretli bilet satışı yalnızca doğrulanmış ve fatura profili tam organizatöre
+  const pending = await prisma.event.findFirstOrThrow({
+    where: { id: ids[0] },
+    select: { organizerId: true }
+  });
+  if (pending.organizerId && (await eventsHavePaidTickets(ids))) {
+    const readiness = await getOrganizerSalesReadiness(pending.organizerId);
+    if (!readiness.ready) throw new Error(salesNotReadyMessage(readiness.missing));
   }
 
   await prisma.event.updateMany({

@@ -20,6 +20,7 @@ import { trackClientSearch } from '@/lib/analytics/track-client-search';
 import { useState } from 'react';
 import { cn } from '@/lib/utils';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 interface MobileHeaderProps {
   categories: CategoryNavItem[];
 }
@@ -109,7 +110,7 @@ export function MobileHeader({ categories }: MobileHeaderProps) {
         {/* Arama — şehir header’da değil; menü / şehir çubuğundan değişir */}
         {!readingMode && (
           <div className="border-t border-[var(--header-border)] px-3 py-2">
-            <form onSubmit={handleSearch} className="flex flex-1">
+            <form {...SAFE_FORM_PROPS} onSubmit={handleSearch} className="flex flex-1">
               <div className="relative flex flex-1 items-center">
                 <Search
                   className="pointer-events-none absolute left-3 size-4 text-[var(--header-fg-muted)]"

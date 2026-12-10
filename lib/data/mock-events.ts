@@ -54,6 +54,8 @@ export interface MockEvent {
   performers?: Array<{ name: string; type: 'person' | 'group' }>;
   /** Etkinlik haritası / oturma düzeni görseli */
   venueMapUrl?: string;
+  /** Satılmış bileti olan etkinlikte tarih değişiklikleri (eskiden yeniye) */
+  scheduleHistory?: Array<{ fromStart: string; toStart: string; changedAt: string }>;
   /** Sponsor + pazarlama asset URL’leri */
   mediaAssets?: import('@/lib/config/image-dimensions').EventMediaAssets;
 }

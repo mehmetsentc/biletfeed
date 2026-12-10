@@ -454,6 +454,11 @@ export const de: TranslationKeys = {
     changePasswordHint: 'Hier klicken, um das Passwort zu ändern.',
     signOut: 'Abmelden',
     signOutHint: 'Klicken, um sich abzumelden.',
+    signOutAllDevices: 'Von allen Geräten abmelden',
+    signOutAllDevicesHint: 'Beendet alle offenen Sitzungen dieses Kontos, auch auf anderen Geräten.',
+    signOutAllDevicesConfirm: 'Alle Ihre Sitzungen auf allen Geräten werden beendet. Fortfahren?',
+    signOutAllDevicesFailed: 'Sitzungen konnten nicht beendet werden. Bitte erneut versuchen.',
+    signOutServerUnconfirmed: "Sie wurden abgemeldet, aber das Beenden der Sitzung auf dem Server konnte nicht bestätigt werden. Auf einem gemeinsam genutzten Gerät melden Sie sich erneut an und wählen Sie 'Von allen Geräten abmelden'.",
     deleteAccount: 'Konto löschen',
     deleteAccountHint: 'Hier klicken, um das Konto zu löschen.',
     deleteAccountReceived:

@@ -54,6 +54,11 @@ function hostOf(url: string | undefined): string | null {
   }
 }
 
+/** iyzico sandbox API/secret anahtarı mı? (iyzico sandbox anahtarları `sandbox-` ile başlar) */
+export function isIyzicoSandboxCredential(value: string | undefined): boolean {
+  return Boolean(value?.trim().startsWith('sandbox-'));
+}
+
 /**
  * Ödeme sağlayıcısına (oturum açma, doğrulama, iade) çağrı yapılmadan önce.
  * - production: her sağlayıcıya izin.
@@ -69,11 +74,22 @@ export function assertPaymentCallAllowed(
   if (isProductionDeployment(env)) return;
   if (provider === 'iyzico') {
     const host = hostOf(endpoint);
-    if (host && IYZICO_SANDBOX_HOSTS.has(host)) return;
-    throw new LiveOperationBlockedError(
-      `payment:${provider}`,
-      `${getDeploymentEnv(env)} ortamında yalnızca iyzico sandbox kullanılabilir`
-    );
+    if (!host || !IYZICO_SANDBOX_HOSTS.has(host)) {
+      throw new LiveOperationBlockedError(
+        `payment:${provider}`,
+        `${getDeploymentEnv(env)} ortamında yalnızca iyzico sandbox kullanılabilir`
+      );
+    }
+    // L05: canlı anahtar sandbox adresine bile gönderilmez. iyzico sandbox
+    // anahtarları `sandbox-` önekiyle üretilir; önek yoksa anahtar canlı kabul
+    // edilir ve çağrı yapılmaz (fail-closed).
+    if (!isIyzicoSandboxCredential(env.IYZICO_API_KEY) || !isIyzicoSandboxCredential(env.IYZICO_SECRET_KEY)) {
+      throw new LiveOperationBlockedError(
+        `payment:${provider}`,
+        `${getDeploymentEnv(env)} ortamında yalnızca sandbox- önekli iyzico anahtarları kullanılabilir`
+      );
+    }
+    return;
   }
   throw new LiveOperationBlockedError(
     `payment:${provider}`,
@@ -95,6 +111,51 @@ export function isOutboundMessagingAllowed(env: Env = process.env): boolean {
   const deployment = getDeploymentEnv(env);
   if (deployment !== 'preview') return true;
   return env.PREVIEW_OUTBOUND_MESSAGES?.trim() === 'true';
+}
+
+function parsePreviewEmailAllowlist(env: Env): string[] {
+  return (env.PREVIEW_EMAIL_ALLOWLIST ?? '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter((s) => s.length > 0);
+}
+
+function recipientMatches(address: string, allowlist: string[]): boolean {
+  const addr = address.trim().toLowerCase();
+  const at = addr.lastIndexOf('@');
+  if (at <= 0 || at === addr.length - 1) return false;
+  // Yalnızca tam adres eşleşmesi: `@alan` gibi joker girdiler dikkate alınmaz.
+  return allowlist.some((entry) => entry.includes('@') && !entry.startsWith('@') && entry === addr);
+}
+
+/**
+ * E-posta alıcı kontrolü. Production ve yerel geliştirmede yalnızca genel
+ * kurala (`isOutboundMessagingAllowed`) bakılır. Preview'da genel engel
+ * açılsa bile her alıcı `PREVIEW_EMAIL_ALLOWLIST` içinde olmalıdır
+ * (virgülle ayrılmış TAM adresler; alan adı jokeri desteklenmez). Liste boşsa hiçbir alıcıya
+ * gönderilmez (fail-closed) — staging gerçek müşteriye e-posta atamaz.
+ */
+export function isEmailRecipientAllowed(
+  to: string | string[],
+  env: Env = process.env
+): boolean {
+  if (!isOutboundMessagingAllowed(env)) return false;
+  if (getDeploymentEnv(env) !== 'preview') return true;
+  const allowlist = parsePreviewEmailAllowlist(env);
+  const list = (Array.isArray(to) ? to : [to]).filter((a) => a.trim().length > 0);
+  if (allowlist.length === 0 || list.length === 0) return false;
+  return list.every((addr) => recipientMatches(addr, allowlist));
+}
+
+/**
+ * Push bildirimi. Preview'da e-postadan bağımsız olarak ayrıca
+ * `PREVIEW_PUSH_MESSAGES=true` ister; cihaz token'ları için alıcı listesi
+ * tanımlanamadığından staging'de e-posta testi push'u açmaz.
+ */
+export function isPushMessagingAllowed(env: Env = process.env): boolean {
+  if (!isOutboundMessagingAllowed(env)) return false;
+  if (getDeploymentEnv(env) !== 'preview') return true;
+  return env.PREVIEW_PUSH_MESSAGES?.trim() === 'true';
 }
 
 /**
@@ -122,4 +183,48 @@ const READ_ONLY_RAW_OPERATIONS = new Set(['$queryRaw', '$queryRawUnsafe']);
 
 export function isAllowedInReadOnlyMode(operation: string, isReadOperation: (op: string) => boolean): boolean {
   return isReadOperation(operation) || READ_ONLY_RAW_OPERATIONS.has(operation);
+}
+
+/** Production Firebase projesi (Auth + Storage `biletfeed.firebasestorage.app`). */
+export const PRODUCTION_FIREBASE_PROJECT_ID = 'biletfeed';
+const PRODUCTION_FIREBASE_BUCKETS: ReadonlySet<string> = new Set([
+  'biletfeed.firebasestorage.app',
+  'biletfeed.appspot.com'
+]);
+
+/**
+ * Firebase Admin SDK ile kalıcı değişiklik (kullanıcı profili, custom claim,
+ * Storage yüklemesi). Production ve yerel geliştirmede davranış değişmez.
+ * Preview'da yalnızca `PREVIEW_FIREBASE_ISOLATED=true` VE production dışı bir
+ * proje/bucket ile izin verilir; aksi halde reddedilir (fail-closed). Preview
+ * şu an production Firebase servis hesabını gördüğü için varsayılan kapalıdır.
+ */
+export function isFirebaseAdminWriteAllowed(
+  target: { projectId?: string | null; bucket?: string | null },
+  env: Env = process.env
+): boolean {
+  if (getDeploymentEnv(env) !== 'preview') return true;
+  if (env.PREVIEW_FIREBASE_ISOLATED?.trim() !== 'true') return false;
+  const projectId = target.projectId?.trim().toLowerCase();
+  if (!projectId || projectId === PRODUCTION_FIREBASE_PROJECT_ID) return false;
+  // Karma yapılandırma (istemci bir projede, Admin SDK başka projede) → kapalı
+  const clientProjectId = env.NEXT_PUBLIC_FIREBASE_PROJECT_ID?.trim().toLowerCase();
+  if (!clientProjectId || clientProjectId !== projectId) return false;
+  if (target.bucket !== undefined) {
+    const bucket = target.bucket?.trim().toLowerCase();
+    if (!bucket || PRODUCTION_FIREBASE_BUCKETS.has(bucket)) return false;
+  }
+  return true;
+}
+
+export function assertFirebaseAdminWriteAllowed(
+  operation: string,
+  target: { projectId?: string | null; bucket?: string | null },
+  env: Env = process.env
+): void {
+  if (isFirebaseAdminWriteAllowed(target, env)) return;
+  throw new LiveOperationBlockedError(
+    `firebase:${operation}`,
+    `${getDeploymentEnv(env)} ortamında production Firebase kaynaklarına yazma kapalı`
+  );
 }

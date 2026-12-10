@@ -5,7 +5,8 @@ import {
   buildSignedSessionToken,
   verifySessionSignature
 } from '@/lib/auth/session-crypto';
-import { resolveUserRoleForSession } from '@/lib/services/user-queries';
+import { resolveSessionAccess } from '@/lib/services/user-queries';
+import { isSessionRevoked, newSessionId } from '@/lib/auth/session-revocation';
 import { isDatabaseConfigured } from '@/lib/db/prisma';
 
 // firebase-admin import YOK — ESM uyumsuzluğunu önlemek için
@@ -13,6 +14,11 @@ import { isDatabaseConfigured } from '@/lib/db/prisma';
 export const SESSION_COOKIE_NAME = 'session';
 export const PANEL_SESSION_COOKIE_NAME = 'panel_session';
 export const SESSION_EXPIRES_MS = 60 * 60 * 24 * 5 * 1000;
+/**
+ * Oturumun yenilemelerle uzatılabileceği mutlak üst sınır (ilk oluşturmadan itibaren).
+ * İptal kayıtları bu süre dolunca güvenle temizlenebilir.
+ */
+export const SESSION_ABSOLUTE_MAX_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** Kapı kodu oturumu: yalnızca QR tarama; panel / organizatör API'leri reddeder. */
 export const SCANNER_SESSION_SCOPE = 'scanner';
@@ -27,24 +33,51 @@ export interface SessionUser {
   scope?: typeof SCANNER_SESSION_SCOPE;
   scannerOrganizerId?: string;
   scannerEventId?: string;
+  /** Oturum kimliği (sunucu taraflı iptal) — eski çerezlerde yok */
+  sid?: string;
+  /** Oturumun ilk oluşturulma zamanı (ms); yenilemelerde korunur */
+  iat?: number;
+  /** Firebase kimlik doğrulama zamanı (ms, ID token `auth_time`) — Firebase iptal kontrolü */
+  aat?: number;
+  /** Bu sürüm öncesi (sid/iat taşımayan) çerezden türetilmiş oturum */
+  legacy?: boolean;
 }
+
+/** Yenilemede korunan oturum kimliği — iptal edilmiş oturum yeni kimlikle canlandırılamaz */
+export type SessionContinuity = { sid?: string; iat?: number; aat?: number; legacy?: boolean };
 
 type ResolveOptions = {
   /** Kapı kodu (scanner) oturumlarını kabul et — yalnızca tarama uçları */
   allowScanner?: boolean;
+  /** Firebase iptal durumunu güncel doğrula (eski önbelleği kabul etme) */
+  requireFresh?: boolean;
 };
+
+/** Oturum yenilemede korunacak kimlik alanları */
+export function sessionContinuityOf(session: SessionUser): SessionContinuity {
+  return { sid: session.sid, iat: session.iat, aat: session.aat, legacy: session.legacy };
+}
 
 export function buildSessionCookie(
   uid: string,
   email: string,
   role: UserRole,
-  expiresMs = SESSION_EXPIRES_MS
+  expiresMs = SESSION_EXPIRES_MS,
+  continuity: SessionContinuity = {}
 ): string {
+  const now = Date.now();
+  const iat = continuity.iat ?? now;
+  // Eski (sürüm öncesi) oturumlar uzatılmaz: mevcut 5 günlük süreleriyle sona erer.
+  const maxLifetime = continuity.legacy ? SESSION_EXPIRES_MS : SESSION_ABSOLUTE_MAX_MS;
   return buildSignedSessionToken({
     uid,
     email,
     role,
-    exp: Date.now() + expiresMs
+    sid: continuity.sid ?? newSessionId(),
+    iat,
+    ...(typeof continuity.aat === 'number' ? { aat: continuity.aat } : {}),
+    ...(continuity.legacy ? { lg: 1 } : {}),
+    exp: Math.min(now + expiresMs, iat + maxLifetime)
   });
 }
 
@@ -58,8 +91,11 @@ export function buildScannerSessionCookie(params: {
   /** Kapı kodunun bitiş zamanı (ms) — oturum bunu ve 24 saati aşmaz */
   gateExpiresAt: number;
 }): string {
-  const exp = Math.min(params.gateExpiresAt, Date.now() + SCANNER_SESSION_MAX_MS);
+  const now = Date.now();
+  const exp = Math.min(params.gateExpiresAt, now + SCANNER_SESSION_MAX_MS);
   return buildSignedSessionToken({
+    sid: newSessionId(),
+    iat: now,
     uid: params.uid,
     email: params.email,
     role: params.role,
@@ -85,18 +121,36 @@ function verifySimpleSession(token: string): SessionUser | null {
       email?: string;
       role?: string;
       exp?: number;
+      iat?: number;
+      aat?: number;
+      lg?: number;
+      sid?: string;
       scope?: string;
       sOrg?: string;
       sEv?: string;
+      purpose?: string;
     };
 
     if (!parsed.uid || !parsed.exp) return null;
     if (Date.now() > parsed.exp) return null;
+    // Amaçlı token'lar (ör. panel-handoff) oturum çerezi olarak kabul edilmez
+    if (parsed.purpose !== undefined) return null;
 
+    // Eski çerezlerde iat yok → en erken olası oluşturulma zamanı (iptal kesmelerine karşı ihtiyatlı)
+    const legacyIat =
+      parsed.exp - (parsed.scope === SCANNER_SESSION_SCOPE ? SCANNER_SESSION_MAX_MS : SESSION_EXPIRES_MS);
+    const hasIat = typeof parsed.iat === 'number' && Number.isFinite(parsed.iat);
+    const iat = hasIat ? (parsed.iat as number) : legacyIat;
+    const legacy = !hasIat || parsed.lg === 1;
+    if (Date.now() > iat + (legacy ? SESSION_EXPIRES_MS : SESSION_ABSOLUTE_MAX_MS)) return null;
     const base: SessionUser = {
       uid: parsed.uid,
       email: parsed.email,
-      role: (parsed.role as UserRole) ?? ROLES.USER
+      role: (parsed.role as UserRole) ?? ROLES.USER,
+      iat,
+      ...(typeof parsed.aat === 'number' && Number.isFinite(parsed.aat) ? { aat: parsed.aat } : {}),
+      ...(legacy ? { legacy: true } : {}),
+      ...(typeof parsed.sid === 'string' && parsed.sid ? { sid: parsed.sid } : {})
     };
     if (parsed.scope !== undefined) {
       // Bilinmeyen kapsam → reddet; scanner kapsamı organizatör kimliği taşımalı
@@ -128,20 +182,61 @@ export async function resolveSessionFromToken(
   if (parsed.scope === SCANNER_SESSION_SCOPE && !opts.allowScanner) return null;
 
   try {
-    const dbRole = await resolveUserRoleForSession(parsed.uid, parsed.email);
-    if (dbRole) {
-      return { ...parsed, role: dbRole };
+    const access = await resolveSessionAccess(parsed.uid, parsed.email);
+    if (access) {
+      // Sunucu taraflı iptal: kopyalanmış / çıkış yapılmış / şifresi değişmiş oturumlar
+      // Yetkili roller (admin/organizatör), kapı (QR) oturumları ve panel: Firebase
+      // durumu güncel doğrulanmadan kabul edilmez (eski önbellek toleransı yok).
+      const requireFresh =
+        opts.requireFresh === true ||
+        access.role !== ROLES.USER ||
+        parsed.scope === SCANNER_SESSION_SCOPE;
+      const revoked = await isSessionRevoked(
+        { uid: parsed.uid, sid: parsed.sid, iat: parsed.iat ?? 0, authAt: parsed.aat, legacy: parsed.legacy },
+        access.user,
+        { requireFresh }
+      );
+      if (revoked) return null;
+      return { ...parsed, role: access.role };
     }
     if (isDatabaseConfigured()) {
       return null;
     }
   } catch {
+    // DB / Firebase iptal kontrolü yapılamadı → fail-closed (production)
     if (process.env.NODE_ENV === 'production') {
       return null;
     }
   }
 
   return parsed;
+}
+
+/**
+ * Bir oturum kimliğinin (sid/iat) hâlâ geçerli olup olmadığını doğrular —
+ * çerez dışı taşıyıcılar (panel-handoff) için. Hata → false (fail-closed).
+ */
+export async function isSessionContinuityValid(params: {
+  uid: string;
+  email?: string;
+  sid?: string;
+  iat: number;
+  aat?: number;
+  legacy?: boolean;
+}): Promise<boolean> {
+  if (!params.sid) return false;
+  if (Date.now() > params.iat + (params.legacy ? SESSION_EXPIRES_MS : SESSION_ABSOLUTE_MAX_MS)) return false;
+  try {
+    const access = await resolveSessionAccess(params.uid, params.email);
+    if (!access) return !isDatabaseConfigured() && process.env.NODE_ENV !== 'production';
+    return !(await isSessionRevoked(
+      { uid: params.uid, sid: params.sid, iat: params.iat, authAt: params.aat, legacy: params.legacy },
+      access.user,
+      { requireFresh: true }
+    ));
+  } catch {
+    return process.env.NODE_ENV !== 'production';
+  }
 }
 
 async function resolveSessionFromCookieValue(

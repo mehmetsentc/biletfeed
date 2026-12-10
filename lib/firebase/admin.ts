@@ -112,6 +112,15 @@ export function getAdminAuth(): Auth {
   return adminAuth;
 }
 
+/** Admin SDK'nın bağlı olduğu Firebase proje kimliği (servis hesabından). */
+export function getAdminProjectId(): string | null {
+  try {
+    return getServiceAccount().projectId;
+  } catch {
+    return null;
+  }
+}
+
 export function isFirebaseAdminConfigured(): boolean {
   return (
     loadServiceAccountFromFile() !== null ||

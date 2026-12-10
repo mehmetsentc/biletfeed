@@ -36,6 +36,7 @@ import {
 import { useTranslations } from '@/components/providers';
 import { sanitizePhoneInput } from '@/lib/validation/phone';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 interface PurchaseCheckoutFormProps {
   event: MockEvent;
   ticketType: CheckoutTicketType;
@@ -251,7 +252,7 @@ export function PurchaseCheckoutForm({
   // Yönlendirme: iyzico → /odeme/guvenli, tosla → /odeme/kart
 
   return (
-    <form onSubmit={handleSubmit} className="grid gap-6 lg:grid-cols-5 lg:gap-8">
+    <form {...SAFE_FORM_PROPS} onSubmit={handleSubmit} className="grid gap-6 lg:grid-cols-5 lg:gap-8">
       <div className="space-y-6 lg:col-span-3">
         {error && (
           <div className="rounded-xl bg-destructive/10 p-3 text-sm text-destructive">

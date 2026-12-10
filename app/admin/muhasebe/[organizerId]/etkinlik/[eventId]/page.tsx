@@ -51,7 +51,7 @@ export default async function AdminAccountingOrganizerEventDetailPage({
           label={`Hizmet bedeli (%${detail.rates.commissionRatePercent})`}
           value={money(detail.metrics.serviceFee)}
         />
-        <MetricCard label="Ödeme alındı" value={money(detail.metrics.paymentReceived)} />
+        <MetricCard label="Tahmini net tahsilat (PSP kesintisi tahmini)" value={money(detail.metrics.paymentReceived)} />
         <MetricCard label="Hakediş (Net)" value={money(detail.metrics.payoutNet)} />
         <MetricCard label="Satılan bilet" value={String(detail.metrics.ticketsSold)} />
         <MetricCard label="Gönderilen davetiye" value={String(detail.metrics.invitationsSent)} />

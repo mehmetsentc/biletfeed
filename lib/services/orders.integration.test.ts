@@ -256,4 +256,20 @@ suite('fulfillPaidOrder (gerçek PostgreSQL)', () => {
     expect(r).toMatchObject({ alreadyFulfilled: true, ticketCount: 0 });
     expect(await admin.purchasedTicket.count({ where: { orderId: order.id } })).toBe(0);
   }, 30_000);
+  it('iç mutabakat kaydı PSP kesintisini tahmini olarak işaretler (sağlayıcı doğrulaması yok)', async () => {
+    const { reconcilePayment } = await import('@/lib/accounting/reconciliation');
+    const order = await createPendingOrder(1);
+    const row = await reconcilePayment({
+      orderId: order.id,
+      provider: 'iyzico',
+      providerRef: `${tag}-pay-fee`,
+      expectedAmount: 106
+    });
+    expect(row.feeAmount).toBeCloseTo(3.06, 2);
+    expect(row.metadata).toMatchObject({
+      feeSource: 'estimated',
+      estimatedFeeRate: 0.0289,
+      providerVerified: false
+    });
+  }, 30_000);
 });

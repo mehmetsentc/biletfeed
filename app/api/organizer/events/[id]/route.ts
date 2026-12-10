@@ -203,6 +203,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       const event = await updateOrganizerEvent({
         organizerId: organizer.id,
         eventId: id,
+        actorUserId: resolved.ctx.user.id,
         ...(data.title && { title: data.title }),
         ...(data.description && { description: data.description }),
         ...(data.categorySlug && { categorySlug: data.categorySlug }),
@@ -281,7 +282,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     const event = await updateOrganizerEventStatus(
       organizer.id,
       id,
-      data.status
+      data.status,
+      resolved.ctx.user.id
     );
     return NextResponse.json({ success: true, event });
   } catch (err) {

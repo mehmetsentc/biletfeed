@@ -4,13 +4,14 @@ import { setUnifiedAuthCookies } from '@/lib/auth/unified-session-cookies';
 import { SESSION_EXPIRES_MS } from '@/lib/auth/session';
 import {
   PANEL_SESSION_COOKIE_NAME,
-  getSessionCookieOptions
+  appendClearedAuthCookie
 } from '@/lib/auth/session-cookie';
 import {
   EmailVerificationRequiredError,
   syncUserToDB
 } from '@/lib/auth/sync-user';
-import { verifyIdTokenViaRestApi } from '@/lib/auth/verify-id-token';
+import { RevokedIdTokenError, verifyIdTokenViaRestApi } from '@/lib/auth/verify-id-token';
+import { isIdTokenBeforeUserCutoff } from '@/lib/auth/session-revocation';
 import { rateLimitOrNull } from '@/lib/security/rate-limit';
 
 export async function POST(request: NextRequest) {
@@ -28,13 +29,22 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Token gerekli' }, { status: 400 });
     }
 
-    const { uid, email, emailVerified } = await verifyIdTokenViaRestApi(idToken);
+    const { uid, email, emailVerified, authTimeMs } = await verifyIdTokenViaRestApi(idToken);
+    if (await isIdTokenBeforeUserCutoff(uid, email, authTimeMs)) {
+      throw new RevokedIdTokenError();
+    }
     const role = await syncUserToDB(uid, email, emailVerified);
 
     const response = NextResponse.json({ success: true, role });
-    setUnifiedAuthCookies(response, uid, email, role, SESSION_EXPIRES_MS);
+    setUnifiedAuthCookies(response, uid, email, role, SESSION_EXPIRES_MS, { aat: authTimeMs });
     return response;
   } catch (err) {
+    if (err instanceof RevokedIdTokenError) {
+      return NextResponse.json(
+        { error: 'Oturumunuz sonlandırıldı. Lütfen yeniden giriş yapın.', code: 'SESSION_REVOKED' },
+        { status: 401 }
+      );
+    }
     if (err instanceof EmailVerificationRequiredError) {
       return NextResponse.json(
         {
@@ -63,16 +73,8 @@ export async function DELETE(request: NextRequest) {
   );
   // Panel oturumu + kapı scope — ana site `session` çerezine dokunma.
   const response = NextResponse.json({ success: true });
-  const shared = getSessionCookieOptions(0);
   for (const name of [PANEL_SESSION_COOKIE_NAME, SCANNER_GATE_SCOPE_COOKIE]) {
-    response.cookies.set(name, '', shared);
-    response.cookies.set(name, '', {
-      maxAge: 0,
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      path: '/'
-    });
+    appendClearedAuthCookie(response, name);
   }
   return response;
 }

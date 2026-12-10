@@ -304,10 +304,13 @@ model User {
   /** Ticari elektronik ileti / e-bülten */
   notifyNewsletter Boolean   @default(false) @map("notify_newsletter")
   deletedAt    DateTime? @map("deleted_at")
+  /// Bu andan önce oluşturulmuş tüm uygulama oturumları geçersizdir (tüm cihazlardan çıkış, şifre değişimi, engelleme).
+  sessionsValidAfter DateTime? @map("sessions_valid_after")
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
   ownedOrganizer   Organizer?        @relation("UserOrganizer")
+  sessionRevocations AuthSessionRevocation[]
   favorites        Favorite[]
   followers        Follower[]        @relation("FollowerUser")
   venueFollows     VenueFollow[]
@@ -887,6 +890,22 @@ model Transaction {
   @@index([status])
   @@index([deletedAt])
   @@map("transactions")
+}
+
+/// Tekil oturum iptali (çıkış). `sid` imzalı oturum çerezindeki rastgele kimliktir.
+model AuthSessionRevocation {
+  sid       String   @id
+  userId    String   @map("user_id") @db.Uuid
+  revokedAt DateTime @default(now()) @map("revoked_at")
+  /// Çerezin kendi bitişi — bu tarihten sonra satır temizlenebilir.
+  expiresAt DateTime @map("expires_at")
+  reason    String   @default("logout")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("auth_session_revocations")
 }
 
 model UserBillingProfile {

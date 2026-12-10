@@ -15,6 +15,7 @@ import {
 import { ROLES } from '@/lib/auth/roles';
 import { cn } from '@/lib/utils';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 export type ManagedAdminRow = {
   id: string;
   email: string;
@@ -251,7 +252,7 @@ export function AdminAccessPanel({ initialAdmins }: AdminAccessPanelProps) {
           E-posta adresiyle kayıtlı kullanıcıyı admin yapın ve yapabileceği işlemleri seçin.
         </p>
 
-        <form onSubmit={(e) => void handleAssign(e)} className="mt-6 space-y-6">
+        <form {...SAFE_FORM_PROPS} onSubmit={(e) => void handleAssign(e)} className="mt-6 space-y-6">
           <div className="max-w-md space-y-2">
             <Label htmlFor="admin-email">Kullanıcı e-postası</Label>
             <Input

@@ -9,9 +9,10 @@ import { Button } from '@/components/ui/button';
 import {
   SUPPORT_SUBJECTS,
   type SupportCategory
-} from '@/lib/services/user-support';
+} from '@/lib/support/subjects';
 import { cn } from '@/lib/utils';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 const subjectOptions = Object.entries(SUPPORT_SUBJECTS).map(([value, meta]) => ({
   value: value as SupportCategory,
   ...meta
@@ -125,7 +126,7 @@ export function SupportTicketForm({
   }
 
   return (
-    <form
+    <form {...SAFE_FORM_PROPS}
       onSubmit={handleSubmit}
       className="space-y-6 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm"
     >

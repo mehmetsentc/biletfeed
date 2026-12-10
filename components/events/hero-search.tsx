@@ -6,6 +6,7 @@ import { useCityOptional } from '@/components/providers/city-provider';
 import { resolveCitySlug } from '@/lib/scraper/normalize';
 import { cn } from '@/lib/utils';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 interface HeroSearchProps {
   variant?: 'default' | 'figma';
   className?: string;
@@ -34,7 +35,7 @@ export function HeroSearch({ variant = 'default', className }: HeroSearchProps) 
 
   if (isFigma) {
     return (
-      <form
+      <form {...SAFE_FORM_PROPS}
         onSubmit={handleSearch}
         className={cn(
           'glass-surface mx-auto flex max-w-3xl flex-col overflow-hidden rounded-[var(--radius-card)] text-foreground shadow-[var(--shadow-lg)] sm:flex-row sm:items-stretch',
@@ -83,7 +84,7 @@ export function HeroSearch({ variant = 'default', className }: HeroSearchProps) 
   }
 
   return (
-    <form
+    <form {...SAFE_FORM_PROPS}
       onSubmit={handleSearch}
       className={cn(
         'glass-surface mx-auto flex max-w-3xl flex-col gap-3 rounded-[var(--radius-card)] p-3 text-foreground shadow-[var(--shadow-lg)] [color-scheme:light] sm:flex-row sm:items-center sm:rounded-full sm:p-2',

@@ -61,7 +61,8 @@ interface AuthContextValue {
   signUp: (email: string, password: string, displayName: string) => Promise<void>;
   signInWithGoogle: () => Promise<import('@/lib/firebase/google-auth').GoogleSignInResult>;
   signInWithApple: () => Promise<import('@/lib/firebase/apple-auth').AppleSignInResult>;
-  signOut: () => Promise<void>;
+  /** `false` → sunucu taraflı oturum iptali doğrulanamadı */
+  signOut: () => Promise<boolean>;
   signOutPanel: () => Promise<void>;
   resetPassword: (email: string) => Promise<void>;
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
@@ -630,10 +631,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setLoading(false);
     clearAuthTransientStorage();
 
+    let serverRevoked = false;
     try {
       const auth = await ensureAuthReady();
       await firebaseSignOut(auth);
-      await clearAllServerSessions();
+      serverRevoked = await clearAllServerSessions();
     } catch {
       // ignore
     } finally {
@@ -643,6 +645,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       }, 3000);
     }
+    return serverRevoked;
   }, []);
 
   const signOutPanel = useCallback(async () => {
@@ -693,8 +696,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
       await reauthenticateWithCredential(fbUser, credential);
       await updatePassword(fbUser, newPassword);
+      // Şifre değişimi Firebase'de tüm eski oturumları iptal eder (sunucu da
+      // `tokensValidAfterTime` ile eski çerezleri reddeder). Bu cihazda yeni
+      // ID token ile oturumu yeniden kur.
+      await fbUser.getIdToken(true);
+      await syncSession();
     },
-    []
+    [syncSession]
   );
 
   return (

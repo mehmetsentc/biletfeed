@@ -10,6 +10,7 @@ import { EventCoverFrame } from '@/components/events/event-cover-media';
 import type { MockEvent } from '@/lib/data/mock-events';
 import { adminHref } from '@/lib/config/domain';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 function toDatetimeLocalValue(iso: string): string {
   const d = new Date(iso);
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -141,7 +142,7 @@ export function EventEditorForm({ event }: EventEditorFormProps) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="mx-auto max-w-3xl space-y-6">
+    <form {...SAFE_FORM_PROPS} onSubmit={handleSubmit} className="mx-auto max-w-3xl space-y-6">
       <div className="flex items-start gap-6">
         <div className="relative size-32 shrink-0 overflow-hidden rounded-lg border bg-zinc-950">
           {form.coverImage ? (

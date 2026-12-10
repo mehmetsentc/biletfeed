@@ -23,6 +23,7 @@ import {
 } from '@/lib/validation/checkout-billing';
 import { sanitizePhoneInput } from '@/lib/validation/phone';
 
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 export function CartCheckoutForm() {
   const router = useRouter();
   const { lines, hydrated, clear } = useCart();
@@ -143,7 +144,7 @@ export function CartCheckoutForm() {
   }
 
   return (
-    <form onSubmit={onSubmit} className="space-y-6">
+    <form {...SAFE_FORM_PROPS} onSubmit={onSubmit} className="space-y-6">
       <section className="rounded-2xl border border-border bg-card p-5 text-card-foreground">
         <h1 className="text-xl font-extrabold">Sepet Ödemesi</h1>
         <p className="mt-1 text-sm text-muted-foreground">

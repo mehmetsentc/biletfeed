@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import {
   SESSION_EXPIRES_MS,
+  sessionContinuityOf,
   type SessionUser
 } from '@/lib/auth/session';
 import { setUnifiedAuthCookies } from '@/lib/auth/unified-session-cookies';
@@ -15,6 +16,8 @@ export function attachSharedSessionCookie(
     session.uid,
     session.email ?? '',
     session.role,
-    SESSION_EXPIRES_MS
+    SESSION_EXPIRES_MS,
+    // Aynı oturum: iptal edilmiş bir oturum yenileme ile yeni kimlik alamaz
+    sessionContinuityOf(session)
   );
 }

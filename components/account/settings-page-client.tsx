@@ -8,6 +8,7 @@ import {
   KeyRound,
   LogOut,
   Mail,
+  MonitorSmartphone,
   MessageSquare,
   Newspaper,
   Palette,
@@ -178,6 +179,22 @@ export function SettingsPageClient() {
   }
 
   async function handleSignOut() {
+    const serverRevoked = await signOut();
+    if (!serverRevoked) alert(t.account.signOutServerUnconfirmed);
+    window.location.assign('/giris');
+  }
+
+  async function handleSignOutAllDevices() {
+    if (!window.confirm(t.account.signOutAllDevicesConfirm)) return;
+    const res = await fetch('/api/auth/revoke-all-sessions', {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store'
+    }).catch(() => null);
+    if (!res?.ok) {
+      alert(t.account.signOutAllDevicesFailed);
+      return;
+    }
     await signOut();
     window.location.assign('/giris');
   }
@@ -282,6 +299,24 @@ export function SettingsPageClient() {
               <div>
                 <p className="font-medium">{t.account.signOut}</p>
                 <p className="text-sm text-muted-foreground">{t.account.signOutHint}</p>
+              </div>
+            </div>
+            <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSignOutAllDevices}
+            className="flex w-full items-center justify-between gap-4 border-b border-border py-4 text-left transition-colors hover:text-[var(--bf-accent-ink)]"
+          >
+            <div className="flex min-w-0 items-start gap-3">
+              <MonitorSmartphone
+                className="mt-0.5 size-5 shrink-0 text-muted-foreground"
+                strokeWidth={1.75}
+              />
+              <div>
+                <p className="font-medium">{t.account.signOutAllDevices}</p>
+                <p className="text-sm text-muted-foreground">{t.account.signOutAllDevicesHint}</p>
               </div>
             </div>
             <ChevronRight className="size-4 shrink-0 text-muted-foreground" />

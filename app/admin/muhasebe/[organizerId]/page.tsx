@@ -49,7 +49,7 @@ function EventFinanceTable({
               <th className="p-3 font-medium">Satış</th>
               <th className="p-3 font-medium">Hizmet bedeli (%{commissionRatePercent})</th>
               <th className="p-3 font-medium">KDV (%{vatRate})</th>
-              <th className="p-3 font-medium">Ödeme</th>
+              <th className="p-3 font-medium" title="PSP kesintisi sabit oranla tahmin edilmiştir">Tahmini net tahsilat</th>
               <th className="p-3 font-medium">Hakediş</th>
             </tr>
           </thead>
