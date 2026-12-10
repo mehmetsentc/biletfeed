@@ -161,6 +161,8 @@ export type AttendeeRow = {
   seatUnitId: string | null;
   attendeeNameRaw: string | null;
   isInvitation: boolean;
+  /** Matbaa (baskı) bileti — e-posta alıcısı yoktur */
+  isPrint: boolean;
   orderRef: string;
   status: 'VALID' | 'USED' | 'CANCELLED' | 'REFUNDED';
   entryCount: number;
@@ -221,6 +223,7 @@ export async function getOrganizerAttendeesPage(input: {
       seatUnitId: t.seatUnitId,
       attendeeNameRaw: t.attendeeName,
       isInvitation: t.order.paymentProvider === 'invitation',
+      isPrint: t.order.paymentProvider === 'print',
       orderRef: formatOrderRef(t.order.id),
       status: t.status,
       entryCount: t.entryCount,
