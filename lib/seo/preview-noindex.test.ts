@@ -32,3 +32,21 @@ describe('Preview noindex', () => {
     expect(prod.some((h) => h.headers.some((x) => x.key === 'X-Robots-Tag'))).toBe(false);
   });
 });
+
+describe('Token taşıyan bilet sayfalarında Referrer-Policy', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  it('bilet/davetiye/yazdırma yollarında no-referrer, genel kuraldan sonra gelir (onu ezer)', async () => {
+    vi.stubEnv('VERCEL_ENV', 'production');
+    const mod = await import('@/next.config');
+    const rules = await mod.default.headers!();
+    const generalIdx = rules.findIndex((r) => r.source === '/:path*' && r.headers.some((h) => h.key === 'Referrer-Policy'));
+    for (const source of ['/bilet/:path*', '/davetiye/:path*', '/biletlerim/:id/yazdir', '/eventjoy/i/:path*']) {
+      const idx = rules.findIndex((r) => r.source === source && r.headers.some((h) => h.key === 'Referrer-Policy' && h.value === 'no-referrer'));
+      expect(idx, source).toBeGreaterThan(generalIdx);
+    }
+  });
+});
