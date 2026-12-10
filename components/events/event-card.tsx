@@ -1,159 +1,265 @@
 import Link from 'next/link';
-import { Calendar, MapPin } from 'lucide-react';
+import { ArrowUpRight, Calendar, Clock, MapPin } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { FavoriteButton } from '@/components/events/favorite-button';
 import { CategoryBadge } from '@/components/events/category-badge';
+import { SourceBadge } from '@/components/events/source-badge';
 import { EventCoverFrame } from '@/components/events/event-cover-media';
 import {
   type MockEvent,
   formatEventDate,
-  formatPrice
+  formatEventMonthDay,
+  formatEventTimeRange
 } from '@/lib/data/mock-events';
+import { getEventCardState, type EventCardState } from '@/lib/events/event-card-state';
 import { cn } from '@/lib/utils';
 
-interface EventCardProps {
+/**
+ * BiletFeed merkezi etkinlik kartı. Tüm listeleme yüzeyleri (ana sayfa, arama,
+ * kategori, şehir, mekân, favoriler, benzer etkinlikler) bunu kullanır.
+ *
+ * - Kartın tamamı tek bağlantıdır (başlıktaki bağlantı `after:inset-0` ile genişler);
+ *   favori butonu bağlantının DIŞINDA durur → iç içe etkileşimli öğe yok.
+ * - Satış durumu yalnızca gerçek alanlardan gelir (getEventCardState):
+ *   iptal / sona erdi / tükendi / dış platform. Uydurma kontenjan, popülerlik yok.
+ * - Görsel oranı her yerde 16:9.
+ */
+export interface EventCardProps {
   event: MockEvent;
   variant?: 'default' | 'horizontal' | 'featured';
   className?: string;
+  /** Kaynak rozeti (ör. ülke / platform) — kapak üzerinde */
+  countryBadge?: string;
+  isFavorite?: boolean;
+  favoriteIcon?: 'heart' | 'star';
+  /** Ekranın ilk görünen kartlarında görsel önceliği */
+  priority?: boolean;
+  /** Test/önizleme için sabit zaman */
+  now?: Date;
+}
+
+function locationLine(event: MockEvent): string {
+  if (event.isOnline || event.citySlug === 'online') return 'Online';
+  return [event.venue, event.city].filter(Boolean).join(', ');
+}
+
+function StatusBadge({ state, overlay }: { state: EventCardState; overlay?: boolean }) {
+  if (state.discountPercent) {
+    return <Badge variant="discount">%{state.discountPercent} indirim</Badge>;
+  }
+  if (!state.statusLabel) return null;
+  if (state.availability === 'external') {
+    return overlay ? (
+      <SourceBadge label={state.statusLabel} />
+    ) : (
+      <Badge variant="outline">{state.statusLabel}</Badge>
+    );
+  }
+  const variant =
+    state.availability === 'cancelled'
+      ? 'cancelled'
+      : state.availability === 'sold_out'
+        ? 'soldOut'
+        : 'secondary';
+  return <Badge variant={variant}>{state.statusLabel}</Badge>;
+}
+
+function PriceLine({ state, className }: { state: EventCardState; className?: string }) {
+  if (!state.priceLabel) return null;
+  const inactive = state.availability === 'cancelled' || state.availability === 'ended';
+  return (
+    <p className={cn('text-sm', inactive && 'text-muted-foreground line-through decoration-1', className)}>
+      {state.priceIsStartingFrom && (
+        <span className="mr-1 text-xs font-medium text-muted-foreground no-underline">
+          başlayan
+        </span>
+      )}
+      <span className="font-bold text-foreground">{state.priceLabel}</span>
+    </p>
+  );
 }
 
 export function EventCard({
   event,
   variant = 'default',
-  className
+  className,
+  countryBadge,
+  isFavorite = false,
+  favoriteIcon = 'heart',
+  priority = false,
+  now
 }: EventCardProps) {
+  const state = getEventCardState(event, now);
+  const href = `/etkinlik/${event.slug}`;
+  const inactive = state.availability === 'cancelled' || state.availability === 'ended';
+
   if (variant === 'horizontal') {
     return (
-      <Link
-        href={`/etkinlik/${event.slug}`}
+      <article
         className={cn(
-          'group flex gap-4 overflow-hidden rounded-2xl border bg-card p-3 transition-all hover:shadow-lg',
+          'group relative flex gap-4 rounded-[var(--radius-card)] border border-border bg-card p-3 transition-colors hover:bg-[var(--hover)] focus-within:shadow-[var(--shadow-focus)]',
           className
         )}
       >
         <EventCoverFrame
           src={event.coverImage}
-          alt={event.title}
-          className="size-28 shrink-0 rounded-xl"
-          sizes="112px"
+          alt=""
+          className={cn('aspect-video w-32 shrink-0 rounded-[var(--radius-sm)]', inactive && 'grayscale')}
+          sizes="128px"
         />
-        <div className="flex min-w-0 flex-1 flex-col justify-center">
-          <CategoryBadge slug={event.categorySlug} label={event.category} className="mb-1 w-fit" />
-          <h3 className="line-clamp-2 font-semibold leading-tight group-hover:text-[var(--bf-accent-ink)]">
-            {event.title}
-          </h3>
-          <div className="mt-2 flex flex-wrap gap-3 text-xs text-muted-foreground">
-            <span className="flex items-center gap-1">
-              <Calendar className="size-3" />
-              {formatEventDate(event.startDate)}
-            </span>
-            <span className="flex items-center gap-1">
-              <MapPin className="size-3" />
-              {event.city}
-            </span>
+        <div className="flex min-w-0 flex-1 flex-col justify-center gap-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <CategoryBadge slug={event.categorySlug} label={event.category} className="w-fit" />
+            <StatusBadge state={state} />
           </div>
-          <p className="mt-1 text-sm font-semibold text-[var(--bf-accent-ink)]">
-            {formatPrice(event)}
+          <h3 className="line-clamp-2 text-sm font-semibold leading-snug">
+            <Link href={href} className="outline-none after:absolute after:inset-0 after:content-['']">
+              {event.title}
+            </Link>
+          </h3>
+          <p className="flex items-center gap-1 text-xs text-muted-foreground">
+            <Calendar className="size-3 shrink-0" aria-hidden />
+            {formatEventDate(event.startDate)}
+            <span aria-hidden>·</span>
+            <span className="truncate">{locationLine(event)}</span>
           </p>
+          <PriceLine state={state} />
         </div>
-      </Link>
+      </article>
     );
   }
 
   if (variant === 'featured') {
     return (
-      <Link
-        href={`/etkinlik/${event.slug}`}
+      <article
         className={cn(
-          'group relative block overflow-hidden rounded-3xl',
+          'group relative overflow-hidden rounded-[var(--radius-card-lg)] focus-within:shadow-[var(--shadow-focus)]',
           className
         )}
       >
         <EventCoverFrame
           src={event.coverImage}
-          alt={event.title}
-          className="aspect-video"
-          sizes="(max-width:768px) 100vw, 33vw"
+          alt=""
+          className={cn('aspect-video', inactive && 'grayscale')}
+          sizes="(max-width:768px) 100vw, 50vw"
+          priority={priority}
         >
           <div className="absolute inset-0 event-image-overlay" />
-          <div className="absolute bottom-0 left-0 right-0 p-6 text-white">
-            <CategoryBadge
-              slug={event.categorySlug}
-              label={event.category}
-              variant="overlay"
-              className="mb-3"
-            />
-            <h3 className="text-xl font-bold leading-tight">{event.title}</h3>
-            <div className="mt-2 flex items-center gap-4 text-sm text-white/80">
-              <span className="flex items-center gap-1">
-                <Calendar className="size-4" />
+          <div className="absolute inset-x-0 bottom-0 p-5 text-white md:p-6">
+            <div className="mb-3 flex flex-wrap items-center gap-2">
+              <CategoryBadge slug={event.categorySlug} label={event.category} variant="overlay" />
+              <StatusBadge state={state} overlay />
+            </div>
+            <h3 className="text-xl font-bold leading-tight tracking-tight md:text-2xl">
+              <Link href={href} className="outline-none after:absolute after:inset-0 after:content-['']">
+                {event.title}
+              </Link>
+            </h3>
+            <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-white/85">
+              <span className="inline-flex items-center gap-1">
+                <Calendar className="size-4" aria-hidden />
                 {formatEventDate(event.startDate)}
               </span>
-              <span className="flex items-center gap-1">
-                <MapPin className="size-4" />
-                {event.city}
+              <span className="inline-flex items-center gap-1">
+                <MapPin className="size-4" aria-hidden />
+                {locationLine(event)}
               </span>
-            </div>
-            <p className="mt-3 text-lg font-bold">{formatPrice(event)}</p>
+            </p>
+            {state.priceLabel && (
+              <p className="mt-3 text-base font-bold">
+                {state.priceIsStartingFrom && (
+                  <span className="mr-1 text-xs font-medium text-white/75">başlayan</span>
+                )}
+                {state.priceLabel}
+              </p>
+            )}
           </div>
         </EventCoverFrame>
-      </Link>
+        <FavoriteButton
+          className="absolute right-3 top-3 z-10"
+          eventId={event.id}
+          icon={favoriteIcon}
+          initialActive={isFavorite}
+        />
+      </article>
     );
   }
 
+  const { month, day } = formatEventMonthDay(event.startDate);
+
   return (
-    <div
+    <article
       className={cn(
-        'card-premium group relative overflow-hidden rounded-[var(--radius-card)] border border-border/60 bg-card',
+        'card-premium group relative flex flex-col overflow-hidden bg-card focus-within:shadow-[var(--shadow-focus)]',
         className
       )}
     >
-      <Link href={`/etkinlik/${event.slug}`} className="block">
-        <EventCoverFrame
-          src={event.coverImage}
-          alt={event.title}
-          className="aspect-video rounded-t-[var(--radius-image)]"
-          sizes="(max-width:768px) 100vw, (max-width:1200px) 50vw, 33vw"
+      <EventCoverFrame
+        src={event.coverImage}
+        alt=""
+        className={cn('aspect-video', inactive && 'grayscale')}
+        sizes="(max-width:640px) 100vw, (max-width:1024px) 50vw, 33vw"
+        priority={priority}
+      >
+        <div className="pointer-events-none absolute inset-0 event-image-overlay-subtle" />
+        <span className="absolute left-3 top-3 z-10 flex flex-wrap gap-1.5">
+          {countryBadge && <SourceBadge label={countryBadge} />}
+          <StatusBadge state={state} overlay />
+        </span>
+        <span className="absolute bottom-3 left-3 z-10">
+          <CategoryBadge slug={event.categorySlug} label={event.category} variant="overlay" />
+        </span>
+      </EventCoverFrame>
+
+      <div className="flex flex-1 gap-4 p-4 md:p-5">
+        <div
+          className="flex w-12 shrink-0 flex-col items-center justify-start pt-0.5 text-center"
+          aria-hidden
         >
-          <div className="pointer-events-none absolute inset-0 event-image-overlay-subtle" />
-          {event.discountPercent && event.discountPercent > 0 && (
-            <Badge variant="discount" className="absolute left-3 top-3">
-              %{event.discountPercent} indirim
-            </Badge>
-          )}
-          {event.isFree && !event.discountPercent && (
-            <Badge variant="free" className="absolute left-3 top-3">
-              Ücretsiz
-            </Badge>
-          )}
-        </EventCoverFrame>
-        <div className="p-4 md:p-5">
-          <div className="mb-2.5 flex items-center justify-between gap-2">
-            <CategoryBadge slug={event.categorySlug} label={event.category} />
-            <span className="text-sm font-bold text-[var(--bf-accent-ink)]">
-              {formatPrice(event)}
-            </span>
-          </div>
-          <h3 className="line-clamp-2 text-base font-bold leading-snug transition-colors duration-200 group-hover:text-[var(--bf-accent-ink)]">
-            {event.title}
-          </h3>
-          <div className="mt-3 flex flex-col gap-1 text-sm text-muted-foreground">
-            <span className="flex items-center gap-2">
-              <Calendar className="size-4 shrink-0" />
-              {formatEventDate(event.startDate)}
-            </span>
-            <span className="flex items-center gap-2">
-              <MapPin className="size-4 shrink-0" />
-              {event.venue}, {event.city}
-            </span>
-          </div>
-          <Button className="mt-4 w-full ring-2 ring-background" size="sm">
-            Bilet Al
-          </Button>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+            {month}
+          </span>
+          <span className="text-2xl font-extrabold leading-none tabular-nums">{day}</span>
         </div>
-      </Link>
-      <FavoriteButton className="absolute right-3 top-3 z-10" eventId={event.id} />
-    </div>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <h3 className="line-clamp-2 text-base font-bold leading-snug tracking-tight">
+            <Link href={href} className="outline-none after:absolute after:inset-0 after:z-[1] after:content-['']">
+              {event.title}
+            </Link>
+          </h3>
+          <p className="mt-1.5 flex items-center gap-1.5 text-sm text-muted-foreground">
+            <MapPin className="size-3.5 shrink-0" aria-hidden />
+            <span className="truncate">{locationLine(event)}</span>
+          </p>
+          <p className="mt-0.5 flex items-center gap-1.5 text-sm text-muted-foreground">
+            <Clock className="size-3.5 shrink-0" aria-hidden />
+            <span className="sr-only">{formatEventDate(event.startDate)}, </span>
+            {formatEventTimeRange(event)}
+          </p>
+          <div className="mt-auto flex items-end justify-between gap-3 pt-4">
+            <PriceLine state={state} />
+            <span
+              className={cn(
+                'inline-flex shrink-0 items-center gap-1 rounded-[var(--radius-badge)] px-3 py-1.5 text-xs font-semibold transition-colors',
+                state.availability === 'on_sale'
+                  ? 'bg-primary text-primary-foreground group-hover:bg-[var(--primary-hover)]'
+                  : 'bg-secondary text-secondary-foreground'
+              )}
+              aria-hidden
+            >
+              {state.actionLabel}
+              {state.availability === 'external' && <ArrowUpRight className="size-3.5" />}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <FavoriteButton
+        className="absolute right-3 top-3 z-20 !bg-card/90 !text-foreground shadow-[var(--shadow-sm)] backdrop-blur-sm hover:!bg-card"
+        icon={favoriteIcon}
+        eventId={event.id}
+        initialActive={isFavorite}
+      />
+    </article>
   );
 }
