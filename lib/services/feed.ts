@@ -613,7 +613,7 @@ export async function recordFeedView(postId: string, userId?: string, ipHash?: s
     // Yalnızca yayındaki habere sayaç yazılır; olmayan/yayından kalkmış id
     // için FK hatası yerine sessizce çıkılır.
     const updated = await prisma.feedPost.updateMany({
-      where: { id: postId, deletedAt: null, status: 'published' },
+      where: { id: postId, ...publishedWithImageWhere() },
       data: { viewCount: { increment: 1 }, trendingScore: { increment: 0.1 } }
     });
     if (updated.count === 0) return;
@@ -633,7 +633,7 @@ export async function recordFeedCtaClick(postId: string): Promise<void> {
   try {
     await ensureDbConnection();
     const exists = await prisma.feedPost.findFirst({
-      where: { id: postId, deletedAt: null, status: 'published' },
+      where: { id: postId, ...publishedWithImageWhere() },
       select: { id: true }
     });
     if (!exists) return;
@@ -872,12 +872,38 @@ export class FeedPostNotPublicError extends Error {
   }
 }
 
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002';
+}
+
 async function assertPubliclyVisiblePost(postId: string): Promise<void> {
   const visible = await prisma.feedPost.findFirst({
     where: { id: postId, ...publishedWithImageWhere() },
     select: { id: true }
   });
   if (!visible) throw new FeedPostNotPublicError();
+}
+
+/**
+ * Haber detayında oturumdaki kullanıcının beğeni/kaydetme durumu ve gerçek sayaçlar.
+ * Yalnız yayın kapısından geçen haber için; aksi hâlde FeedPostNotPublicError.
+ */
+export async function getFeedInteractionState(
+  postId: string,
+  userId: string | null
+): Promise<{ liked: boolean; bookmarked: boolean; likeCount: number }> {
+  await ensureDbConnection();
+  const post = await prisma.feedPost.findFirst({
+    where: { id: postId, ...publishedWithImageWhere() },
+    select: { likeCount: true }
+  });
+  if (!post) throw new FeedPostNotPublicError();
+  if (!userId) return { liked: false, bookmarked: false, likeCount: Math.max(0, post.likeCount) };
+  const [like, bookmark] = await Promise.all([
+    prisma.feedLike.findUnique({ where: { postId_userId: { postId, userId } }, select: { id: true } }),
+    prisma.feedBookmark.findUnique({ where: { postId_userId: { postId, userId } }, select: { id: true } })
+  ]);
+  return { liked: Boolean(like), bookmarked: Boolean(bookmark), likeCount: Math.max(0, post.likeCount) };
 }
 
 export async function toggleFeedLike(postId: string, userId: string): Promise<{ liked: boolean }> {
@@ -898,13 +924,19 @@ export async function toggleFeedLike(postId: string, userId: string): Promise<{ 
   }
 
   await assertPubliclyVisiblePost(postId);
-  await prisma.$transaction([
-    prisma.feedLike.create({ data: { postId, userId } }),
-    prisma.feedPost.update({
-      where: { id: postId },
-      data: { likeCount: { increment: 1 }, trendingScore: { increment: 1 } }
-    })
-  ]);
+  try {
+    await prisma.$transaction([
+      prisma.feedLike.create({ data: { postId, userId } }),
+      prisma.feedPost.update({
+        where: { id: postId },
+        data: { likeCount: { increment: 1 }, trendingScore: { increment: 1 } }
+      })
+    ]);
+  } catch (error) {
+    // Eş zamanlı ikinci istek: beğeni zaten var, sayaç bir kez arttı.
+    if (isUniqueViolation(error)) return { liked: true };
+    throw error;
+  }
   return { liked: true };
 }
 
@@ -923,10 +955,15 @@ export async function toggleFeedBookmark(postId: string, userId: string): Promis
   }
 
   await assertPubliclyVisiblePost(postId);
-  await prisma.$transaction([
-    prisma.feedBookmark.create({ data: { postId, userId } }),
-    prisma.feedPost.update({ where: { id: postId }, data: { bookmarkCount: { increment: 1 } } })
-  ]);
+  try {
+    await prisma.$transaction([
+      prisma.feedBookmark.create({ data: { postId, userId } }),
+      prisma.feedPost.update({ where: { id: postId }, data: { bookmarkCount: { increment: 1 } } })
+    ]);
+  } catch (error) {
+    if (isUniqueViolation(error)) return { bookmarked: true };
+    throw error;
+  }
   return { bookmarked: true };
 }
 
