@@ -172,4 +172,49 @@ suite('feed görünürlük kapısı (gerçek PostgreSQL)', () => {
       await prisma.user.deleteMany({ where: { id: owner.id } });
     }
   });
+
+  it('kaydedilenler: yalnız sahibinin, yalnız yayındaki haberler; çıkarma idempotent', async () => {
+    // Doğrudan kayıt: gizli haberlere toggle ile kayıt eklenemez (kapı), bu yüzden
+    // "önce yayındaydı, sonra kaldırıldı" durumunu doğrudan satırla kuruyoruz.
+    await prisma.feedBookmark.createMany({
+      data: [ids.public!, ids.review!, ids.deleted!, ids.future!].map((postId) => ({ postId, userId: userB })),
+      skipDuplicates: true
+    });
+    const b = await feed.listFeedBookmarksForUser(userB, 1);
+    expect(b.posts.map((p) => p.id)).toEqual([ids.public]);
+    expect(b.total).toBe(1);
+    expect(b.hiddenCount).toBe(3);
+    const a = await feed.listFeedBookmarksForUser(userA, 1);
+    expect(a.posts.map((p) => p.id)).not.toContain(ids.public);
+
+    const before = await prisma.feedPost.findUniqueOrThrow({ where: { id: ids.public! }, select: { bookmarkCount: true } });
+    await Promise.all([feed.removeFeedBookmark(ids.public!, userB), feed.removeFeedBookmark(ids.public!, userB)]);
+    await feed.removeFeedBookmark(ids.public!, userB);
+    expect(await prisma.feedBookmark.count({ where: { postId: ids.public!, userId: userB } })).toBe(0);
+    const after = await prisma.feedPost.findUniqueOrThrow({ where: { id: ids.public! }, select: { bookmarkCount: true } });
+    expect(after.bookmarkCount).toBe(Math.max(0, before.bookmarkCount - 1));
+    // Başkasının kaydını kaldıramaz: A'nın çağrısı B'nin gizli kayıtlarına dokunmaz
+    await feed.removeFeedBookmark(ids.review!, userA);
+    expect(await prisma.feedBookmark.count({ where: { postId: ids.review!, userId: userB } })).toBe(1);
+  });
+
+  it('kaydedilenler sayfalaması sunucu tarafında, tekrar ve atlama yok', async () => {
+    const extra = [] as string[];
+    for (let i = 0; i < 14; i++) {
+      const p = await prisma.feedPost.create({
+        data: {
+          slug: `${P}bm-${i}`, title: `bm ${i}`, summary: 'Sentetik özet metni yeterince uzun.', content: 'x',
+          contentType: 'music_news', status: 'published', coverImage: 'https://cdn.example.test/k.jpg',
+          publishedAt: new Date(Date.now() - 120_000)
+        }
+      });
+      extra.push(p.id);
+      await prisma.feedBookmark.create({ data: { postId: p.id, userId: userA, createdAt: new Date(Date.now() - i * 1000) } });
+    }
+    const p1 = await feed.listFeedBookmarksForUser(userA, 1);
+    const p2 = await feed.listFeedBookmarksForUser(userA, 2);
+    const seen = [...p1.posts, ...p2.posts].map((p) => p.id).filter((id) => extra.includes(id));
+    expect(p1.posts).toHaveLength(12);
+    expect(new Set(seen).size).toBe(14);
+  });
 });

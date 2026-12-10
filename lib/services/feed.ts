@@ -920,6 +920,57 @@ export async function getFeedInteractionState(
   return { liked: Boolean(like), bookmarked: Boolean(bookmark), likeCount: Math.max(0, post.likeCount) };
 }
 
+export const FEED_BOOKMARKS_PAGE_SIZE = 12;
+
+/**
+ * Oturum sahibinin kaydettiği haberler (sunucu tarafı sayfalı). Yalnız yayın
+ * kapısından geçen haberler döner; yayından kalkmış/reddedilmiş/gelecek tarihli
+ * haber kayıt üzerinden açığa çıkmaz — yalnız sayısı bildirilir (başlık yok).
+ */
+export async function listFeedBookmarksForUser(
+  userId: string,
+  page = 1,
+  pageSize = FEED_BOOKMARKS_PAGE_SIZE
+): Promise<{ posts: Array<FeedPostCard & { savedAt: string }>; total: number; hiddenCount: number }> {
+  await ensureDbConnection();
+  const visible: Prisma.FeedBookmarkWhereInput = { userId, post: publishedWithImageWhere() };
+  const safePage = Math.max(1, Math.floor(page));
+  const [rows, total, all] = await Promise.all([
+    prisma.feedBookmark.findMany({
+      where: visible,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: (safePage - 1) * pageSize,
+      take: pageSize,
+      select: { createdAt: true, post: { select: postCardSelect } }
+    }),
+    prisma.feedBookmark.count({ where: visible }),
+    prisma.feedBookmark.count({ where: { userId } })
+  ]);
+  return {
+    posts: rows.map((r) => ({ ...mapPostCard(r.post), savedAt: r.createdAt.toISOString() })),
+    total,
+    hiddenCount: Math.max(0, all - total)
+  };
+}
+
+/**
+ * Kaydı kaldırır — idempotent (toggle değil): çift tıklama kaydı geri eklemez.
+ * Yayından kalkmış habere ait kayıt da kaldırılabilir (kullanıcının kendi verisi).
+ */
+export async function removeFeedBookmark(postId: string, userId: string): Promise<{ bookmarked: false }> {
+  await ensureDbConnection();
+  await prisma.$transaction(async (tx) => {
+    const deleted = await tx.feedBookmark.deleteMany({ where: { postId, userId } });
+    if (deleted.count > 0) {
+      await tx.feedPost.updateMany({
+        where: { id: postId, bookmarkCount: { gt: 0 } },
+        data: { bookmarkCount: { decrement: deleted.count } }
+      });
+    }
+  });
+  return { bookmarked: false };
+}
+
 export async function toggleFeedLike(postId: string, userId: string): Promise<{ liked: boolean }> {
   await ensureDbConnection();
   const existing = await prisma.feedLike.findUnique({
