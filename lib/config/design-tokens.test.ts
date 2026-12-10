@@ -118,4 +118,31 @@ describe('WCAG AA kontrast', () => {
     expect(contrast(root['--bf-warning-text'], '#ffffff')).toBeGreaterThanOrEqual(4.5);
     expect(contrast(dark['--bf-warning-text'], '#000000')).toBeGreaterThanOrEqual(4.5);
   });
+  it('rozetler: yumuşak durum zemininde durum metni ≥ 4.5 (açık + koyu)', () => {
+    /** rgba(r,g,b,a) değerini koyu kart zemininin (#111111) üzerine karıştırır */
+    const over = (rgba: string, bg: string): string => {
+      const m = rgba.match(/rgba\(([\d.]+),\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)\)/);
+      if (!m) return rgba;
+      const a = Number(m[4]);
+      const b = bg.replace('#', '');
+      return (
+        '#' +
+        [1, 2, 3]
+          .map((i, k) => Math.round(Number(m[i]) * a + parseInt(b.slice(k * 2, k * 2 + 2), 16) * (1 - a)))
+          .map((v) => v.toString(16).padStart(2, '0'))
+          .join('')
+      );
+    };
+    for (const kind of ['success', 'danger', 'info'] as const) {
+      expect(contrast(root[`--bf-${kind}-text`], root[`--bf-${kind}-soft`]), `açık ${kind}`).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrast(dark[`--bf-${kind}-text`], over(dark[`--bf-${kind}-soft`], dark['--bf-card'])),
+        `koyu ${kind}`
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrast(root['--bf-warning-text'], root['--bf-warning-soft'])).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrast(dark['--bf-warning-text'], over(dark['--bf-warning-soft'], dark['--bf-card']))
+    ).toBeGreaterThanOrEqual(4.5);
+  });
 });
