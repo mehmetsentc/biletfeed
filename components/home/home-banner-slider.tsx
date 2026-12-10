@@ -130,7 +130,6 @@ function BannerSlide({
     <Link
       href={slide.linkUrl}
       className="group relative block w-full overflow-hidden focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-      aria-label={`${slide.title} — ${buyTicketLabel}`}
     >
       {content}
     </Link>
