@@ -21,6 +21,16 @@ export function CheckInStatsPanel({
         </div>
       )}
 
+      {stats.recentCheckIns.length === 0 && !showSummary && (
+        <div role="status" className="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border px-4 py-8 text-center">
+          <UserCheck className="size-6 text-muted-foreground" aria-hidden />
+          <p className="text-sm font-semibold text-foreground">Henüz giriş kaydı yok</p>
+          <p className="max-w-xs text-sm text-muted-foreground">
+            Kapıda QR okutulan biletler burada son girişler olarak listelenir.
+          </p>
+        </div>
+      )}
+
       {stats.recentCheckIns.length > 0 && (
         <div className="rounded-lg border bg-card p-4 shadow-sm">
           <h3 className="mb-3 text-sm font-semibold text-foreground">Son Girişler</h3>
@@ -52,9 +62,9 @@ export function CheckInStatsPanel({
                 <span
                   className={
                     row.result === 'VALID'
-                      ? 'shrink-0 text-xs font-semibold text-emerald-700 dark:text-emerald-400'
+                      ? 'shrink-0 text-xs font-semibold text-[var(--bf-success-text)]'
                       : row.result === 'USED'
-                        ? 'shrink-0 text-xs font-semibold text-amber-800 dark:text-amber-400'
+                        ? 'shrink-0 text-xs font-semibold text-[var(--bf-warning-text)]'
                         : 'shrink-0 text-xs font-semibold text-destructive'
                   }
                 >
