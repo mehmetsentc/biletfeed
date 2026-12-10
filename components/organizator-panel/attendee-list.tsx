@@ -102,7 +102,10 @@ export function AttendeeList({
         q={query.q}
         status={query.status}
         sort={query.sort}
-        statusOptions={ATTENDEE_STATUS_FILTERS.map((s) => ({ value: s, label: ATTENDEE_STATUS_LABELS[s] }))}
+        statusOptions={ATTENDEE_STATUS_FILTERS.map((s) => ({
+          value: s,
+          label: ATTENDEE_STATUS_LABELS[s]
+        }))}
         sortOptions={ATTENDEE_SORTS.map((s) => ({ value: s, label: ATTENDEE_SORT_LABELS[s] }))}
       />
 
@@ -112,7 +115,10 @@ export function AttendeeList({
           return (
             <Link
               key={s}
-              href={hrefWith(basePath, current, { durum: s === 'all' ? undefined : s, sayfa: undefined })}
+              href={hrefWith(basePath, current, {
+                durum: s === 'all' ? undefined : s,
+                sayfa: undefined
+              })}
               aria-current={active ? 'page' : undefined}
               className={cn(
                 'inline-flex min-h-11 shrink-0 items-center rounded-full border px-4 text-sm transition-colors',
@@ -128,15 +134,15 @@ export function AttendeeList({
       </nav>
 
       <p className="text-sm text-muted-foreground" role="status">
-        {total === 0
-          ? 'Kayıt yok'
-          : `${from}–${to} / ${total.toLocaleString('tr-TR')} kayıt`}
+        {total === 0 ? 'Kayıt yok' : `${from}–${to} / ${total.toLocaleString('tr-TR')} kayıt`}
         {query.q ? ` · “${query.q}” araması` : ''}
       </p>
 
       {rows.length === 0 ? (
         <div className="rounded-lg border bg-card p-8 text-center text-sm text-muted-foreground">
-          {query.q || query.status !== 'all' ? 'Bu filtreye uyan katılımcı bulunamadı.' : emptyMessage}
+          {query.q || query.status !== 'all'
+            ? 'Bu filtreye uyan katılımcı bulunamadı.'
+            : emptyMessage}
         </div>
       ) : (
         <>
@@ -145,20 +151,41 @@ export function AttendeeList({
             <table className="w-full text-sm">
               <thead className="border-b bg-muted text-left">
                 <tr>
-                  <th scope="col" className="p-3 font-medium">Katılımcı</th>
-                  {showEvent && <th scope="col" className="p-3 font-medium">Etkinlik</th>}
-                  <th scope="col" className="p-3 font-medium">Bilet türü</th>
-                  <th scope="col" className="p-3 font-medium">Sipariş</th>
-                  <th scope="col" className="p-3 font-medium">Durum</th>
-                  <th scope="col" className="p-3 font-medium">Giriş</th>
-                  <th scope="col" className="p-3 font-medium">Satın alma</th>
-                  <th scope="col" className="p-3 text-right font-medium">İşlemler</th>
+                  <th scope="col" className="p-3 font-medium">
+                    Katılımcı
+                  </th>
+                  {showEvent && (
+                    <th scope="col" className="p-3 font-medium">
+                      Etkinlik
+                    </th>
+                  )}
+                  <th scope="col" className="p-3 font-medium">
+                    Bilet türü
+                  </th>
+                  <th scope="col" className="p-3 font-medium">
+                    Sipariş
+                  </th>
+                  <th scope="col" className="p-3 font-medium">
+                    Durum
+                  </th>
+                  <th scope="col" className="p-3 font-medium">
+                    Giriş
+                  </th>
+                  <th scope="col" className="p-3 font-medium">
+                    Satın alma
+                  </th>
+                  <th scope="col" className="p-3 text-right font-medium">
+                    İşlemler
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((row) => {
                   const badge = STATUS_BADGE[row.status];
-                  const seat = extractSeatUnitId({ seatUnitId: row.seatUnitId, attendeeName: row.attendeeNameRaw });
+                  const seat = extractSeatUnitId({
+                    seatUnitId: row.seatUnitId,
+                    attendeeName: row.attendeeNameRaw
+                  });
                   return (
                     <tr key={row.id} className="border-b last:border-0">
                       <td className="p-3">
@@ -177,7 +204,9 @@ export function AttendeeList({
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span>{ticketTypeLabel(row.ticketTypeName)}</span>
                           {row.isInvitation && (
-                            <Badge variant="secondary" className="text-[10px]">Davetiye</Badge>
+                            <Badge variant="secondary" className="text-[10px]">
+                              Davetiye
+                            </Badge>
                           )}
                         </div>
                       </td>
@@ -185,12 +214,21 @@ export function AttendeeList({
                       <td className="p-3">
                         <Badge variant={badge.variant}>{badge.label}</Badge>
                       </td>
-                      <td className="p-3"><CheckInCell row={row} /></td>
+                      <td className="p-3">
+                        <CheckInCell row={row} />
+                      </td>
                       <td className="whitespace-nowrap p-3 text-muted-foreground">
                         {formatDateTimeTr(row.purchasedAt)}
                       </td>
                       <td className="p-3 text-right">
-                        <OrganizerTicketActions ticketId={row.id} ticketCode={row.ticketCode} status={row.status} />
+                        <OrganizerTicketActions
+                          ticketId={row.id}
+                          ticketCode={row.ticketCode}
+                          status={row.status}
+                          canResend={
+                            !row.isPrint && (row.status === 'VALID' || row.status === 'USED')
+                          }
+                        />
                       </td>
                     </tr>
                   );
@@ -208,14 +246,21 @@ export function AttendeeList({
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="truncate font-medium text-foreground">{row.name}</p>
-                      <p className="truncate font-mono text-xs text-muted-foreground">{row.ticketCode}</p>
+                      <p className="truncate font-mono text-xs text-muted-foreground">
+                        {row.ticketCode}
+                      </p>
                     </div>
-                    <Badge variant={badge.variant} className="shrink-0">{badge.label}</Badge>
+                    <Badge variant={badge.variant} className="shrink-0">
+                      {badge.label}
+                    </Badge>
                   </div>
                   <dl className="mt-3 grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
                     <div className="min-w-0">
                       <dt className="text-muted-foreground">Bilet türü</dt>
-                      <dd className="truncate">{ticketTypeLabel(row.ticketTypeName)}{row.isInvitation ? ' · Davetiye' : ''}</dd>
+                      <dd className="truncate">
+                        {ticketTypeLabel(row.ticketTypeName)}
+                        {row.isInvitation ? ' · Davetiye' : ''}
+                      </dd>
                     </div>
                     <div>
                       <dt className="text-muted-foreground">Sipariş</dt>
@@ -223,7 +268,9 @@ export function AttendeeList({
                     </div>
                     <div>
                       <dt className="text-muted-foreground">Giriş</dt>
-                      <dd><CheckInCell row={row} /></dd>
+                      <dd>
+                        <CheckInCell row={row} />
+                      </dd>
                     </div>
                     <div>
                       <dt className="text-muted-foreground">Satın alma</dt>
@@ -237,7 +284,12 @@ export function AttendeeList({
                     )}
                   </dl>
                   <div className="mt-3 flex justify-end">
-                    <OrganizerTicketActions ticketId={row.id} ticketCode={row.ticketCode} status={row.status} />
+                    <OrganizerTicketActions
+                      ticketId={row.id}
+                      ticketCode={row.ticketCode}
+                      status={row.status}
+                      canResend={!row.isPrint && (row.status === 'VALID' || row.status === 'USED')}
+                    />
                   </div>
                 </li>
               );
