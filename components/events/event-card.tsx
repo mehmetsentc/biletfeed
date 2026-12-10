@@ -32,6 +32,8 @@ export interface EventCardProps {
   countryBadge?: string;
   isFavorite?: boolean;
   favoriteIcon?: 'heart' | 'star';
+  /** Favori durumu sunucuda değişince (ör. Favorilerim listesinden düşürmek için). */
+  onFavoriteChange?: (active: boolean) => void;
   /** Ekranın ilk görünen kartlarında görsel önceliği */
   priority?: boolean;
   /** Test/önizleme için sabit zaman */
@@ -86,6 +88,7 @@ export function EventCard({
   countryBadge,
   isFavorite = false,
   favoriteIcon = 'heart',
+  onFavoriteChange,
   priority = false,
   now
 }: EventCardProps) {
@@ -179,6 +182,7 @@ export function EventCard({
           className="absolute right-3 top-3 z-10"
           eventId={event.id}
           icon={favoriteIcon}
+          onActiveChange={onFavoriteChange}
           initialActive={isFavorite}
         />
       </article>
@@ -257,6 +261,7 @@ export function EventCard({
       <FavoriteButton
         className="absolute right-3 top-3 z-20 !bg-card/90 !text-foreground shadow-[var(--shadow-sm)] backdrop-blur-sm hover:!bg-card"
         icon={favoriteIcon}
+        onActiveChange={onFavoriteChange}
         eventId={event.id}
         initialActive={isFavorite}
       />

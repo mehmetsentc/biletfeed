@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useMemo, type ReactNode } from 'react';
-import { LogOut } from 'lucide-react';
+import { BookOpen, LogOut } from 'lucide-react';
 import { AccountThemeToggle } from '@/components/account/account-theme-toggle';
 import {
   getAccountMenuGroups,
@@ -65,6 +65,16 @@ export function AccountMenuList({
               )}
             />
           )}
+          {group.title && (
+            <p
+              className={cn(
+                'text-[11px] font-semibold uppercase tracking-wider text-muted-foreground',
+                isSidebar ? 'px-3 pb-1 pt-2' : 'px-4 pb-1 pt-2'
+              )}
+            >
+              {group.title}
+            </p>
+          )}
           {group.items
             .filter(
               (item) =>
@@ -82,6 +92,7 @@ export function AccountMenuList({
                   key={item.href}
                   href={href}
                   onClick={onNavigate}
+                  aria-current={active ? 'page' : undefined}
                   className={cn(
                     'flex items-center gap-3 text-sm font-medium transition-colors',
                     isSidebar
@@ -118,9 +129,18 @@ export function AccountMenuList({
           isSidebar ? 'my-2' : 'my-1'
         )}
       />
+      <p
+        className={cn(
+          'text-[11px] font-semibold uppercase tracking-wider text-muted-foreground',
+          isSidebar ? 'px-3 pb-1 pt-2' : 'px-4 pb-1 pt-2'
+        )}
+      >
+        Yardım
+      </p>
       <Link
         href={yardimHref}
         onClick={onNavigate}
+        aria-current={yardimActive ? 'page' : undefined}
         className={cn(
           'flex items-center gap-3 text-sm font-medium transition-colors',
           isSidebar ? 'rounded-xl px-3 py-2.5' : 'px-4 py-2.5',
@@ -133,6 +153,17 @@ export function AccountMenuList({
       >
         <YardimIcon className="size-4 shrink-0" strokeWidth={1.75} />
         {accountYardimMenuItem.label}
+      </Link>
+      <Link
+        href={resolveMenuHref('/yardim', onRemoteHost)}
+        onClick={onNavigate}
+        className={cn(
+          'flex items-center gap-3 text-sm font-medium text-foreground transition-colors hover:bg-muted',
+          isSidebar ? 'rounded-xl px-3 py-2.5' : 'px-4 py-2.5'
+        )}
+      >
+        <BookOpen className="size-4 shrink-0" strokeWidth={1.75} />
+        Yardım Sayfaları
       </Link>
 
       {onSignOut && (

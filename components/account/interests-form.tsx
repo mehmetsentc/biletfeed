@@ -49,6 +49,9 @@ export function InterestsForm({
         title="İlgi Alanları"
         description="Kişiselleştirilmiş etkinlik önerileri almak için ilgi alanlarınızı seçin."
       />
+      <p role="note" className="rounded-xl bg-[var(--bf-info-soft)] px-4 py-3 text-sm text-[var(--bf-info-text)]">
+        İlgi alanı kaydı henüz hesabınıza bağlanmadı: seçimleriniz şu an saklanmıyor ve önerileri değiştirmiyor.
+      </p>
 
       <div className="space-y-8">
         {categories.map((category) => (
@@ -124,12 +127,8 @@ export function InterestsForm({
               Atla
             </Button>
           )}
-          <Button
-            onClick={handleSave}
-            disabled={selected.length === 0}
-            className="bg-[#1a1d23] text-white hover:bg-[#1a1d23]/90"
-          >
-            Kaydet ({selected.length})
+          <Button onClick={handleSave} className="min-h-11">
+            {onComplete ? 'Devam et' : 'Profile dön'}
           </Button>
         </div>
       </div>

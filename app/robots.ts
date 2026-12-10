@@ -16,6 +16,8 @@ export default function robots(): MetadataRoute.Robots {
     '/odeme/',
     '/profil',
     '/biletlerim',
+    '/siparislerim',
+    '/takip-ettiklerim',
     '/favorilerim',
     '/ilgi-alanlari',
     '/bildirimler'

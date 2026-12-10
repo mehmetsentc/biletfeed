@@ -2,13 +2,7 @@
 
 import { useCallback, useState } from 'react';
 import Link from 'next/link';
-import {
-  Calendar,
-  Download,
-  Share2,
-  Printer,
-  Wallet
-} from 'lucide-react';
+import { Calendar, Download, FileImage, Printer, Wallet } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   buildGoogleCalendarUrl,
@@ -26,8 +20,10 @@ interface TicketActionsProps {
   endDate: string;
   venue: string;
   city: string;
-  /** Apple / Google Wallet aktif mi (WALLET_ENABLED=true) */
+  /** Apple / Google Wallet aktif mi (WALLET_ENABLED=true). Kapalıyken düğme gösterilmez. */
   walletEnabled?: boolean;
+  /** Bilet girişte kullanılabilir mi (indirme önerisi metni için) */
+  usable?: boolean;
 }
 
 export function TicketActions({
@@ -39,10 +35,11 @@ export function TicketActions({
   endDate,
   venue,
   city,
-  walletEnabled = false
+  walletEnabled = false,
+  usable = true
 }: TicketActionsProps) {
-  const [sharing, setSharing] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
   const [walletMsg, setWalletMsg] = useState<string | null>(null);
 
   async function addToWallet(platform: 'apple' | 'google') {
@@ -75,17 +72,12 @@ export function TicketActions({
     description: `BiletFeed bilet: ${ticketCode}`
   };
 
-  const googleUrl = buildGoogleCalendarUrl(calendarInput);
-  const outlookUrl = buildOutlookCalendarUrl(calendarInput);
-  const yahooUrl = buildYahooCalendarUrl(calendarInput);
-  const icsUrl = buildIcsDataUrl(calendarInput);
-
   const downloadPdf = useCallback(async () => {
     setDownloading(true);
+    setDownloadError(null);
     try {
-      const res = await fetch(`/api/tickets/${ticketId}/pdf`);
+      const res = await fetch(`/api/tickets/${ticketId}/pdf`, { credentials: 'include' });
       if (!res.ok) throw new Error('PDF indirilemedi');
-
       const blob = await res.blob();
       const objectUrl = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -96,114 +88,92 @@ export function TicketActions({
       link.click();
       URL.revokeObjectURL(objectUrl);
     } catch {
-      window.alert('Bilet PDF indirilemedi. Lütfen tekrar deneyin.');
+      setDownloadError('Bilet PDF indirilemedi. Bağlantınızı kontrol edip tekrar deneyin.');
     } finally {
       setDownloading(false);
     }
   }, [ticketCode, ticketId]);
 
-  const shareTicket = useCallback(async () => {
-    setSharing(true);
-    try {
-      const url = `${window.location.origin}/biletlerim/${ticketId}`;
-      if (navigator.share) {
-        await navigator.share({ title: eventTitle, text: `Biletim: ${ticketCode}`, url });
-      } else {
-        await navigator.clipboard.writeText(url);
-      }
-    } finally {
-      setSharing(false);
-    }
-  }, [eventTitle, ticketCode, ticketId]);
-
   return (
-    <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <Button
-          variant="outline"
-          className="gap-2"
-          disabled={!walletEnabled}
-          title={
-            walletEnabled
-              ? undefined
-              : 'Apple Wallet entegrasyonu yakında — QR biletiniz geçerlidir'
-          }
-          onClick={() => void addToWallet('apple')}
-        >
-          <Wallet className="size-4" />
-          Apple Wallet
-          {!walletEnabled && (
-            <span className="text-[10px] font-normal text-muted-foreground">(yakında)</span>
-          )}
-        </Button>
-        <Button
-          variant="outline"
-          className="gap-2"
-          disabled={!walletEnabled}
-          title={
-            walletEnabled
-              ? undefined
-              : 'Google Wallet entegrasyonu yakında — QR biletiniz geçerlidir'
-          }
-          onClick={() => void addToWallet('google')}
-        >
-          <Wallet className="size-4" />
-          Google Wallet
-          {!walletEnabled && (
-            <span className="text-[10px] font-normal text-muted-foreground">(yakında)</span>
-          )}
-        </Button>
-      </div>
-      {!walletEnabled && (
-        <p className="text-xs text-muted-foreground">
-          Cüzdan desteği yakında. Biletinizi PDF indirerek veya QR kodu göstererek
-          kullanabilirsiniz.
+    <div className="space-y-4">
+      <section className="rounded-[var(--radius-card)] border border-border bg-card p-4">
+        <h2 className="text-sm font-semibold">Çevrimdışı erişim</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {usable
+            ? 'Girişte internet zayıf olabilir. Biletinizi PDF veya görsel olarak cihazınıza kaydedin. Kaydedilen dosya biletin hâlâ geçerli olduğunu garanti etmez; son kontrol girişte yapılır.'
+            : 'Bu bilet girişte kullanılamaz; kayıtlarınız için indirebilirsiniz.'}
         </p>
-      )}
-      {walletMsg && (
-        <p className="text-xs text-muted-foreground">{walletMsg}</p>
-      )}
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-        <Button
-          className="gap-2"
-          disabled={downloading}
-          onClick={() => void downloadPdf()}
-        >
-          <Download className="size-4" />
-          {downloading ? 'İndiriliyor…' : 'Bilet İndir'}
-        </Button>
-        {printUrl && (
-          <Button variant="outline" className="gap-2" asChild>
-            <Link href={printUrl} target="_blank">
-              <Printer className="size-4" />
-              Yazdır
-            </Link>
+        <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+          <Button className="min-h-11 gap-2" disabled={downloading} onClick={() => void downloadPdf()}>
+            <Download className="size-4" aria-hidden />
+            {downloading ? 'İndiriliyor…' : 'PDF indir'}
           </Button>
+          <Button variant="outline" className="min-h-11 gap-2" asChild>
+            <a href={`/api/tickets/${ticketId}/image`} download>
+              <FileImage className="size-4" aria-hidden />
+              Görsel indir
+            </a>
+          </Button>
+          {printUrl && (
+            <Button variant="outline" className="min-h-11 gap-2" asChild>
+              <Link href={printUrl} target="_blank" rel="noopener noreferrer">
+                <Printer className="size-4" aria-hidden />
+                Yazdır
+              </Link>
+            </Button>
+          )}
+        </div>
+        {downloadError && (
+          <p role="alert" className="mt-2 text-sm text-[var(--danger-text)]">
+            {downloadError}
+          </p>
         )}
-        <Button variant="outline" className="gap-2" disabled={sharing} onClick={() => void shareTicket()}>
-          <Share2 className="size-4" />
-          Paylaş
-        </Button>
-        <Button variant="outline" className="gap-2" asChild>
-          <a href={googleUrl} target="_blank" rel="noopener noreferrer">
-            <Calendar className="size-4" />
-            Takvim
+      </section>
+
+      <section className="rounded-[var(--radius-card)] border border-border bg-card p-4">
+        <h2 className="flex items-center gap-2 text-sm font-semibold">
+          <Calendar className="size-4" aria-hidden />
+          Takvime ekle
+        </h2>
+        <div className="mt-3 flex flex-wrap gap-2 text-sm">
+          {[
+            { href: buildGoogleCalendarUrl(calendarInput), label: 'Google' },
+            { href: buildOutlookCalendarUrl(calendarInput), label: 'Outlook' },
+            { href: buildYahooCalendarUrl(calendarInput), label: 'Yahoo' }
+          ].map((c) => (
+            <a
+              key={c.label}
+              href={c.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-10 items-center rounded-full border border-border px-4 font-medium hover:bg-[var(--bf-muted-surface)]"
+            >
+              {c.label}
+            </a>
+          ))}
+          <a
+            href={buildIcsDataUrl(calendarInput)}
+            download={`${eventTitle}.ics`}
+            className="inline-flex min-h-10 items-center rounded-full border border-border px-4 font-medium hover:bg-[var(--bf-muted-surface)]"
+          >
+            Apple Takvim (.ics)
           </a>
-        </Button>
-      </div>
-      <div className="flex flex-wrap gap-2 text-xs">
-        <a href={icsUrl} download={`${eventTitle}.ics`} className="text-[var(--bf-accent-ink)] hover:underline">
-          Apple Calendar (.ics)
-        </a>
-        <span className="text-muted-foreground">·</span>
-        <a href={outlookUrl} target="_blank" rel="noopener noreferrer" className="text-[var(--bf-accent-ink)] hover:underline">
-          Outlook
-        </a>
-        <span className="text-muted-foreground">·</span>
-        <a href={yahooUrl} target="_blank" rel="noopener noreferrer" className="text-[var(--bf-accent-ink)] hover:underline">
-          Yahoo
-        </a>
-      </div>
+        </div>
+      </section>
+
+      {walletEnabled && (
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="outline" className="gap-2" onClick={() => void addToWallet('apple')}>
+            <Wallet className="size-4" aria-hidden />
+            Apple Wallet
+          </Button>
+          <Button variant="outline" className="gap-2" onClick={() => void addToWallet('google')}>
+            <Wallet className="size-4" aria-hidden />
+            Google Wallet
+          </Button>
+          {walletMsg && <p className="col-span-2 text-xs text-muted-foreground">{walletMsg}</p>}
+        </div>
+      )}
     </div>
   );
 }

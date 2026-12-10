@@ -48,6 +48,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   return new NextResponse(svg, {
     headers: {
       'Content-Type': 'image/svg+xml; charset=utf-8',
+      'Cache-Control': 'private, no-store',
       'Content-Disposition': `attachment; filename="bilet-${ticket.code}.svg"`
     }
   });

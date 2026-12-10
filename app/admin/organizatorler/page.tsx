@@ -126,11 +126,11 @@ export default async function AdminOrganizatorsPage({ searchParams }: { searchPa
                     <AdminTd>
                       <div className="flex items-center gap-3">
                         <Logo src={o.logo} name={o.name} />
-                        <div className="min-w-0">
-                          <Link href={adminHref(`/organizatorler/${o.id}`)} className="line-clamp-1 font-semibold text-foreground hover:underline">
+                        <div className="min-w-[10rem] max-w-[16rem]">
+                          <Link href={adminHref(`/organizatorler/${o.id}`)} className="line-clamp-2 font-semibold text-foreground hover:underline">
                             {o.name}
                           </Link>
-                          <p className="text-xs text-muted-foreground">{o.slug}</p>
+                          <p className="truncate text-xs text-muted-foreground">{o.slug}</p>
                         </div>
                       </div>
                     </AdminTd>

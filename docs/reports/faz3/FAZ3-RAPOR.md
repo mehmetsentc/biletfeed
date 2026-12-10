@@ -153,8 +153,9 @@ Koyu tema: dashboard, İşlem Merkezi, etkinlikler, sistem durumu (masaüstü) +
 | Kontrol | Sonuç |
 |---|---|
 | `npx tsc --noEmit` | temiz |
-| `npm test` | 113 dosya geçti, 6 atlandı · **746 test geçti, 59 atlandı** |
-| Atlanan 59 test | DB entegrasyon testleri; birim koşusunda atlanır. FAZ 2 kapanışında yerel PostgreSQL üzerinde **59/59 geçti**; FAZ 3 DB şemasına dokunmadığı için yeniden koşturulmadı. |
+| `npm test` (birim) | 117 dosya geçti, 6 atlandı · **761 test geçti, 0 başarısız, 59 atlandı** |
+| Atlanan 59 test | DB entegrasyon testleri; birim koşusunda bilerek atlanır (başarılı sayılmaz) |
+| DB entegrasyon (izole yerel PostgreSQL 16, `localhost:55432/biletfeed_test`, şema `prisma db push` ile güncel koddan) | **6 dosya, 59/59 geçti, 0 atlandı.** Production veya paylaşılan staging verisi kullanılmadı |
 | `SKIP_MIGRATE=true npx next build` | EXIT=0, admin route'larının tamamı derlendi |
 | Staging dağıtımları | 8 dağıtımın hepsi READY; her birinde `prisma/migrations` farkı **0** |
 | Staging runtime hataları (son 1 saat, admin route'ları) | yok |
@@ -211,20 +212,54 @@ Sentetik hesap `faz3-admin@example.com` (kullanıcı tarafından açıldı; paro
 2. **Görünen ad sızıntısı:** ad girilmeden açılan hesaplarda görünen ad e-postanın yerel kısmı; maskeli e-postayı ele veriyordu. `maskDisplayName` eklendi (testli), kullanıcı ve organizatör listelerinde süper admin dışına uygulanıyor.
 3. **Kontrol Merkezi kartları:** satış/sipariş sayıları `orders.view`, kapı okutması `tickets.view`, kullanıcı sayıları `users.view`, destek sayısı yalnız süper admin ile gösteriliyor; "Onay bekleyen" bağlantısı `events.approve` istiyor.
 
-Ekran görüntüleri: `screenshots/12-kismi-admin-dashboard-*`, `13-kismi-admin-organizatorler-*`, `14-kismi-admin-kullanicilar-*`.
+Ekran görüntüleri: `screenshots/12-kismi-admin-dashboard-*`, `13-kismi-admin-organizatorler-*`, `14-kismi-admin-kullanicilar-*`, `organizatorler-liste-saltokunur-dark-1440.png`, `organizator-detay-saltokunur-dark-1440.png`, `organizatorler-mobil-320.jpg`.
 
-Not: kullanıcı aramasında e-posta ile arama sunucuda çalışmaya devam ediyor; yetkili bir admin bir adresin kayıtlı olup olmadığını arayarak görebilir (sonuç maskeli). `users.view` kapsamında kabul edildi; daraltılması istenirse ayrı karar.
+Not: e-postayla kullanıcı araması final turda `users.manage` / süper admin ile sınırlandı (§13).
 
-## 13. Kalan eksikler
+## 13. FAZ 3 final tamamlama turu
 
-1. **Test admin hesabı** — `faz3-admin@example.com` staging'de admin olarak duruyor; istenirse yetkisi geri alınır.
-2. **Yetki uyumsuzlukları (§1 #13)** — `islemler` sayfa/API ve muhasebe `view`/`manage` farkı. Yetki modeli değişikliği olduğu için bekletildi.
-3. **Eski ekranların yeni tablo altyapısına taşınması** — organizatörler, siparişler, biletler, muhasebe, feed, mekânlar yeni kabukta çalışıyor ama iç tasarımları ve mobil tabloları eski. Muhasebe ve siparişler finans bekleme modunda olduğu için yalnız görsel taşıma yapılabilir.
-4. **`islemler` / `siparisler` tekrarı (§1 #14)** — birleştirilmedi.
-5. **Lighthouse** — oturum gerektirdiği için ölçülmedi.
-6. **Gerçek cihaz testi** — yalnız emülasyon.
-7. **Büyüme ve Pazarlama grubu** — gerçek arka ucu olan modül olmadığı için menüye eklenmedi (yalnız Bannerlar İçerik Yönetimi altında).
-8. 390/430 px için ayrı ekran görüntüsü alınmadı.
+### Yapılanlar
+- **Ortak tablo altyapısı** (`components/admin/control-center/data-table.tsx`): tablo, mobil kart listesi, hata/yükleme durumu, sekmeler. Sayfa başına ayrı tablo yazılmadı.
+- **Organizatörler**: sunucu taraflı liste (arama, durum, doğrulama, sıralama, sayfalama); logo, ad, doğrulama, hesap durumu, etkinlik / aktif etkinlik sayısı, başvuru tarihi, şirket bilgisi. **Detay**: Genel Bakış, Profil, Etkinlikler, Şirket Bilgileri, Ekip ve Yetkiler (kapı kodları; kod değeri gösterilmez), Finansal Özet (`accounting.view`), İşlem Geçmişi. PII yalnız `organizers.manage` ile; IBAN her zaman maskeli.
+- **Siparişler + İşlemler**: tek Sipariş Merkezi; "Ödeme işlemleri" sekmesi. `/admin/islemler` korunuyor ve sekmeye yönleniyor. İade düğmesi yalnız `orders.refund`.
+- **Biletler**: güvenli DTO; QR doğrulama anahtarı artık hiç gönderilmiyor; e-posta / QR ile arama yalnız `tickets.manage` veya süper admin.
+- **Kullanıcılar**: e-postayla hesap varlığı sorgusu yalnız `users.manage` veya süper admin.
+- **Muhasebe**: salt okunur görünüm (`accounting.view`), eylem ve dışa aktarma yalnız `accounting.manage`; sayfa açılışındaki arşivleme yazması yalnız yönetim yetkisiyle. Terimler: Planlı hakediş, İptal edilmiş işlem, Ödendi işaretli. Hesaplama mantığına dokunulmadı.
+- **Kategoriler / Şehirler / Mekânlar**: yeni tasarım; slug mevcut kayıtta düzenlenemiyor. Mekân düzenleme API'si olmadığı için mekânlar salt okunur.
+- **Kalan ekranlar**: bannerlar, ayarlar, iade incelemeleri, feed (liste, yeni, düzenle, kaynaklar), yöneticiler, analitik, muhasebe alt sayfaları, etkinlik onayı ortak başlıkta; onay ekranı tablo + mobil kart. 14 bileşende 150 sabit palet sınıfı merkezi renk değişkenlerine taşındı.
+- **Feed**: işlevler aynı; otomatik yayın durumu artık mevcut politikadan okunuyor (`resolveAutoPublishPolicy`). Koruma kaldırılmadı, toplu yayın / yayından kaldırma eklenmedi.
+- **Yetki matrisi**: [`YETKI-MATRISI.md`](YETKI-MATRISI.md).
+
+### Rol bazlı staging denemesi (dağıtım `dpl_jMmmu7Uy3vVEYoEgPHV4byW8rVdb`, READY, migration farkı 0)
+
+Aynı sentetik hesap (`faz3-admin@example.com`) yalnız staging Neon dalında rolü değiştirilerek denendi; parola girilmedi, hesaba hiçbir aşamada `*.manage` veya süper admin verilmedi.
+
+| Profil | Sayfa (doğrudan URL) | API okuma | Yazma / CSV | Hassas veri |
+|---|---|---|---|---|
+| Oturumsuz | 401 | 401 | 401 | — |
+| Normal kullanıcı (`ROLE_USER`) | `/giris?error=admin_required` | 403 | 403 | — |
+| Organizatör (`ROLE_ORGANIZER`) | `/giris?error=admin_required` | 403 | 403 | — |
+| Kısmi admin (dashboard, users/organizers/events.view) | 9 yetkisiz ekran `/admin?error=forbidden`; organizatör listesi + 7 detay sekmesi açılıyor, eylem yok | tickets/orders 403 | organizers PATCH, categories/cities POST, CSV 403 | tam e-posta 0; e-posta araması "yetkiniz yok" |
+| Salt okunur finans/satış admini (dashboard, orders/tickets/accounting/transactions.view) | muhasebe 5 sekme salt okunur; siparişler + ödeme sekmesi; islemler → siparişler; organizatör/kullanıcı forbidden | orders 200 (e-posta maskeli, sağlayıcı ref. yok); tickets 200 (`scope: basic`, QR anahtarı yok, e-posta araması 0 sonuç) | export, gider, hakediş ödendi, iade, bilet işlemi, iade talepleri **403** | tam e-posta 0 |
+| Süper admin | **bu turda denenmedi**: test hesabına süper admin vermek yetki genişletmesi olur. Süper admin davranışı birim testleri ve önceki turlarla sınırlı | | | |
+
+Mobil: organizatör listesi ve detayı 320 px'te yatay sayfa taşması yok (`scrollWidth = 320`). Bulunan tek görsel sorun (organizatör adının tabloda birkaç harfe kesilmesi) düzeltildi.
+
+### Test hesabı kapatma
+`faz3-admin@example.com` (yalnız staging): `sessions_valid_after = now()` ile tüm oturumları iptal edildi (doğrulama: `/api/auth/me` → 401); rol `ROLE_USER`, admin yetkileri boş. "Kalsın" talimatı gereği silinmedi; kanıt ve sentetik kayıtlar duruyor. Production hesaplarına dokunulmadı.
+
+### Ölçülemeyenler (gerçek neden)
+- **Lighthouse (oturumlu)**: ölçülmedi. Admin sayfaları uygulama oturum çerezi ister; Lighthouse'a çerez vermek oturum değerini komut satırına/rapora taşımak demek ve yasak. Test hesabı da kapatıldı. Admin sayfaları herkese açılmadı.
+- **Süper admin pozitif yolu ve `*.manage` yazma yolu**: yetki genişletmesi gerektirdiği için staging'de denenmedi.
+- **Tam genişlik taraması (375–1920, açık tema)**: bu turda yalnız 320 ve 1440 (koyu) yeniden alındı; önceki turların 375/768/1024/1280/1440/1920 görüntüleri `screenshots/` altında. Test oturumu kapatıldığı için yeni ekranların açık tema görüntüsü eksik.
+- **Gerçek cihaz**: yalnız emülasyon.
+
+## 13b. Kalan karar maddeleri
+1. `transactions.view` yetkisinin geleceği (bkz. yetki matrisi, karar 1).
+2. Muhasebe için ayrı dışa aktarma yetkisi (karar 2).
+3. İade kuyruğunda tam IBAN (karar 3).
+4. Büyüme ve Pazarlama: gerçek arka ucu olan modül olmadığı için menü eklenmedi.
+5. Destek: admin için yanıt / durum değiştirme ucu yok; ekran salt okunur kaldı, sahte düğme eklenmedi.
 
 ## 14. PR / release
 

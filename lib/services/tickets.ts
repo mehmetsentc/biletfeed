@@ -1,3 +1,4 @@
+import { notificationCategory, notificationHref } from '@/lib/account/notification-view';
 import { prisma, isDatabaseConfigured, ensureDbConnection } from '@/lib/db/prisma';
 import { buildTicketQrPayload, verifyValidationToken } from '@/lib/tickets/sign';
 import {
@@ -198,7 +199,14 @@ export async function getTicketById(
 export { incrementTicketDownload } from '@/lib/services/ticket-validation';
 
 export async function getNotificationsByUser(firebaseUid: string) {
-  if (!isDatabaseConfigured()) return mockNotifications;
+  if (!isDatabaseConfigured()) {
+    return mockNotifications.map((n) => ({
+      ...n,
+      category: notificationCategory(n.type),
+      href: null as string | null,
+      createdAt: null as string | null
+    }));
+  }
 
   const user = await prisma.user.findFirst({
     where: { firebaseUid, deletedAt: null },
@@ -218,7 +226,10 @@ export async function getNotificationsByUser(firebaseUid: string) {
     body: n.body,
     time: formatRelativeTime(n.createdAt),
     read: n.read,
-    type: n.type
+    type: n.type,
+    category: notificationCategory(n.type),
+    href: notificationHref(n.type, n.data),
+    createdAt: n.createdAt.toISOString()
   }));
 }
 
