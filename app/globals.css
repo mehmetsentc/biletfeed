@@ -508,3 +508,18 @@
 html[data-consent] [data-cookie-banner] {
   display: none;
 }
+
+/*
+ * FAZ 6 — Mobil form yakınlaştırma koruması. iOS Safari 16px altı metin
+ * alanına odaklanınca sayfayı yakınlaştırır. Katmansız kural (Tailwind
+ * yardımcılarının önüne geçer) yalnız dar ekranda form kontrollerini 16px'e
+ * sabitler; masaüstü yoğunluğu (md:text-sm) korunur. Kullanıcı yakınlaştırması
+ * kapatılmaz (viewport'ta maximum-scale yok).
+ */
+@media (max-width: 767.98px) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']):not([type='color']):not([type='hidden']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
