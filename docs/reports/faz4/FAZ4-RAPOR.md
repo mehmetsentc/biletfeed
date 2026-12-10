@@ -138,7 +138,7 @@ Eksikler:
 - **`/profil`, Kişisel Bilgiler, Güvenlik, Destek görüntüleri alınamadı.** Bu sayfalar istemcide Firebase oturumu
   bekliyor ve yerel izole ortamda Firebase istemcisi yapılandırılmadı. Staging'de bir test hesabıyla girişi kullanıcının
   yapması gerekir; Claude parola girmez.
-- Mobil koyu ve masaüstü açık kombinasyonları çekilmedi. Tema token'ları FAZ 1'de doğrulanmıştı.
+- Mobil koyu ve masaüstü açık kombinasyonları kapanışta emulator ile çekildi (aşağıda).
 - Yerel görüntülerde başlıktaki ad "Misafir Kullanıcı" görünüyor (istemci Firebase yok); sunucu verisi doğru kullanıcıya ait.
 
 ## Değişmeyenler
@@ -151,8 +151,98 @@ Eksikler:
 - iCloud kaynaklı "X 2 / X 3" kopyaları dahil edilmedi.
 
 ## Açık riskler / karar bekleyenler
-1. Aktarım kabulünde token döndürme ve durum yeniden kontrolü yok; bekleyen aktarımı iptal API'si yok.
-2. Yazdırma URL'si token'ı sorgu dizesinde taşıyor.
-3. `getFavoriteEventsByFirebaseUid` hata durumunda boş liste döndürüyor (hata ile "favori yok" ayırt edilemiyor).
-4. İlgi alanlarının sunucu tarafı yok.
-5. FAZ 3'ten açık: `transactions.view`, muhasebe dışa aktarım yetkisi, tam IBAN görünürlüğü.
+Önceki sürümdeki beş açık risk aşağıdaki "Güvenlik kapanışı" bölümünde kapatıldı. Kalanlar:
+1. Lighthouse / axe çalıştırılamadı: yerelde kurulu değil ve yeni paket indirmek onay gerektiriyor.
+   Yerleşik tarayıcı taraması yapıldı (aşağıda).
+2. İlgi alanlarının kalıcı depolaması için migration gerekiyor. Ayrı iş olarak bekliyor; form kaldırıldı.
+3. Bekleyen aktarımın son kullanma süresi (7 gün) `createdAt`'ten hesaplanıyor; ayrı bir kolon yok.
+   Ayrı kolon migration gerektirir.
+
+---
+
+## FAZ 4 güvenlik kapanışı (2026-12-10)
+
+### Bilet aktarımı (`4b6574f`, `c118270`)
+Önce durum: kabulde token ve kod yenilenmiyordu. Kapıda manuel BF kodu ile eski sahip içeri girebiliyordu. Bilet ve etkinlik durumu yeniden kontrol edilmiyordu, satır kilidi de yoktu. Yapılanlar:
+
+- **Kabul tek transaction'da.** Aktarım ve bilet satırları `FOR UPDATE` ile kilitlenir. Ardından şunlar yeniden kontrol edilir:
+  - aktarım durumu ve süresi;
+  - alıcı e-postası ve kendine aktarım;
+  - biletin hâlâ gönderende olması;
+  - bilet VALID, girişi yok, davetiye değil, silinmemiş;
+  - etkinlik iptal edilmemiş, tamamlanmamış, bitmemiş.
+- **Kabulde yalnız o biletin** doğrulama token'ı (yeni nonce) ve bilet kodu yenilenir. İmza anahtarı değişmez, toplu rotasyon yok.
+- Güncelleme eski token'a koşullu yazılır; eşzamanlı okutma ya da ikinci kabul `count≠1` ile reddedilir.
+- **Kapı tarafı:** giriş talebi token koşullu. Aktarım okutmayla yarışırsa yalnız biri başarılı olur.
+- **Sipariş, kapasite ve aktarım geçmişi** değişmez.
+- **İptal:** `POST /api/tickets/transfers/{id}/cancel`.
+  - Yalnız gönderen ve hâlâ sahip olan iptal edebilir; alıcı 403 alır.
+  - Tamamlanmış aktarım geri alınamaz (409). İptal edilmiş aktarım kabul edilemez.
+  - Tekrarlanan iptal no-op'tur.
+  - Bilet detayında onay diyaloğuyla sunulur.
+- **Testler:** gerçek PostgreSQL'de 13 entegrasyon testi, 15 senaryonun tamamını kapsar. Sonuç gerçek `validateTicketInput` okutma sonucundan okunur:
+  - eski QR, PDF ve manuel kod reddedilir; yeni QR kabul edilir;
+  - çift kabulde 1 başarı;
+  - kabul + iptal yarışında 1 başarı;
+  - okutma + kabul yarışı;
+  - bitmiş etkinlik;
+  - süresi dolmuş aktarım.
+
+### QR token ve yazdırma (`c84656d`, `6eb41b7`)
+- Yazdırma `/biletlerim/{id}/yazdir` adresine taşındı. Adreste token yok; sayfa oturum ve sahiplik ister, başkasına 404 döner.
+  - `noindex`, `referrer: no-referrer`, dinamik.
+  - QR sunucuda çizilir. A/B testi ham QR metninin istemci yüküne düştüğünü gösterdi; bu da kaldırıldı.
+- Eski e-posta bağlantıları (`/bilet/{kod}?token=`) çalışmaya devam ediyor. Kontrolsüz geçersiz kılma yapılmadı.
+- **Analitik:** `/bilet/`, `/davetiye/`, `/biletlerim/` ve `/eventjoy/` yolları site izleyicisine ve GA'ya gitmez. GA `page_location` alanından `token`, `id`, `code`, `inviteToken`, `oobCode` ve `apiKey` temizlenir.
+- `/bilet` ve yazdırma düzenlerinde `referrer: no-referrer` var.
+
+### Diğer kapanışlar
+- **Favoriler (`a65ffcb`):** sorgu hatası artık boş liste gibi görünmüyor. "Yüklenemedi" uyarısı (`role=alert`) ve güvenli "Tekrar dene" gösteriliyor.
+- **İlgi alanları (`6f14204`):** kalıcı depolaması yoktu.
+  - Çalışıyormuş gibi görünen form kaldırıldı.
+  - `/ilgi-alanlari` adresi `/profil`'e yönlenir. `/profil/ilgi-alanlari` dürüst bir bilgi sayfası oldu.
+  - Migration ihtiyacı ayrı iş olarak kaydedildi.
+- **FAZ 3 yetkileri (`7855ef5`):** ayrıntılar `docs/reports/faz3/YETKI-MATRISI.md` içinde.
+  - `transactions.view` kullanımdan kalktı; `/admin/islemler` artık `orders.view` istiyor.
+  - CSV dışa aktarma `accounting.manage` istiyor ve yanıtlar `no-store`.
+  - Tam IBAN yalnız yeni `finance.iban.view` yetkisiyle görünüyor; aynı kural API, panel, liste, detay ve CSV'de geçerli.
+  - Hiçbir kullanıcının erişimi genişlemedi.
+- **Oturum iptali saat dilimi hatası (`2c39bd0`):** emulator testinde bulundu.
+  - "Tüm cihazlardan çıkış" kesmesi ham SQL'de veritabanı oturumunun saat dilimine göre yazılıyordu. Europe/Istanbul oturumlu yerel PG'de kesme 3 saat ileri kaydı ve kullanıcı giriş yapamadı.
+  - Production Neon UTC olduğundan orada beklenmez; yine de değer açıkça UTC'ye çevriliyor.
+  - Üç saat diliminde entegrasyon testi eklendi.
+- **Erişilebilirlik (`73f0549`):** hesap kabuğundaki ikinci `<main>` landmark'ı kaldırıldı.
+
+### A/B regresyonu — 65/65 PASS
+Önceki 56 kontrole 9 yeni kontrol eklendi:
+- yazdırma: sahip açar, başkası 404 alır, anonim girişe yönlenir;
+- detayda token taşıyan bağlantı yok;
+- iade edilmiş bilette belge yok;
+- alıcı iptal edemez;
+- kabulde token ve kod yenilenir;
+- tamamlanmış aktarım geri alınamaz;
+- ikinci kabul 409 döner.
+
+Çıktı `docs/reports/faz4/ab-sonuc-kapanis.txt` dosyasında. İlk çalıştırmada 7 kontrol FAIL verdi:
+- **6 kontrol:** yerel ortamda `TICKET_SECRET_KEY` tanımlı değildi; kabul kapalı-güvenli olarak 500 döndü. README güncellendi.
+- **1 kontrol:** ham QR metni istemci yüküne düşüyordu (gerçek bulgu, düzeltildi).
+
+### Ekran görüntüleri (izole Firebase Auth Emulator)
+Kurulum:
+- Ortam: `demo-biletfeed-auth` projesi (bulut bağlantısı yok), yerel PostgreSQL, port 3201.
+- Emulator bağlantı kodu GÖREV 08.2 dalından yalnız geçici bir scratch worktree'de uygulandı; bu dala commit edilmedi.
+- Bu oturumda üretilmiş sentetik hesapla giriş yapıldı.
+
+Eklenen görüntüler (`screenshots/`):
+- `mobil-koyu-{profil,bilgilerim,guvenlik,destek}.jpg`
+- `masaustu-acik-{profil,bilgilerim,guvenlik,destek}.jpg`
+
+Bu görüntüler, daha önce "Misafir Kullanıcı" görünen başlığı istemci Firebase oturumuyla gerçek adla gösteriyor.
+
+### Erişilebilirlik ve performans
+- Lighthouse ve axe-core yerelde yok. Kurulum yeni paket indirmeyi gerektirdiği için yapılmadı; **ölçüm yok, puan iddia edilmiyor.**
+- Yerleşik DOM taraması `/profil`, `/bilgilerim`, `/guvenlik` ve `/destek` sayfalarında 1280 px genişlikte çalıştırıldı. Hepsinde:
+  - tek `h1`, `lang=tr`;
+  - adsız buton veya bağlantı yok, etiketsiz form alanı yok, `alt`'sız görsel yok;
+  - başlık seviyesi atlaması yok, yatay taşma yok.
+- Tek bulgu iç içe `main` landmark'ıydı; düzeltildi.

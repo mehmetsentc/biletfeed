@@ -1,0 +1,67 @@
+PASS  anonim /profil → giriş yönlendirmesi  — 307
+PASS  anonim /biletlerim → giriş yönlendirmesi  — 307
+PASS  anonim /biletlerim/9dc6f9c7-e9eb-42ef-b468-267003883004 → giriş yönlendirmesi  — 307
+PASS  anonim /siparislerim → giriş yönlendirmesi  — 307
+PASS  anonim /favorilerim → giriş yönlendirmesi  — 307
+PASS  anonim /takip-ettiklerim → giriş yönlendirmesi  — 307
+PASS  anonim /bildirimler → giriş yönlendirmesi  — 307
+PASS  anonim /profil/destek → giriş yönlendirmesi  — 307
+PASS  anonim API /api/notifications → 401/403  — 401
+PASS  anonim API /api/tickets/9dc6f9c7-e9eb-42ef-b468-267003883004/image → 401/403  — 401
+PASS  anonim API /api/tickets/9dc6f9c7-e9eb-42ef-b468-267003883004/pdf → 401/403  — 401
+PASS  anonim API /api/favorites → 401/403  — 401
+PASS  anonim API /api/follows → 401/403  — 401
+PASS  A kendi bilet detayını görür  — 200
+PASS  A bilet detayı noindex
+PASS  A bilet detayı paylaşımlı önbelleğe kapalı  — private, no-cache, no-store, max-age=0, must-revalidate
+PASS  A, B biletini URL ile göremez  — 404
+PASS  A, B bilet görselini indiremez  — 404
+PASS  A, B bilet PDF’ini indiremez  — 404
+PASS  A kendi bilet görselini indirir (private/no-store)  — 200 private, no-store
+PASS  A kendi bilet PDF’ini indirir  — 200 private, no-store
+PASS  Biletlerim listesi 200
+PASS  Liste HTML’inde hiçbir validationToken yok
+PASS  Liste B’nin etkinliğini içermez
+PASS  İade edilmiş bilet detayında token yok ve giriş QR’ı yok  — 200
+PASS  Kullanılmış bilet detayında token yok ve giriş QR’ı yok  — 200
+PASS  iade bilet PDF giriş belgesi üretmez  — 409
+PASS  iade bilet görseli giriş belgesi üretmez  — 409
+PASS  kullanılmış bilet PDF giriş belgesi üretmez  — 409
+PASS  kullanılmış bilet görseli giriş belgesi üretmez  — 409
+PASS  A siparişlerinde kendi siparişi var
+PASS  A siparişlerinde B siparişi yok
+PASS  Süresi dolmuş sipariş satış gibi görünmez
+PASS  Siparişler sayfası noindex
+PASS  A bildirimlerinde B bildirimi yok
+PASS  A, B bildirimini okundu yapamaz
+PASS  B API bildirimleri A’nınkini içermez
+PASS  B favorilerinde A favorisi yok
+PASS  A takip ettiklerinde organizatör görünür
+PASS  B takip listesi boş (A’nınki sızmaz)
+PASS  A profil merkezi A adını gösterir
+PASS  Profil merkezi paylaşımlı önbelleğe kapalı  — private, no-cache, no-store, max-age=0, must-revalidate
+PASS  Hesap değiştirme: aynı istemcide B, A verisini görmez
+PASS  Profil merkezi QR token içermez
+PASS  Destek talebi A adına kaydedilir  — 200
+PASS  A kendi biletini token'sız yazdırma sayfasında açar  — 200
+PASS  A, B biletinin yazdırma sayfasını açamaz  — 404
+PASS  anonim yazdırma → giriş yönlendirmesi  — 307
+PASS  Bilet detayında token taşıyan yazdırma bağlantısı yok  — 200
+PASS  İade edilmiş bilet yazdırma belgesi üretmez  — 307
+PASS  Alıcı (B) aktarımı iptal edemez  — 403
+PASS  A kendi gönderdiği aktarımı kabul edemez  — 403
+PASS  Kabul öncesi bilet hâlâ A’da ve "Aktarım bekliyor"
+PASS  B aktarımı kabul eder  — 200
+PASS  Kabulde bilet token'ı ve kodu yenilendi
+PASS  Tamamlanmış aktarım gönderen tarafından geri alınamaz  — 403
+PASS  Aynı aktarım ikinci kez kabul edilemez  — 409
+PASS  Aktarım sonrası A eski bileti göremez  — 404
+PASS  Aktarım sonrası A PDF indiremez  — 404
+PASS  B devraldığı bileti görür  — 200
+PASS  A tüm oturumları kapatır  — 200
+PASS  İptal sonrası A çerezi profil açamaz  — 307
+PASS  İptal sonrası A çerezi API’de 401  — 401
+PASS  İptal sonrası A PDF indiremez  — 401
+PASS  A’nın iptali B oturumunu etkilemez  — 200
+
+TOPLAM 65  PASS 65  FAIL 0
