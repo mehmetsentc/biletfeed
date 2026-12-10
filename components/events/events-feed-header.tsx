@@ -127,7 +127,7 @@ export function EventsFeedHeader({
           </div>
         </div>
 
-        <div className="relative mt-5" role="search">
+        <div className="relative mt-5 hidden md:block" role="search">
           <Search
             className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
             aria-hidden
