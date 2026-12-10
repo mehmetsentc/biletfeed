@@ -142,6 +142,8 @@ export const ADMIN_PERMISSION_GROUPS: AdminPermissionGroup[] = [
 /** Admin menü → gerekli yetki */
 export const ADMIN_NAV_PERMISSIONS: Record<string, AdminPermission> = {
   '/admin': 'dashboard',
+  '/admin/islem-merkezi': 'dashboard',
+  '/admin/sistem-durumu': 'settings.manage',
   '/admin/kullanicilar': 'users.view',
   '/admin/organizatorler': 'organizers.view',
   '/admin/etkinlikler': 'events.view',
@@ -237,6 +239,8 @@ export function resolveAdminPathPermission(pathname: string): AdminPermission | 
   if (pathname.startsWith('/admin/siparisler')) return 'orders.view';
   if (pathname.startsWith('/admin/iade-islemleri')) return 'orders.refund';
   if (pathname.startsWith('/admin/muhasebe')) return 'accounting.view';
+  // Feed alt sayfaları (yeni, düzenle, kaynaklar) önceden izinsiz açılabiliyordu
+  if (pathname.startsWith('/admin/feed')) return 'feed.view';
   return null;
 }
 
