@@ -29,7 +29,7 @@ export function MobileFooter() {
         ))}
       </div>
 
-      <p className="mt-6 text-xs text-white/45">
+      <p className="mt-6 text-xs text-white/65">
         © {year} {siteConfig.name}. Tüm hakları saklıdır.
       </p>
     </footer>
