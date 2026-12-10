@@ -196,7 +196,7 @@ export function adminBreadcrumbs(pathname: string | null | undefined): AdminBrea
   if (!active) return [{ label: 'Admin', href: '/admin' }];
   const group = ADMIN_NAV_GROUPS.find((g) => g.items.includes(active));
   const crumbs: AdminBreadcrumb[] = [];
-  if (group && active.href !== '/admin') crumbs.push({ label: group.label });
+  if (group && active.href !== '/admin' && group.label !== active.label) crumbs.push({ label: group.label });
   crumbs.push({ label: active.label, href: active.href });
   if (pathname && canonical(pathname) !== canonical(active.href)) {
     crumbs.push({ label: 'Detay' });
