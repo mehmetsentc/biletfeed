@@ -21,6 +21,7 @@ import { EventFilterSelect } from '@/components/organizator-panel/orders/event-f
 import { OrganizerOrderActions } from '@/components/organizator-panel/organizer-order-actions';
 import { redirectToPanel } from '@/lib/auth/panel-paths-server';
 import { formatSeatsLabel } from '@/lib/tickets/seat-label';
+import { EventWorkspaceNav } from '@/components/organizator-panel/event-workspace-nav';
 
 interface PageProps {
   searchParams: Promise<{ category?: string; eventId?: string }>;
@@ -85,6 +86,9 @@ export default async function OrganizatorOrdersPage({ searchParams }: PageProps)
 
   return (
     <div className="space-y-6">
+      {selectedEvent ? (
+        <EventWorkspaceNav eventId={selectedEvent.id} eventTitle={selectedEvent.title} active="orders" />
+      ) : null}
       {/* Header */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
