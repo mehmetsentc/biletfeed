@@ -40,3 +40,14 @@ describe('maskIban / maskPhone', () => {
     expect(maskPhone(null)).toBe('—');
   });
 });
+
+describe('ibanForViewer', () => {
+  it('yetki yoksa maskeli, yetki varsa tam IBAN', async () => {
+    const { ibanForViewer } = await import('./pii');
+    const iban = 'TR330006100519786457841326';
+    expect(ibanForViewer(iban, false)).not.toContain('0519786457');
+    expect(ibanForViewer(iban, false)).toMatch(/1326$/);
+    expect(ibanForViewer(iban, true)).toBe(iban);
+    expect(ibanForViewer(null, false)).toBeNull();
+  });
+});

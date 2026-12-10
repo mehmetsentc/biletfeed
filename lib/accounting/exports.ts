@@ -1,5 +1,6 @@
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { companyLegal } from '@/lib/config/company';
+import { ibanForViewer } from '@/lib/admin/pii';
 
 function csvEscape(value: string | number | null | undefined): string {
   const raw = value == null ? '' : String(value);
@@ -214,7 +215,10 @@ export async function buildBaBsCsv(range?: ExportDateRange): Promise<string> {
 }
 
 /** Hakediş / payout CSV */
-export async function buildPayoutsCsv(range?: ExportDateRange): Promise<string> {
+export async function buildPayoutsCsv(
+  range?: ExportDateRange,
+  opts: { fullIban?: boolean } = {}
+): Promise<string> {
   await ensureDbConnection();
 
   const createdAt =
@@ -266,7 +270,7 @@ export async function buildPayoutsCsv(range?: ExportDateRange): Promise<string> 
     p.scheduledAt ? dateTr(p.scheduledAt) : '',
     p.paidAt ? dateTr(p.paidAt) : '',
     p.paymentRef ?? '',
-    p.ibanSnapshot ?? '',
+    ibanForViewer(p.ibanSnapshot, opts.fullIban === true) ?? '',
     p.paidBy ?? '',
     dateTr(p.createdAt)
   ]);

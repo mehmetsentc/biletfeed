@@ -1,4 +1,5 @@
 import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
+import { hasAdminPermission } from '@/lib/auth/admin-permissions';
 import { AdminPageHeader } from '@/components/admin/control-center/ui';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -15,9 +16,11 @@ export default async function AdminAccountingOrganizerEventDetailPage({
 }: {
   params: Promise<{ organizerId: string; eventId: string }>;
 }) {
-  await enforceAdminPageAccess('/admin/muhasebe');
+  const access = await enforceAdminPageAccess('/admin/muhasebe');
   const { organizerId, eventId } = await params;
-  const detail = await getAccountingOrganizerEventDetail(organizerId, eventId);
+  const detail = await getAccountingOrganizerEventDetail(organizerId, eventId, {
+    fullIban: hasAdminPermission(access, 'finance.iban.view')
+  });
   if (!detail) notFound();
 
   return (

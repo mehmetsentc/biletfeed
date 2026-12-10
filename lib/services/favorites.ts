@@ -29,21 +29,18 @@ export async function getFavoriteEventsByFirebaseUid(
 ): Promise<MockEvent[]> {
   if (!isDatabaseConfigured()) return [];
 
-  try {
-    const userId = await resolveUserId(firebaseUid);
-    if (!userId) return [];
+  // Sorgu hatası yutulmaz: çağıran "favori yok" ile "yüklenemedi"yi ayırt eder.
+  const userId = await resolveUserId(firebaseUid);
+  if (!userId) return [];
 
-    const favorites = await prisma.favorite.findMany({
-      where: { userId, event: { deletedAt: null, status: 'published' } },
-      include: { event: { include: eventInclude } },
-      orderBy: { createdAt: 'desc' },
-      take: 100
-    });
+  const favorites = await prisma.favorite.findMany({
+    where: { userId, event: { deletedAt: null, status: 'published' } },
+    include: { event: { include: eventInclude } },
+    orderBy: { createdAt: 'desc' },
+    take: 100
+  });
 
-    return favorites.map((favorite) => toMockEvent(favorite.event));
-  } catch {
-    return [];
-  }
+  return favorites.map((favorite) => toMockEvent(favorite.event));
 }
 
 /**

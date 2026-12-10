@@ -37,6 +37,15 @@ export function maskIban(iban: string | null | undefined): string {
   return `${v.slice(0, 2)}•• •••• ${v.slice(-4)}`;
 }
 
+/**
+ * IBAN görünürlük kuralı (CSV, API, dashboard ve detayda aynı): tam IBAN
+ * yalnız `finance.iban.view` (süper admin dahil) ile; aksi hâlde maskeli.
+ */
+export function ibanForViewer(iban: string | null | undefined, canSeeFull: boolean): string | null {
+  if (iban == null || iban === '') return iban ?? null;
+  return canSeeFull ? iban : maskIban(iban);
+}
+
 /** Telefon: yalnız son 2 hane görünür. */
 export function maskPhone(phone: string | null | undefined): string {
   const d = (phone ?? '').replace(/\D/g, '');

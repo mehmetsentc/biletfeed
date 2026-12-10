@@ -21,6 +21,7 @@ import {
   summarizePayoutReviews
 } from '@/lib/accounting/payout-review';
 import type { Prisma } from '@prisma/client';
+import { ibanForViewer } from '@/lib/admin/pii';
 
 export async function getAccountingSummary() {
   await ensureDbConnection();
@@ -242,7 +243,7 @@ export async function getAccountingEmailDeliveries(limit = 50) {
   });
 }
 
-export async function getAccountingPayouts(limit = 50) {
+export async function getAccountingPayouts(limit = 50, opts: { fullIban?: boolean } = {}) {
   await ensureDbConnection();
   const rows = await prisma.organizerPayout.findMany({
     orderBy: { createdAt: 'desc' },
@@ -259,7 +260,11 @@ export async function getAccountingPayouts(limit = 50) {
       }
     }
   });
-  return rows.map((p) => ({ ...p, review: classifyPayoutRow(p) }));
+  return rows.map((p) => ({
+    ...p,
+    ibanSnapshot: ibanForViewer(p.ibanSnapshot, opts.fullIban === true),
+    review: classifyPayoutRow(p)
+  }));
 }
 
 function classifyPayoutRow(p: {
@@ -628,7 +633,11 @@ export async function getAccountingOrganizerDetail(organizerId: string) {
   };
 }
 
-export async function getAccountingOrganizerEventDetail(organizerId: string, eventId: string) {
+export async function getAccountingOrganizerEventDetail(
+  organizerId: string,
+  eventId: string,
+  opts: { fullIban?: boolean } = {}
+) {
   await ensureDbConnection();
 
   const event = await prisma.event.findFirst({
@@ -796,7 +805,7 @@ export async function getAccountingOrganizerEventDetail(organizerId: string, eve
       scheduledAt: row.scheduledAt,
       paidAt: row.paidAt,
       paymentRef: row.paymentRef,
-      ibanSnapshot: row.ibanSnapshot,
+      ibanSnapshot: ibanForViewer(row.ibanSnapshot, opts.fullIban === true),
       createdAt: row.createdAt
     })),
     reconciliations: reconciliations.map((row) => ({

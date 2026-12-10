@@ -3,7 +3,7 @@ import { notFound } from 'next/navigation';
 import { ArrowLeft, ExternalLink } from 'lucide-react';
 import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import { hasAdminPermission } from '@/lib/auth/admin-permissions';
-import { maskDisplayName, maskEmail, maskIban, maskPhone } from '@/lib/admin/pii';
+import { ibanForViewer, maskDisplayName, maskEmail, maskPhone } from '@/lib/admin/pii';
 import { getAdminOrganizerDetail } from '@/lib/services/admin-organizers';
 import { getDefaultCommissionRate } from '@/lib/services/platform-settings';
 import { formatCommissionRatePercent } from '@/lib/config/commission';
@@ -231,7 +231,7 @@ export default async function AdminOrganizerDetailPage({
                   <Field label="Hesap">{b.label} · {b.currency}</Field>
                   <Field label="Vergi dairesi">{b.taxOffice}</Field>
                   <Field label="Vergi no">{pii ? b.taxNumber : `•••${b.taxNumber.slice(-3)}`}</Field>
-                  <Field label="IBAN">{maskIban(b.iban)}</Field>
+                  <Field label="IBAN">{ibanForViewer(b.iban, hasAdminPermission(access, 'finance.iban.view'))}</Field>
                   <Field label="Hesap sahibi">{o.accountHolderName ? (pii ? o.accountHolderName : `${o.accountHolderName.slice(0, 1)}•••`) : '—'}</Field>
                   <div className="sm:col-span-2">
                     <Field label="Fatura adresi">{pii ? b.invoiceAddress : '•••'}</Field>

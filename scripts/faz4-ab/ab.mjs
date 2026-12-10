@@ -77,13 +77,28 @@ check('Profil merkezi QR token içermez', !leaksToken(pA.text, F.A.tokens));
 // 7) Destek
 r = await req('/api/support', { who: 'A', method: 'POST', body: { category: 'other', body: 'Sentetik destek talebi FAZ4' } });
 check('Destek talebi A adına kaydedilir', r.status === 200 && sql(`select count(*) from user_support_tickets t join users u on u.id=t.user_id where u.firebase_uid='faz4-a'`) !== '0', `${r.status}`);
+// 7b) Token'sız yazdırma
+r = await req(`/biletlerim/${F.A.t1}/yazdir`, { who: 'A' });
+{ const i = r.text.indexOf('token='); check('A kendi biletini token\'sız yazdırma sayfasında açar', r.status === 200 && i < 0, `${r.status}${i >= 0 ? ' bağlam: ' + JSON.stringify(r.text.slice(Math.max(0, i - 90), i + 6)) : ''}`); }
+r = await req(`/biletlerim/${F.B.t1}/yazdir`, { who: 'A' }); check('A, B biletinin yazdırma sayfasını açamaz', r.status === 404, `${r.status}`);
+r = await req(`/biletlerim/${F.A.t1}/yazdir`); check('anonim yazdırma → giriş yönlendirmesi', [302, 303, 307].includes(r.status) || /giris/.test(r.text), `${r.status}`);
+r = await req(`/biletlerim/${F.A.t1}`, { who: 'A' }); check('Bilet detayında token taşıyan yazdırma bağlantısı yok', r.status === 200 && !/print\?token=/.test(r.text), `${r.status}`);
+r = await req(`/biletlerim/${F.A.refunded}/yazdir`, { who: 'A' }); check('İade edilmiş bilet yazdırma belgesi üretmez', r.status !== 200 || !/data:image\/png/.test(r.text), `${r.status}`);
+
 // 8) Aktarım
+r = await req(`/api/tickets/transfers/${F.transferId}/cancel`, { who: 'B', method: 'POST' });
+check('Alıcı (B) aktarımı iptal edemez', r.status === 403 && sql(`select status from ticket_transfers where id='${F.transferId}'`) === 'pending', `${r.status}`);
 r = await req(`/api/tickets/transfers/${F.transferId}/accept`, { who: 'A', method: 'POST' });
 check('A kendi gönderdiği aktarımı kabul edemez', r.status >= 400 && sql(`select user_id from purchased_tickets where id='${F.A.t2}'`) === F.A.id, `${r.status}`);
 r = await req('/biletlerim', { who: 'A' });
 check('Kabul öncesi bilet hâlâ A’da ve "Aktarım bekliyor"', r.text.includes('Aktarım') );
 r = await req(`/api/tickets/transfers/${F.transferId}/accept`, { who: 'B', method: 'POST' });
 check('B aktarımı kabul eder', r.status === 200 && sql(`select user_id from purchased_tickets where id='${F.A.t2}'`) === F.B.id, `${r.status}`);
+check('Kabulde bilet token\'ı ve kodu yenilendi', sql(`select validation_token from purchased_tickets where id='${F.A.t2}'`) !== F.A.tokens[1] && Boolean(sql(`select token_nonce from purchased_tickets where id='${F.A.t2}'`)));
+r = await req(`/api/tickets/transfers/${F.transferId}/cancel`, { who: 'A', method: 'POST' });
+check('Tamamlanmış aktarım gönderen tarafından geri alınamaz', r.status >= 400 && sql(`select status from ticket_transfers where id='${F.transferId}'`) === 'completed', `${r.status}`);
+r = await req(`/api/tickets/transfers/${F.transferId}/accept`, { who: 'B', method: 'POST' });
+check('Aynı aktarım ikinci kez kabul edilemez', r.status === 409, `${r.status}`);
 r = await req(`/biletlerim/${F.A.t2}`, { who: 'A' }); check('Aktarım sonrası A eski bileti göremez', r.status === 404, `${r.status}`);
 r = await req(`/api/tickets/${F.A.t2}/pdf`, { who: 'A' }); check('Aktarım sonrası A PDF indiremez', [403, 404].includes(r.status), `${r.status}`);
 r = await req(`/biletlerim/${F.A.t2}`, { who: 'B' }); check('B devraldığı bileti görür', r.status === 200, `${r.status}`);

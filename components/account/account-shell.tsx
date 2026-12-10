@@ -31,7 +31,8 @@ export function AccountShell({ children }: { children: React.ReactNode }) {
       <div className="hidden lg:block">
         <AccountSidebar />
       </div>
-      <main id="hesap-icerik" className="min-w-0">
+      {/* Sitenin <main> öğesi zaten sarıyor; ikinci main landmark olmasın. */}
+      <div id="hesap-icerik" className="min-w-0">
         <nav aria-label="Hesap bölümleri" className="-mx-4 mb-5 overflow-x-auto px-4 lg:hidden">
           <ul className="flex w-max gap-2">
             {ACCOUNT_MOBILE_QUICK_LINKS.map((item) => {
@@ -57,7 +58,7 @@ export function AccountShell({ children }: { children: React.ReactNode }) {
           </ul>
         </nav>
         {children}
-      </main>
+      </div>
     </div>
   );
 }

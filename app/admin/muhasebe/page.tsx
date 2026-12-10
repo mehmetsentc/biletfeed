@@ -283,7 +283,7 @@ export default async function AdminAccountingPage({ searchParams }: PageProps) {
         const [summaryResult, alertResult, pays, review] = await Promise.all([
           getAccountingSummary(),
           getAccountingInvoiceAlertCounts(),
-          getAccountingPayouts(),
+          getAccountingPayouts(50, { fullIban: hasAdminPermission(access, 'finance.iban.view') }),
           getPayoutReviewSummary()
         ]);
         summary = summaryResult;

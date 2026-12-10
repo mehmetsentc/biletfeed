@@ -6,6 +6,8 @@
  * - Giden + tamamlanan: bilet artık alıcıda; yalnız geçmiş bilgisi gösterilir.
  * - Gelen + tamamlanan: bilet artık kullanıcının; normal bilet gibi listelenir.
  */
+import { isTransferExpired } from '@/lib/tickets/transfer-policy';
+
 export type TransferRecord = {
   id: string;
   ticketId: string;
@@ -44,7 +46,7 @@ export function buildTransferView(userId: string, transfers: TransferRecord[]): 
       at: at.toISOString()
     });
     if (tr.fromUserId === userId) {
-      if (tr.status === 'pending') {
+      if (tr.status === 'pending' && !isTransferExpired(new Date(tr.createdAt))) {
         view.pendingOutgoingIds.push(tr.ticketId);
         view.pendingOutgoing.push(summary(tr.toEmail ?? 'Alıcı', tr.createdAt));
       } else if (tr.status === 'completed') {

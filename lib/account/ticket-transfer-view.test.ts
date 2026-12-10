@@ -3,7 +3,7 @@ import { buildTransferView, type TransferRecord } from './ticket-transfer-view';
 
 const rec = (over: Partial<TransferRecord>): TransferRecord => ({
   id: 'tr', ticketId: 'tk', fromUserId: 'me', toUserId: null, toEmail: 'alici@example.com',
-  status: 'pending', createdAt: new Date('2026-12-01T10:00:00Z'), completedAt: null,
+  status: 'pending', createdAt: new Date(Date.now() - 3_600_000), completedAt: null,
   ticket: { event: { title: 'Konser' } }, ...over
 });
 
@@ -19,5 +19,14 @@ describe('buildTransferView', () => {
     expect(v.completedOutgoing.map((x) => x.ticketId)).toEqual(['b']);
     expect(v.receivedIds).toEqual(['c']);
     expect(v.pendingOutgoing[0]).toMatchObject({ eventTitle: 'Konser', counterpart: 'alici@example.com' });
+  });
+});
+
+describe('buildTransferView süre', () => {
+  it('süresi dolmuş bekleyen aktarım "bekliyor" sayılmaz', () => {
+    const view = buildTransferView('u1', [
+      rec({ fromUserId: 'u1', createdAt: new Date(Date.now() - 8 * 24 * 3_600_000) })
+    ]);
+    expect(view.pendingOutgoingIds).toEqual([]);
   });
 });

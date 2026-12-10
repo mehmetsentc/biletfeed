@@ -4,6 +4,7 @@ import { ArrowLeft, Calendar, Clock, MapPin, Sun, Ticket, User } from 'lucide-re
 import { TicketActions } from '@/components/tickets/ticket-actions';
 import { TicketEntryQr } from '@/components/tickets/ticket-entry-qr';
 import { TicketTransferForm } from '@/components/tickets/ticket-transfer-form';
+import { PendingTransferCancel } from '@/components/tickets/pending-transfer-cancel';
 import { EventCoverFrame } from '@/components/events/event-cover-media';
 import { getTicketById } from '@/lib/services/tickets';
 import { getTicketTransferView } from '@/lib/account/ticket-transfer-view.server';
@@ -52,7 +53,8 @@ export default async function TicketDetailPage({ params }: Props) {
 
   const status = ticketDisplayStatus(ticket);
   const usable = status.tone === 'ok';
-  const transferPending = transfers.pendingOutgoingIds.includes(ticket.id);
+  const pendingTransfer = transfers.pendingOutgoing.find((t) => t.ticketId === ticket.id) ?? null;
+  const transferPending = Boolean(pendingTransfer);
   const received = transfers.receivedIds.includes(ticket.id);
   const canTransfer = usable && !ticket.isInvitation && !transferPending;
   const date = formatEventDate(ticket.eventDate);
@@ -174,7 +176,6 @@ export default async function TicketDetailPage({ params }: Props) {
       <TicketActions
         ticketId={ticket.id}
         ticketCode={ticket.code}
-        validationToken={usable ? ticket.validationToken : undefined}
         eventTitle={ticket.eventTitle}
         startDate={ticket.eventDate}
         endDate={ticket.eventEndDate ?? ticket.eventDate}
@@ -184,6 +185,9 @@ export default async function TicketDetailPage({ params }: Props) {
         usable={usable}
       />
 
+      {pendingTransfer && (
+        <PendingTransferCancel transferId={pendingTransfer.id} recipient={pendingTransfer.counterpart} />
+      )}
       {canTransfer && <TicketTransferForm ticketId={ticket.id} eventTitle={ticket.eventTitle} />}
     </div>
   );

@@ -26,6 +26,7 @@ export const ADMIN_PERMISSION_KEYS = [
   'banners.manage',
   'accounting.view',
   'accounting.manage',
+  'finance.iban.view',
   'settings.manage',
   'admins.manage'
 ] as const;
@@ -102,8 +103,7 @@ export const ADMIN_PERMISSION_GROUPS: AdminPermissionGroup[] = [
       { key: 'orders.view', label: 'Siparişleri görüntüle' },
       { key: 'orders.refund', label: 'İade işlemleri' },
       { key: 'tickets.view', label: 'Biletleri görüntüle' },
-      { key: 'tickets.manage', label: 'Biletleri yönet' },
-      { key: 'transactions.view', label: 'İşlem geçmişi' }
+      { key: 'tickets.manage', label: 'Biletleri yönet' }
     ]
   },
   {
@@ -113,7 +113,12 @@ export const ADMIN_PERMISSION_GROUPS: AdminPermissionGroup[] = [
     permissions: [
       { key: 'analytics.view', label: 'Analitik' },
       { key: 'accounting.view', label: 'Muhasebe görüntüle' },
-      { key: 'accounting.manage', label: 'Muhasebe yönet' }
+      { key: 'accounting.manage', label: 'Muhasebe yönet', description: 'Eylemler ve CSV dışa aktarma' },
+      {
+        key: 'finance.iban.view',
+        label: 'Tam IBAN görüntüle',
+        description: 'EFT iadesi ve hakediş ödemesi için tam IBAN; diğer yetkilerde IBAN maskeli'
+      }
     ]
   },
   {
@@ -155,7 +160,9 @@ export const ADMIN_NAV_PERMISSIONS: Record<string, AdminPermission> = {
   '/admin/siparisler': 'orders.view',
   '/admin/iade-islemleri': 'orders.refund',
   '/admin/biletler': 'tickets.view',
-  '/admin/islemler': 'transactions.view',
+  // transactions.view kullanımdan kalktı: eski adres sipariş verisine gider,
+  // bu yüzden o verinin yetkisini ister (erişim genişlemez).
+  '/admin/islemler': 'orders.view',
   '/admin/analitik': 'analytics.view',
   '/admin/bannerlar': 'banners.manage',
   '/admin/muhasebe': 'accounting.view',

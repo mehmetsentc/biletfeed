@@ -1,7 +1,11 @@
 import type { Metadata } from 'next';
 
 // GÖREV 08 — Özel/kişisel sayfa: arama motorlarında indekslenmez.
-export const metadata: Metadata = { robots: { index: false, follow: false } };
+export const metadata: Metadata = {
+  robots: { index: false, follow: false },
+  // Eski e-posta bağlantıları token taşır: dış sitelere referrer ile sızmasın.
+  referrer: 'no-referrer'
+};
 
 export default function NoIndexLayout({ children }: { children: React.ReactNode }) {
   return children;
