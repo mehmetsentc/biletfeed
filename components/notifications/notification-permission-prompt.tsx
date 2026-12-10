@@ -13,6 +13,7 @@ import {
   saveNotificationPreferences
 } from '@/lib/account/notification-preferences';
 import {
+  markVisitAndCheckPromptDue,
   readNotificationOnboarding,
   saveNotificationOnboarding
 } from '@/lib/notifications/onboarding';
@@ -24,6 +25,7 @@ import {
 
 /**
  * Çerez onayından (ve şehir seçiminden) sonra soft “Bildirimlere izin ver” prompt’u.
+ * İlk ziyarette gösterilmez (en erken 24 saat sonraki ziyaret).
  * Kabul → e-posta + bülten + push tercihleri açılır, OS izni istenir.
  */
 export function NotificationPermissionPrompt() {
@@ -47,6 +49,12 @@ export function NotificationPermissionPrompt() {
 
     // Şehir seçimi zorunluysa önce onu bitir (üst üste modal olmasın)
     if (city && !city.hasChosenCity) {
+      setVisible(false);
+      return;
+    }
+
+    // İlk ziyarette çerez + şehir yeterince kesinti; bildirim isteği sonraki ziyarete kalır
+    if (!markVisitAndCheckPromptDue()) {
       setVisible(false);
       return;
     }
