@@ -23,9 +23,8 @@ function toMockOrganizer(row: {
     name: row.name,
     description: row.description,
     logo: row.logo ?? undefined,
-    coverImage:
-      row.coverImage ||
-      'https://images.unsplash.com/photo-1492684223066-81342ee5ff30?w=800&q=80',
+    // Kapak yoksa stok fotoğraf yerine OrganizerCover marka zemini gösterir
+    coverImage: row.coverImage || undefined,
     followerCount: row.followerCount,
     eventCount: row._count?.events ?? 0,
     verified: row.verified,
