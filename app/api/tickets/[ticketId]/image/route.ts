@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import QRCode from 'qrcode';
 import { verifySessionCookie } from '@/lib/auth/session';
 import { getTicketById } from '@/lib/services/tickets';
+import { ticketDisplayStatus } from '@/lib/account/ticket-tabs';
 import { formatEventDate, formatEventTime } from '@/lib/data/mock-events';
 import { brandColors } from '@/lib/config/design-tokens';
 
@@ -19,6 +20,15 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   const ticket = await getTicketById(ticketId, session.uid);
   if (!ticket) {
     return NextResponse.json({ error: 'Bilet bulunamadı' }, { status: 404 });
+  }
+
+  // Girişte kullanılamayan bilet (iade / iptal / kullanılmış / etkinlik bitti)
+  // için QR içeren giriş belgesi üretilmez — detay sayfasıyla aynı kural.
+  if (ticketDisplayStatus(ticket).tone !== 'ok') {
+    return NextResponse.json(
+      { error: 'Bu bilet girişte kullanılamaz; giriş belgesi üretilmez' },
+      { status: 409, headers: { 'Cache-Control': 'private, no-store' } }
+    );
   }
 
   const qrSvg = await QRCode.toString(ticket.qrData, { type: 'svg', margin: 1, width: 200 });

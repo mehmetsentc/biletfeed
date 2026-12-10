@@ -98,31 +98,38 @@ export function TicketActions({
     <div className="space-y-4">
       <section className="rounded-[var(--radius-card)] border border-border bg-card p-4">
         <h2 className="text-sm font-semibold">Çevrimdışı erişim</h2>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {usable
-            ? 'Girişte internet zayıf olabilir. Biletinizi PDF veya görsel olarak cihazınıza kaydedin. Kaydedilen dosya biletin hâlâ geçerli olduğunu garanti etmez; son kontrol girişte yapılır.'
-            : 'Bu bilet girişte kullanılamaz; kayıtlarınız için indirebilirsiniz.'}
-        </p>
-        <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
-          <Button className="min-h-11 gap-2" disabled={downloading} onClick={() => void downloadPdf()}>
-            <Download className="size-4" aria-hidden />
-            {downloading ? 'İndiriliyor…' : 'PDF indir'}
-          </Button>
-          <Button variant="outline" className="min-h-11 gap-2" asChild>
-            <a href={`/api/tickets/${ticketId}/image`} download>
-              <FileImage className="size-4" aria-hidden />
-              Görsel indir
-            </a>
-          </Button>
-          {printUrl && (
-            <Button variant="outline" className="min-h-11 gap-2" asChild>
-              <Link href={printUrl} target="_blank" rel="noopener noreferrer">
-                <Printer className="size-4" aria-hidden />
-                Yazdır
-              </Link>
-            </Button>
-          )}
-        </div>
+        {usable ? (
+          <>
+            <p className="mt-1 text-sm text-muted-foreground">
+              Girişte internet zayıf olabilir. Biletinizi PDF veya görsel olarak cihazınıza kaydedin. Kaydedilen dosya biletin hâlâ geçerli olduğunu garanti etmez; son kontrol girişte yapılır.
+            </p>
+            <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <Button className="min-h-11 gap-2" disabled={downloading} onClick={() => void downloadPdf()}>
+                <Download className="size-4" aria-hidden />
+                {downloading ? 'İndiriliyor…' : 'PDF indir'}
+              </Button>
+              <Button variant="outline" className="min-h-11 gap-2" asChild>
+                <a href={`/api/tickets/${ticketId}/image`} download>
+                  <FileImage className="size-4" aria-hidden />
+                  Görsel indir
+                </a>
+              </Button>
+              {printUrl && (
+                <Button variant="outline" className="min-h-11 gap-2" asChild>
+                  <Link href={printUrl} target="_blank" rel="noopener noreferrer">
+                    <Printer className="size-4" aria-hidden />
+                    Yazdır
+                  </Link>
+                </Button>
+              )}
+            </div>
+          </>
+        ) : (
+          <p className="mt-1 text-sm text-muted-foreground">
+            Bu bilet girişte kullanılamadığı için PDF veya görsel giriş belgesi üretilmez. Satın alma kaydı Siparişlerim
+            sayfasında.
+          </p>
+        )}
         {downloadError && (
           <p role="alert" className="mt-2 text-sm text-[var(--danger-text)]">
             {downloadError}
