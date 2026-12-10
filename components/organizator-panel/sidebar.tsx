@@ -19,6 +19,7 @@ import {
   ShoppingBag,
   Tag,
   Ticket,
+  Wallet,
   type LucideIcon
 } from 'lucide-react';
 import { Logo } from '@/components/brand/logo';
@@ -52,6 +53,7 @@ export const ORGANIZER_NAV_GROUPS: NavGroup[] = [
     label: 'Biletleme ve operasyon',
     items: [
       { href: '/organizator-panel/siparisler', label: 'Siparişler', icon: ShoppingBag },
+      { href: '/organizator-panel/finans', label: 'Finansal Özet', icon: Wallet },
       { href: '/organizator-panel/biletler', label: 'Biletler ve Katılımcılar', icon: Ticket },
       { href: '/organizator-panel/davetiyeler', label: 'Davetiyeler', icon: Send },
       { href: '/organizator-panel/tarayici', label: 'QR Giriş Kontrolü', icon: ScanLine },
