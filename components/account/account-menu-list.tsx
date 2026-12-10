@@ -171,7 +171,7 @@ export function AccountMenuList({
           type="button"
           onClick={onSignOut}
           className={cn(
-            'flex w-full items-center gap-3 text-sm font-semibold text-destructive transition-colors hover:bg-destructive/10',
+            'flex w-full items-center gap-3 text-sm font-semibold text-[var(--danger-text)] transition-colors hover:bg-destructive/10',
             isSidebar ? 'rounded-xl px-3 py-2.5' : 'px-4 py-2.5'
           )}
         >

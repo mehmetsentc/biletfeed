@@ -52,7 +52,7 @@ export function AdminCommandSearch({ groups }: { groups: AdminNavGroup[] }) {
         type="button"
         onClick={() => setOpen(true)}
         className="inline-flex h-10 min-w-10 items-center gap-2 rounded-full border border-border bg-[var(--surface)] px-3 text-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:shadow-[var(--shadow-focus)] md:w-64"
-        aria-label="Admin içinde ara"
+        aria-label="Sayfa veya modül ara (admin içinde)"
       >
         <Search className="size-4 shrink-0" aria-hidden />
         <span className="hidden flex-1 text-left md:inline">Sayfa veya modül ara…</span>
