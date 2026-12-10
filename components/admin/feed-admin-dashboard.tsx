@@ -926,7 +926,7 @@ export function FeedAdminDashboard() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground">
+          <span className="min-w-0 text-xs text-muted-foreground [overflow-wrap:anywhere]">
             Otomatik: her gün 07:00 · en yeni 10 haber · tekrar ve görselsiz elenir · 3 günden eski bekleyenler silinir
           </span>
           <Button
@@ -940,6 +940,7 @@ export function FeedAdminDashboard() {
           <Button
             size="sm"
             variant="default"
+            className="h-auto min-h-9 max-w-full whitespace-normal text-left"
             disabled={autoPublishing || batchProcessing}
             onClick={() => void autoPublishRecent()}
           >
