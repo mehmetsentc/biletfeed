@@ -1,4 +1,3 @@
-import Link from 'next/link';
 import { requireOrganizer } from '@/lib/auth/guards';
 import { getOrganizerForSession } from '@/lib/auth/organizer-api';
 import { getOrganizerCheckInStats } from '@/lib/services/ticket-admin';
@@ -8,28 +7,33 @@ import {
   getOrganizerTicketTypeFilters,
   resolveOrganizerTicketsFilter
 } from '@/lib/services/organizer-ticket-filters';
-import { getOrganizerTickets } from '@/lib/services/organizer-dashboard';
+import {
+  getOrganizerAttendeesPage,
+  parseAttendeeQuery
+} from '@/lib/services/organizer-attendees';
+import { AttendeeList } from '@/components/organizator-panel/attendee-list';
+import { headers } from 'next/headers';
+import { isPanelHostHeader } from '@/lib/auth/panel-paths';
 import type { SalesCategoryFilter } from '@/lib/services/ticket-type-category';
 import { CheckInStatsPanel } from '@/components/organizator-panel/check-in-stats';
-import { OrganizerTicketActions } from '@/components/organizator-panel/organizer-ticket-actions';
 import { OrganizerTicketEventFilter } from '@/components/organizator-panel/organizer-ticket-event-filter';
 import { OrganizerTicketTypeFilters } from '@/components/organizator-panel/organizer-ticket-type-filters';
 import { OrganizerCsvDownloadButton } from '@/components/organizator-panel/organizer-csv-download-button';
-import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { getGirisUrl } from '@/lib/config/domain';
 import { redirectToPanel } from '@/lib/auth/panel-paths-server';
-import { extractSeatUnitId } from '@/lib/tickets/seat-label';
 import { EventWorkspaceNav } from '@/components/organizator-panel/event-workspace-nav';
 
 interface PageProps {
-  searchParams: Promise<{ event?: string; type?: string; category?: string }>;
-}
-
-function ticketTypeLabel(name: string): string {
-  const sep = ' — ';
-  const idx = name.indexOf(sep);
-  return idx >= 0 ? name.slice(0, idx).trim() : name.trim();
+  searchParams: Promise<{
+    event?: string;
+    type?: string;
+    category?: string;
+    durum?: string;
+    sirala?: string;
+    q?: string;
+    sayfa?: string;
+  }>;
 }
 
 function parseSalesCategory(raw?: string): SalesCategoryFilter | null {
@@ -59,14 +63,18 @@ export default async function OrganizatorTicketsPage({ searchParams }: PageProps
   const filterOptions = await getOrganizerTicketTypeFilters(organizer.id, eventId);
   const { filter, active } = resolveOrganizerTicketsFilter(rawTypeKey, filterOptions);
 
-  const [tickets, checkInStats] = await Promise.all([
-    getOrganizerTickets(
-      organizer.id,
-      salesCategory ?? filter,
-      eventId
-    ),
-    getOrganizerCheckInStats(organizer.id, eventId)
+  const attendeeQuery = parseAttendeeQuery(params);
+  const [attendees, checkInStats, host] = await Promise.all([
+    getOrganizerAttendeesPage({
+      organizerId: organizer.id,
+      eventId,
+      filter: salesCategory ?? filter,
+      query: attendeeQuery
+    }),
+    getOrganizerCheckInStats(organizer.id, eventId),
+    headers().then((h) => h.get('host'))
   ]);
+  const basePath = isPanelHostHeader(host) ? '/biletler' : '/organizator-panel/biletler';
 
   const salesCategoryLabel =
     salesCategory === 'loca' ? 'Loca' : salesCategory === 'ticket' ? 'Bilet' : null;
@@ -103,7 +111,7 @@ export default async function OrganizatorTicketsPage({ searchParams }: PageProps
         <div>
           <h1 className="text-2xl font-bold text-foreground">{pageTitle}</h1>
           <p className="text-sm text-muted-foreground">
-            {tickets.length} kayıt · {checkInStats.checkedIn} giriş yapıldı
+            {attendees.total.toLocaleString('tr-TR')} kayıt · {checkInStats.checkedIn} giriş yapıldı
             {activeEvent && active.kind !== 'all' ? ` · ${active.label} kategorisi` : ''}
             {!activeEvent && events.length > 0
               ? ` · ${events.length} etkinlik`
@@ -141,84 +149,28 @@ export default async function OrganizatorTicketsPage({ searchParams }: PageProps
 
       <CheckInStatsPanel stats={checkInStats} />
 
-      <div className="overflow-hidden rounded-lg border bg-card shadow-sm">
-        <table className="w-full text-sm">
-          <thead className="border-b bg-muted text-left">
-            <tr>
-              <th className="p-3 font-medium">Kod</th>
-              {!activeEvent && <th className="p-3 font-medium">Etkinlik</th>}
-              <th className="p-3 font-medium">Kategori</th>
-              <th className="p-3 font-medium">Koltuk</th>
-              <th className="p-3 font-medium">Sahip</th>
-              <th className="p-3 font-medium">Durum</th>
-              <th className="p-3 font-medium text-right">İşlemler</th>
-            </tr>
-          </thead>
-          <tbody>
-            {tickets.map((ticket) => (
-              <tr key={ticket.id} className="border-b last:border-0">
-                <td className="p-3 font-mono text-xs">{ticket.ticketCode}</td>
-                {!activeEvent && (
-                  <td className="p-3">
-                    <Link
-                      href={buildOrganizerTicketsHref(ticket.event.id)}
-                      className="font-medium text-foreground underline-offset-2 hover:text-[var(--bf-accent-ink)] hover:underline"
-                    >
-                      {ticket.event.title}
-                    </Link>
-                  </td>
-                )}
-                <td className="p-3">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <span>{ticketTypeLabel(ticket.ticketType.name)}</span>
-                    {ticket.order.paymentProvider === 'invitation' && (
-                      <Badge variant="secondary" className="text-[10px]">
-                        Davetiye
-                      </Badge>
-                    )}
-                  </div>
-                </td>
-                <td className="p-3 font-mono text-xs">
-                  {extractSeatUnitId({
-                    seatUnitId: ticket.seatUnitId,
-                    attendeeName: ticket.attendeeName
-                  }) ?? '—'}
-                </td>
-                <td className="p-3">
-                  {ticket.attendeeName?.split(' · ')[0]?.trim() ||
-                    ticket.user.displayName}
-                </td>
-                <td className="p-3">
-                  <Badge variant={ticket.status === 'USED' ? 'success' : 'secondary'}>
-                    {ticket.status}
-                  </Badge>
-                </td>
-                <td className="p-3 text-right">
-                  <OrganizerTicketActions
-                    ticketId={ticket.id}
-                    ticketCode={ticket.ticketCode}
-                    status={ticket.status}
-                  />
-                </td>
-              </tr>
-            ))}
-            {tickets.length === 0 && (
-              <tr>
-                <td
-                  colSpan={activeEvent ? 6 : 7}
-                  className="p-8 text-center text-muted-foreground"
-                >
-                  {!eventId && events.length > 0
-                    ? 'Bu filtrede kayıt yok. Belirli kategoriler için bir etkinlik seçin.'
-                    : filterOptions.length <= 1
-                      ? 'Henüz bilet veya davetiye kaydı yok.'
-                      : `${active.label} kategorisinde kayıt bulunamadı.`}
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </div>
+      <AttendeeList
+        basePath={basePath}
+        baseParams={{
+          event: eventId,
+          type: params.type,
+          category: params.category
+        }}
+        query={attendeeQuery}
+        rows={attendees.rows}
+        total={attendees.total}
+        page={attendees.page}
+        pageCount={attendees.pageCount}
+        pageSize={attendees.pageSize}
+        showEvent={!activeEvent}
+        emptyMessage={
+          !eventId && events.length > 0
+            ? 'Bu filtrede kayıt yok. Belirli kategoriler için bir etkinlik seçin.'
+            : filterOptions.length <= 1
+              ? 'Henüz bilet veya davetiye kaydı yok.'
+              : `${active.label} kategorisinde kayıt bulunamadı.`
+        }
+      />
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { BadgeCheck, CalendarDays, ExternalLink, History, Users } from 'lucide-r
 import { OrganizerProfileEventCard } from '@/components/events/organizer-profile-event-card';
 import { OrganizerProfileActions } from '@/components/organizers/organizer-profile-actions';
 import { SafeImage } from '@/components/shared/safe-image';
+import { OrganizerCover } from '@/components/organizers/organizer-cover';
 import { getOrganizerBySlug } from '@/lib/services/organizers';
 import {
   getEventsByOrganizerForProfile,
@@ -65,18 +66,11 @@ export default async function OrganizerPage({ params }: Props) {
   return (
     <>
       <JsonLd data={buildOrganizerSchema(organizer)} />
-      <div className="relative h-44 overflow-hidden bg-[var(--bf-muted-surface)] md:h-64">
-        <SafeImage
-          src={organizer.coverImage}
-          alt=""
-          fill
-          className="object-cover"
-          priority
-          sizes="100vw"
-          fallback={<div className="size-full bg-[var(--bf-muted-surface)]" aria-hidden />}
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-background via-background/30 to-transparent" />
-      </div>
+      <OrganizerCover
+        coverImage={organizer.coverImage}
+        logo={organizer.logo}
+        className="h-44 md:h-64"
+      />
 
       <div className="container mx-auto px-4 pb-16">
         <header className="relative -mt-14 flex flex-col gap-5 md:-mt-16 md:flex-row md:items-end md:justify-between">

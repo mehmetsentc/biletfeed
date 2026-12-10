@@ -2,7 +2,10 @@
 
 import { useState, useRef, useEffect, useCallback } from 'react';
 import {
+  describeSaveFailure,
   validateBasicsStep,
+  validateContentStep,
+  validateVenueStep,
   type BasicsField,
   type BasicsStepError
 } from '@/lib/organizator/event-wizard-validation';
@@ -489,6 +492,10 @@ export function CreateOrganizerEventWizard({
   );
   const [publishing, setPublishing] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState<'pending' | null>(null);
+  /** Oluşturma başarılı ama kurallar kaydedilemedi — tekrar POST mükerrer etkinlik üretmesin */
+  const [partialSavedId, setPartialSavedId] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const dirtyBaselineRef = useRef(true);
   const [error, setError] = useState<string | null>(null);
   const [basicsError, setBasicsError] = useState<BasicsStepError | null>(null);
   const [draftRestored, setDraftRestored] = useState(isEdit);
@@ -719,6 +726,46 @@ export function CreateOrganizerEventWizard({
     );
   }
 
+  // Kaydedilmemiş değişiklik: ilk render (ve taslak/initialData yüklemesi) taban kabul edilir
+  useEffect(() => {
+    if (dirtyBaselineRef.current) {
+      dirtyBaselineRef.current = false;
+      return;
+    }
+    setDirty(true);
+  }, [
+    title,
+    category,
+    citySlug,
+    sessions,
+    location,
+    venueName,
+    venueAddress,
+    venueDetail,
+    onlineUrl,
+    tags,
+    performers,
+    description,
+    ticketType,
+    ticketCategories,
+    attendeeQuestions,
+    accessPassword,
+    hiddenFromSearch,
+    ruleSet,
+    previewImage
+  ]);
+
+  useEffect(() => {
+    if (!dirty || publishing) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      // Eski tarayıcılar için
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [dirty, publishing]);
+
   function goToNextStep() {
     setError(null);
     setBasicsError(null);
@@ -759,6 +806,26 @@ export function CreateOrganizerEventWizard({
         return;
       }
     }
+    if (step === 2) {
+      const venueError = validateVenueStep({ location, venueName, onlineUrl });
+      if (venueError) {
+        setError(venueError.message);
+        window.requestAnimationFrame(() =>
+          document.getElementById('wizard-step-error')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        );
+        return;
+      }
+    }
+    if (step === 3) {
+      const contentError = validateContentStep({ description });
+      if (contentError) {
+        setError(contentError);
+        window.requestAnimationFrame(() =>
+          document.getElementById('wizard-step-error')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        );
+        return;
+      }
+    }
     if (step === 4) {
       const categories = ticketCategoriesRef.current;
       const categoryError = ticketCategoryValidationError(categories);
@@ -785,6 +852,11 @@ export function CreateOrganizerEventWizard({
 
   async function saveEvent(targetStatus?: 'draft' | 'pending' | 'published') {
     setError(null);
+    if (!isEdit && partialSavedId) {
+      // Etkinlik zaten oluşturuldu; yeniden POST mükerrer kayıt üretir
+      router.push(`/organizator-panel/etkinlik/${partialSavedId}/duzenle`);
+      return;
+    }
     persistDraftSnapshot();
     const isFestivalCategory = category === 'festival';
     const activeSessions =
@@ -821,6 +893,11 @@ export function CreateOrganizerEventWizard({
 
     if (!title.trim() || !category || !description.trim()) {
       setError('Lütfen zorunlu alanları doldurun.');
+      return;
+    }
+    const contentError = validateContentStep({ description });
+    if (contentError) {
+      setError(contentError);
       return;
     }
     if (location !== 'online' && !venueName.trim()) {
@@ -872,10 +949,13 @@ export function CreateOrganizerEventWizard({
           credentials: 'include',
           body: fd
         });
-        if (uploadRes.ok) {
-          const uploadData = await uploadRes.json();
-          coverImageUrl = uploadData.url;
+        const uploadData = (await uploadRes.json().catch(() => ({}))) as { url?: string; error?: string };
+        if (!uploadRes.ok || !uploadData.url) {
+          throw new Error(
+            `Kapak görseli yüklenemedi${uploadData.error ? ` (${uploadData.error})` : ''}. Etkinlik kaydedilmedi; görseli kaldırıp veya değiştirip tekrar deneyin.`
+          );
         }
+        coverImageUrl = uploadData.url;
       } else if (previewImage?.startsWith('http')) {
         coverImageUrl = previewImage;
       }
@@ -947,8 +1027,19 @@ export function CreateOrganizerEventWizard({
           body: JSON.stringify(payload)
         }
       );
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || (isEdit ? 'Kayıt başarısız' : 'Kayıt başarısız'));
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        events?: Array<{ id: string }>;
+        event?: { id: string };
+      };
+      if (!res.ok) {
+        throw new Error(
+          data.error ||
+            (res.status >= 500
+              ? 'Sunucu hatası. Etkinlik kaydedilmedi; lütfen tekrar deneyin.'
+              : 'Kayıt başarısız. Etkinlik kaydedilmedi.')
+        );
+      }
 
       const savedEvents: Array<{ id: string }> = Array.isArray(data.events)
         ? data.events
@@ -973,11 +1064,23 @@ export function CreateOrganizerEventWizard({
         });
         if (!rulesRes.ok) {
           const rulesData = (await rulesRes.json().catch(() => ({}))) as { error?: string };
+          if (!isEdit) {
+            // Etkinlik veritabanına yazıldı; kurallar yazılamadı. Yeniden POST yerine düzenlemeye yönlendir.
+            clearEventWizardDraft();
+            setDirty(false);
+            setPartialSavedId(ev.id);
+            setError(
+              `Etkinlik kaydedildi ancak kurallar kaydedilemedi${rulesData.error ? ` (${rulesData.error})` : ''}. Mükerrer kayıt oluşmaması için kuralları düzenleme sayfasından tamamlayın.`
+            );
+            setPublishing(false);
+            return;
+          }
           throw new Error(rulesData.error || 'Etkinlik kuralları kaydedilemedi');
         }
       }
 
       if (!isEdit) clearEventWizardDraft();
+      setDirty(false);
 
       if (!isEdit && targetStatus === 'pending') {
         setSubmitSuccess('pending');
@@ -987,7 +1090,7 @@ export function CreateOrganizerEventWizard({
 
       router.push(isEdit && eventId ? `/organizator-panel/etkinlik/${eventId}` : '/organizator-panel/etkinlikler');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Hata oluştu');
+      setError(describeSaveFailure(err, typeof navigator === 'undefined' ? true : navigator.onLine));
       setPublishing(false);
     }
   }
@@ -1064,9 +1167,21 @@ export function CreateOrganizerEventWizard({
 
         <div className="space-y-6 p-4 md:p-8">
           {error && (
-            <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </p>
+            <div
+              id="wizard-step-error"
+              role="alert"
+              className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+            >
+              <p>{error}</p>
+              {partialSavedId ? (
+                <Link
+                  href={`/organizator-panel/etkinlik/${partialSavedId}/duzenle`}
+                  className="mt-2 inline-flex min-h-11 items-center font-semibold underline underline-offset-2"
+                >
+                  Düzenleme sayfasına git
+                </Link>
+              ) : null}
+            </div>
           )}
 
           {step === 1 && (

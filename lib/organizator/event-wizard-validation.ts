@@ -21,6 +21,10 @@ const TIME_RE = /^\d{2}:\d{2}$/;
 
 export function validateBasicsStep(input: BasicsStepInput): BasicsStepError | null {
   if (!input.title.trim()) return { field: 'title', message: 'Etkinlik başlığını girin.' };
+  // Sunucu: title min 3
+  if (input.title.trim().length < 3) {
+    return { field: 'title', message: 'Etkinlik başlığı en az 3 karakter olmalı.' };
+  }
   if (!input.category) return { field: 'category', message: 'Etkinlik kategorisini seçin.' };
   if (input.recurring) return null;
   const s = input.firstSession;
@@ -37,4 +41,58 @@ export function validateBasicsStep(input: BasicsStepInput): BasicsStepError | nu
     return { field: 'endDate', message: 'Bitiş tarihi başlangıçtan önce olamaz.' };
   }
   return null;
+}
+
+/** 2. adım — Mekan & Konum. Sunucu: online değilse mekan adı gerekir; online URL geçerli olmalı. */
+export type VenueStepError = { field: 'venueName' | 'onlineUrl'; message: string };
+
+export function validateVenueStep(input: {
+  location: string;
+  venueName: string;
+  onlineUrl: string;
+}): VenueStepError | null {
+  if (input.location !== 'online' && !input.venueName.trim()) {
+    return { field: 'venueName', message: 'Etkinlik mekanını seçin veya girin.' };
+  }
+  const url = input.onlineUrl.trim();
+  if ((input.location === 'online' || input.location === 'hybrid') && url) {
+    let ok = false;
+    try {
+      const u = new URL(url);
+      ok = (u.protocol === 'https:' || u.protocol === 'http:') && url.length <= 500;
+    } catch {
+      ok = false;
+    }
+    if (!ok) return { field: 'onlineUrl', message: 'Online katılım bağlantısı geçerli bir https:// adresi olmalı.' };
+  }
+  return null;
+}
+
+/** HTML/biçimlendirme olmadan görünen metin uzunluğu. */
+export function plainTextLength(html: string): number {
+  return html
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim().length;
+}
+
+/** 3. adım — İçerik. Sunucu: description min 10. */
+export function validateContentStep(input: { description: string }): string | null {
+  const len = plainTextLength(input.description);
+  if (len === 0) return 'Etkinlik açıklamasını yazın.';
+  if (len < 10) return 'Açıklama en az 10 karakter olmalı.';
+  return null;
+}
+
+/** Kaydetme hatasını kullanıcıya anlaşılır biçimde söyler; başarı izlenimi vermez. */
+export function describeSaveFailure(err: unknown, online: boolean): string {
+  if (!online) {
+    return 'İnternet bağlantısı yok. Etkinlik kaydedilmedi; bağlantı gelince tekrar deneyin. Girdiğiniz bilgiler bu cihazda taslak olarak duruyor.';
+  }
+  if (err instanceof TypeError) {
+    return 'Sunucuya ulaşılamadı. Etkinlik kaydedilmedi; lütfen tekrar deneyin.';
+  }
+  if (err instanceof Error && err.message.trim()) return err.message;
+  return 'Etkinlik kaydedilemedi. Lütfen tekrar deneyin.';
 }

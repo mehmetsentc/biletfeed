@@ -12,13 +12,24 @@ import {
 } from '@/lib/organizator/event-filters';
 import {
   CalendarDays,
+  CalendarRange,
   ChevronLeft,
   ChevronRight,
+  LayoutGrid,
+  List,
   MapPin,
   Plus,
   Search,
   Trash2
 } from 'lucide-react';
+import {
+  formatMonthParam,
+  parseEventView,
+  parseMonthParam,
+  type EventView,
+  type MonthKey
+} from '@/lib/organizator/event-calendar';
+import { EventCalendar } from '@/components/organizator-panel/event-calendar';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -30,10 +41,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger
 } from '@/components/ui/alert-dialog';
-import {
-  formatEventDate,
-  formatEventTime
-} from '@/lib/data/mock-events';
+import { formatEventDate, formatEventTime } from '@/lib/data/mock-events';
 import { eventStatusLabel, eventStatusTone } from '@/lib/organizator/status';
 import { Badge } from '@/components/ui/badge';
 import { CoverImage } from '@/components/events/cover-image';
@@ -69,20 +77,12 @@ function EventThumb({ src, className }: { src?: string | null; className?: strin
       )}
       aria-hidden
     >
-      {src ? (
-        <CoverImage src={src} alt="" fill sizes="96px" className="object-cover" />
-      ) : null}
+      {src ? <CoverImage src={src} alt="" fill sizes="96px" className="object-cover" /> : null}
     </span>
   );
 }
 
-function StatusBadge({
-  status,
-  endDate
-}: {
-  status: EventStatus;
-  endDate: string;
-}) {
+function StatusBadge({ status, endDate }: { status: EventStatus; endDate: string }) {
   const end = new Date(endDate);
   return (
     <Badge variant={eventStatusTone(status, end)} size="lg" className="rounded-full font-semibold">
@@ -92,8 +92,7 @@ function StatusBadge({
 }
 
 function TicketProgress({ sold, capacity }: { sold: number; capacity: number }) {
-  const pct =
-    capacity > 0 ? Math.min(100, Math.round((sold / capacity) * 100)) : 0;
+  const pct = capacity > 0 ? Math.min(100, Math.round((sold / capacity) * 100)) : 0;
 
   return (
     <div className="min-w-[120px] space-y-1.5">
@@ -104,9 +103,7 @@ function TicketProgress({ sold, capacity }: { sold: number; capacity: number }) 
             {capacity > 0 ? ` / ${capacity}` : ''}
           </span>
         </span>
-        {capacity > 0 && (
-          <span className="text-muted-foreground">%{pct}</span>
-        )}
+        {capacity > 0 && <span className="text-muted-foreground">%{pct}</span>}
       </div>
       {capacity > 0 && (
         <div
@@ -128,8 +125,7 @@ function TicketProgress({ sold, capacity }: { sold: number; capacity: number }) 
 }
 
 function EventDateCell({ startDate, endDate }: { startDate: string; endDate: string }) {
-  const sameDay =
-    formatEventDate(startDate) === formatEventDate(endDate);
+  const sameDay = formatEventDate(startDate) === formatEventDate(endDate);
 
   return (
     <div className="space-y-0.5 whitespace-nowrap">
@@ -142,13 +138,17 @@ function EventDateCell({ startDate, endDate }: { startDate: string; endDate: str
             – {formatEventDate(endDate)} {formatEventTime(endDate)}
           </>
         )}
-        {sameDay && endDate !== startDate && (
-          <> – {formatEventTime(endDate)}</>
-        )}
+        {sameDay && endDate !== startDate && <> – {formatEventTime(endDate)}</>}
       </p>
     </div>
   );
 }
+
+const VIEW_OPTIONS = [
+  { id: 'liste', label: 'Liste', icon: List },
+  { id: 'kart', label: 'Kart', icon: LayoutGrid },
+  { id: 'takvim', label: 'Takvim', icon: CalendarRange }
+] as const;
 
 export function EventManagementTable({
   events,
@@ -164,6 +164,8 @@ export function EventManagementTable({
     parseOrganizerEventFilter(searchParams?.get('durum'))
   );
   const [page, setPage] = useState(1);
+  const [view, setView] = useState<EventView>(() => parseEventView(searchParams?.get('gorunum')));
+  const [month, setMonth] = useState<MonthKey>(() => parseMonthParam(searchParams?.get('ay')));
 
   // Filtre ve arama URL'de: paylaşılabilir, geri/ileri ile korunur.
   // (router.replace yerine history — RSC yeniden isteği oluşturmaz)
@@ -175,14 +177,18 @@ export function EventManagementTable({
       const q = query.trim();
       if (q) url.searchParams.set('q', q);
       else url.searchParams.delete('q');
+      if (view === 'liste') url.searchParams.delete('gorunum');
+      else url.searchParams.set('gorunum', view);
+      if (view === 'takvim') url.searchParams.set('ay', formatMonthParam(month));
+      else url.searchParams.delete('ay');
       const next = `${url.pathname}${url.search}${url.hash}`;
       if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
         window.history.replaceState(window.history.state, '', next);
       }
     }, 250);
     return () => window.clearTimeout(t);
-  }, [filter, query]);
-  const perPage = 8;
+  }, [filter, query, view, month]);
+  const perPage = view === 'kart' ? 9 : 8;
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   async function handleDelete(eventId: string) {
@@ -210,6 +216,96 @@ export function EventManagementTable({
     const isPast = new Date(event.endDate) < new Date();
     const isDraftOrCancelled = event.status === 'draft' || event.status === 'cancelled';
     return isPast || isDraftOrCancelled;
+  }
+
+  function renderEventCard(event: OrganizatorEventRow, layout: 'row' | 'card') {
+    return (
+      <article
+        key={event.id}
+        className={cn(
+          'relative space-y-4 transition-colors has-[a:focus-visible]:bg-muted/30',
+          layout === 'row'
+            ? 'px-5 py-5 hover:bg-muted/30'
+            : 'overflow-hidden rounded-xl border border-border bg-card p-4 shadow-sm hover:shadow-md'
+        )}
+      >
+        {layout === 'card' ? (
+          <EventThumb
+            src={event.coverImage}
+            className="-mx-4 -mt-4 aspect-video w-[calc(100%+2rem)] rounded-none"
+          />
+        ) : null}
+        <div className="flex items-start justify-between gap-3">
+          {layout === 'row' ? (
+            <EventThumb src={event.coverImage} className="aspect-square w-14" />
+          ) : null}
+          <div className="min-w-0 flex-1">
+            {/* Kartın tamamı bu bağlantıyla tıklanır (stretched link); silme
+                  alanı üstte (z-10) kalır — iç içe etkileşimli öğe yok. */}
+            <Link
+              href={`/organizator-panel/etkinlik/${event.id}`}
+              className="text-base font-semibold text-foreground outline-none after:absolute after:inset-0 hover:text-[var(--bf-accent-ink)] focus-visible:underline"
+            >
+              {event.title}
+            </Link>
+            <p className="mt-1 font-mono text-xs text-muted-foreground">
+              {event.displayId} · {event.category.name}
+            </p>
+          </div>
+          <div className="relative z-10 flex flex-col items-end gap-2">
+            <StatusBadge status={event.status} endDate={event.endDate} />
+            {canDelete(event) && (
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <button
+                    type="button"
+                    className="flex min-h-11 items-center gap-1 rounded px-2 text-xs text-muted-foreground outline-none hover:text-destructive focus-visible:shadow-[var(--shadow-focus)] disabled:opacity-50"
+                    disabled={deletingId === event.id}
+                    aria-label={`${event.title} etkinliğini panelden sil`}
+                  >
+                    <Trash2 className="size-3" aria-hidden />
+                    Sil
+                  </button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Etkinliği panelden kaldır?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      <strong>{event.title}</strong> etkinliği organizatör panelinizden
+                      kaldırılacak. Sistem kayıtları ve satış verileri korunur.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>Vazgeç</AlertDialogCancel>
+                    <AlertDialogAction
+                      onClick={() => void handleDelete(event.id)}
+                      className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                    >
+                      {deletingId === event.id ? 'Siliniyor…' : 'Evet, Kaldır'}
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
+          </div>
+        </div>
+
+        <div className="grid gap-2 text-sm text-muted-foreground">
+          <p className="inline-flex items-center gap-2">
+            <CalendarDays className="size-4 shrink-0 text-[var(--bf-accent-ink)]/80" />
+            {formatEventDate(event.startDate)} · {formatEventTime(event.startDate)}
+          </p>
+          {(event.venue?.name || event.city) && (
+            <p className="inline-flex items-center gap-2">
+              <MapPin className="size-4 shrink-0 text-[var(--bf-accent-ink)]/80" aria-hidden />
+              {[event.venue?.name, event.city].filter(Boolean).join(', ')}
+            </p>
+          )}
+        </div>
+
+        <TicketProgress sold={event.ticketSold} capacity={event.ticketCapacity} />
+      </article>
+    );
   }
 
   const filtered = useMemo(() => {
@@ -243,8 +339,8 @@ export function EventManagementTable({
             Etkinliklerim
           </h1>
           <p className="mt-2 max-w-xl text-sm leading-relaxed text-muted-foreground">
-            {organizationName} etkinliklerinizi yönetin, satışları takip edin ve
-            yeni etkinlik oluşturun.
+            {organizationName} etkinliklerinizi yönetin, satışları takip edin ve yeni etkinlik
+            oluşturun.
           </p>
         </div>
         <Link
@@ -306,7 +402,10 @@ export function EventManagementTable({
             </p>
           </div>
           <div className="relative w-full sm:max-w-xs">
-            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+            <Search
+              className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
             <Input
               type="search"
               aria-label="Etkinliklerde ara"
@@ -320,9 +419,45 @@ export function EventManagementTable({
             />
           </div>
         </div>
+        <div className="flex border-b border-border px-5 py-3">
+          <div
+            role="group"
+            aria-label="Görünüm"
+            className="inline-flex rounded-lg border border-border bg-background p-1"
+          >
+            {VIEW_OPTIONS.map((o) => {
+              const active = view === o.id;
+              return (
+                <button
+                  key={o.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => {
+                    setView(o.id);
+                    setPage(1);
+                  }}
+                  className={cn(
+                    'inline-flex min-h-11 items-center gap-2 rounded-md px-3 text-sm font-medium outline-none transition-colors focus-visible:shadow-[var(--shadow-focus)] sm:px-4',
+                    active
+                      ? 'bg-foreground text-background'
+                      : 'text-muted-foreground hover:bg-[var(--bf-muted-surface)] hover:text-foreground'
+                  )}
+                >
+                  <o.icon className="size-4" aria-hidden />
+                  {o.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         {/* Masaüstü tablo */}
-        <div className={cn('hidden overflow-x-auto', pageEvents.length > 0 && 'lg:block')}>
+        <div
+          className={cn(
+            'hidden overflow-x-auto',
+            view === 'liste' && pageEvents.length > 0 && 'lg:block'
+          )}
+        >
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border bg-muted/40 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
@@ -340,29 +475,25 @@ export function EventManagementTable({
                 <tr
                   key={event.id}
                   className="cursor-pointer transition-colors hover:bg-muted/30"
-                  onClick={() =>
-                    router.push(`/organizator-panel/etkinlik/${event.id}`)
-                  }
+                  onClick={() => router.push(`/organizator-panel/etkinlik/${event.id}`)}
                 >
                   <td className="px-5 py-4">
                     <div className="flex items-center gap-3">
-                    <EventThumb src={event.coverImage} className="aspect-video w-20" />
-                    <Link
-                      href={`/organizator-panel/etkinlik/${event.id}`}
-                      className="group block max-w-[280px]"
-                    >
-                      <p className="font-semibold text-foreground transition-colors group-hover:text-[var(--bf-accent-ink)]">
-                        {event.title}
-                      </p>
-                      <p className="mt-0.5 font-mono text-xs text-muted-foreground">
-                        {event.displayId}
-                      </p>
-                    </Link>
+                      <EventThumb src={event.coverImage} className="aspect-video w-20" />
+                      <Link
+                        href={`/organizator-panel/etkinlik/${event.id}`}
+                        className="group block max-w-[280px]"
+                      >
+                        <p className="font-semibold text-foreground transition-colors group-hover:text-[var(--bf-accent-ink)]">
+                          {event.title}
+                        </p>
+                        <p className="mt-0.5 font-mono text-xs text-muted-foreground">
+                          {event.displayId}
+                        </p>
+                      </Link>
                     </div>
                   </td>
-                  <td className="px-5 py-4 text-muted-foreground">
-                    {event.category.name}
-                  </td>
+                  <td className="px-5 py-4 text-muted-foreground">{event.category.name}</td>
                   <td className="px-5 py-4">
                     <span className="inline-flex items-center gap-1.5 text-muted-foreground">
                       <MapPin className="size-3.5 shrink-0 text-muted-foreground/70" />
@@ -370,16 +501,10 @@ export function EventManagementTable({
                     </span>
                   </td>
                   <td className="px-5 py-4">
-                    <EventDateCell
-                      startDate={event.startDate}
-                      endDate={event.endDate}
-                    />
+                    <EventDateCell startDate={event.startDate} endDate={event.endDate} />
                   </td>
                   <td className="px-5 py-4">
-                    <TicketProgress
-                      sold={event.ticketSold}
-                      capacity={event.ticketCapacity}
-                    />
+                    <TicketProgress sold={event.ticketSold} capacity={event.ticketCapacity} />
                   </td>
                   <td className="px-5 py-4">
                     <StatusBadge status={event.status} endDate={event.endDate} />
@@ -402,8 +527,9 @@ export function EventManagementTable({
                           <AlertDialogHeader>
                             <AlertDialogTitle>Etkinliği panelden kaldır?</AlertDialogTitle>
                             <AlertDialogDescription>
-                              <strong>{event.title}</strong> etkinliği organizatör panelinizden kaldırılacak.
-                              Sistem kayıtları ve satış verileri korunmaya devam eder; bu işlem yalnızca sizin görünümünüzü etkiler.
+                              <strong>{event.title}</strong> etkinliği organizatör panelinizden
+                              kaldırılacak. Sistem kayıtları ve satış verileri korunmaya devam eder;
+                              bu işlem yalnızca sizin görünümünüzü etkiler.
                             </AlertDialogDescription>
                           </AlertDialogHeader>
                           <AlertDialogFooter>
@@ -425,88 +551,29 @@ export function EventManagementTable({
           </table>
         </div>
 
-        {/* Mobil kartlar */}
-        <div className="divide-y divide-border lg:hidden">
-          {pageEvents.map((event) => (
-            <article
-              key={event.id}
-              className="relative space-y-4 px-5 py-5 transition-colors hover:bg-muted/30 has-[a:focus-visible]:bg-muted/30"
-            >
-              <div className="flex items-start justify-between gap-3">
-                <EventThumb src={event.coverImage} className="aspect-square w-14" />
-                <div className="min-w-0 flex-1">
-                  {/* Kartın tamamı bu bağlantıyla tıklanır (stretched link); silme
-                      alanı üstte (z-10) kalır — iç içe etkileşimli öğe yok. */}
-                  <Link
-                    href={`/organizator-panel/etkinlik/${event.id}`}
-                    className="text-base font-semibold text-foreground outline-none after:absolute after:inset-0 hover:text-[var(--bf-accent-ink)] focus-visible:underline"
-                  >
-                    {event.title}
-                  </Link>
-                  <p className="mt-1 font-mono text-xs text-muted-foreground">
-                    {event.displayId} · {event.category.name}
-                  </p>
-                </div>
-                <div className="relative z-10 flex flex-col items-end gap-2">
-                  <StatusBadge status={event.status} endDate={event.endDate} />
-                  {canDelete(event) && (
-                    <AlertDialog>
-                      <AlertDialogTrigger asChild>
-                        <button
-                          type="button"
-                          className="flex min-h-11 items-center gap-1 rounded px-2 text-xs text-muted-foreground outline-none hover:text-destructive focus-visible:shadow-[var(--shadow-focus)] disabled:opacity-50"
-                          disabled={deletingId === event.id}
-                          aria-label={`${event.title} etkinliğini panelden sil`}
-                        >
-                          <Trash2 className="size-3" aria-hidden />
-                          Sil
-                        </button>
-                      </AlertDialogTrigger>
-                      <AlertDialogContent>
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>Etkinliği panelden kaldır?</AlertDialogTitle>
-                          <AlertDialogDescription>
-                            <strong>{event.title}</strong> etkinliği organizatör panelinizden kaldırılacak. Sistem kayıtları ve satış verileri korunur.
-                          </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                          <AlertDialogCancel>Vazgeç</AlertDialogCancel>
-                          <AlertDialogAction
-                            onClick={() => void handleDelete(event.id)}
-                            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                          >
-                            {deletingId === event.id ? 'Siliniyor…' : 'Evet, Kaldır'}
-                          </AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
-                  )}
-                </div>
-              </div>
-
-              <div className="grid gap-2 text-sm text-muted-foreground">
-                <p className="inline-flex items-center gap-2">
-                  <CalendarDays className="size-4 shrink-0 text-[var(--bf-accent-ink)]/80" />
-                  {formatEventDate(event.startDate)} ·{' '}
-                  {formatEventTime(event.startDate)}
-                </p>
-                {(event.venue?.name || event.city) && (
-                  <p className="inline-flex items-center gap-2">
-                    <MapPin className="size-4 shrink-0 text-[var(--bf-accent-ink)]/80" aria-hidden />
-                    {[event.venue?.name, event.city].filter(Boolean).join(', ')}
-                  </p>
-                )}
-              </div>
-
-              <TicketProgress
-                sold={event.ticketSold}
-                capacity={event.ticketCapacity}
-              />
-            </article>
-          ))}
+        {/* Mobil kartlar (liste görünümü) */}
+        <div className={cn('divide-y divide-border lg:hidden', view !== 'liste' && 'hidden')}>
+          {pageEvents.map((event) => renderEventCard(event, 'row'))}
         </div>
 
-        {pageEvents.length === 0 && (
+        {view === 'kart' && pageEvents.length > 0 && (
+          <div className="grid gap-4 p-5 sm:grid-cols-2 xl:grid-cols-3">
+            {pageEvents.map((event) => renderEventCard(event, 'card'))}
+          </div>
+        )}
+
+        {view === 'takvim' && (
+          <div className="p-3 sm:p-5">
+            <EventCalendar
+              events={filtered}
+              month={month}
+              onMonthChange={setMonth}
+              workspaceHref={(id) => `/organizator-panel/etkinlik/${id}`}
+            />
+          </div>
+        )}
+
+        {view !== 'takvim' && pageEvents.length === 0 && (
           <div className="flex flex-col items-center justify-center px-6 py-16 text-center">
             <span className="flex size-14 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
               <CalendarDays className="size-7" />
@@ -531,7 +598,7 @@ export function EventManagementTable({
           </div>
         )}
 
-        {filtered.length > 0 && (
+        {view !== 'takvim' && filtered.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border bg-muted/20 px-5 py-4">
             <p className="text-sm text-muted-foreground">
               Sayfa {currentPage} / {totalPages}

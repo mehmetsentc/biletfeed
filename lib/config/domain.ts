@@ -382,12 +382,83 @@ export function getCookieDomain(): string | undefined {
   return `.${host}`;
 }
 
+type SiteEnv = Record<string, string | undefined>;
+
+function isLocalHostValue(host: string): boolean {
+  const h = host.split(':')[0]?.toLowerCase() ?? '';
+  return h === 'localhost' || h.endsWith('.localhost') || h === '127.0.0.1';
+}
+
+function vercelHostToOrigin(value: string | undefined): string | null {
+  const v = value?.trim().replace(/^https?:\/\//, '').replace(/\/$/, '');
+  if (!v || isLocalHostValue(v)) return null;
+  // Yalnız host bekleniyor (Vercel sistem değişkeni); yol/kullanıcı bilgisi içeriyorsa reddet
+  if (!/^[a-z0-9.-]+(?::\d+)?$/i.test(v)) return null;
+  return `https://${v}`;
+}
+
+/**
+ * Herkese açık site kök adresi (paylaşım, canonical, e-posta linkleri).
+ *
+ * Güvenilmeyen Host / X-Forwarded-Host başlıkları KULLANILMAZ; yalnızca
+ * yapılandırma ve Vercel'in sistem değişkenleri:
+ * 1. NEXT_PUBLIC_SITE_URL / NEXT_PUBLIC_APP_URL (açıkça tanımlıysa)
+ * 2. Preview: dalın sabit adresi (VERCEL_BRANCH_URL) — staging/launch-03 için
+ *    biletfeed-git-staging-launch-03-….vercel.app
+ * 3. Canonical host localhost değilse onu
+ * 4. Production'da yapılandırma eksikse Vercel production adresi
+ * 5. Yerel geliştirme: localhost
+ */
+export function resolveSiteBaseUrl(env: SiteEnv = process.env): string {
+  const explicit = env.NEXT_PUBLIC_SITE_URL || env.NEXT_PUBLIC_APP_URL;
+  if (explicit) return explicit.replace(/\/$/, '');
+
+  const vercelEnv = env.VERCEL_ENV || env.NEXT_PUBLIC_VERCEL_ENV;
+  if (vercelEnv === 'preview') {
+    const branch =
+      vercelHostToOrigin(env.VERCEL_BRANCH_URL) ||
+      vercelHostToOrigin(env.NEXT_PUBLIC_VERCEL_BRANCH_URL) ||
+      vercelHostToOrigin(env.VERCEL_URL) ||
+      vercelHostToOrigin(env.NEXT_PUBLIC_VERCEL_URL);
+    if (branch) return branch;
+  }
+
+  const root = env.NEXT_PUBLIC_ROOT_DOMAIN || 'localhost:3000';
+  const canonical = env.NEXT_PUBLIC_CANONICAL_HOST || root.replace(/^www\./, '');
+  if (!isLocalHostValue(canonical)) {
+    const proto = env.NODE_ENV === 'production' ? 'https' : 'http';
+    return `${proto}://${canonical}`;
+  }
+
+  if (vercelEnv === 'production') {
+    const prod =
+      vercelHostToOrigin(env.VERCEL_PROJECT_PRODUCTION_URL) ||
+      vercelHostToOrigin(env.NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL);
+    if (prod) return prod;
+  }
+
+  return `http://${canonical}`;
+}
+
 export function getSiteUrl(path = ''): string {
-  const base =
-    process.env.NEXT_PUBLIC_SITE_URL ||
-    process.env.NEXT_PUBLIC_APP_URL ||
-    `${protocol}://${canonicalHost}`;
-  return `${base.replace(/\/$/, '')}${path}`;
+  // NEXT_PUBLIC_* istemcide derleme anında gömülür; process.env tek tek okunmalı
+  const base = resolveSiteBaseUrl({
+    NEXT_PUBLIC_SITE_URL: process.env.NEXT_PUBLIC_SITE_URL,
+    NEXT_PUBLIC_APP_URL: process.env.NEXT_PUBLIC_APP_URL,
+    NEXT_PUBLIC_ROOT_DOMAIN: process.env.NEXT_PUBLIC_ROOT_DOMAIN,
+    NEXT_PUBLIC_CANONICAL_HOST: process.env.NEXT_PUBLIC_CANONICAL_HOST,
+    NODE_ENV: process.env.NODE_ENV,
+    VERCEL_ENV: process.env.VERCEL_ENV,
+    NEXT_PUBLIC_VERCEL_ENV: process.env.NEXT_PUBLIC_VERCEL_ENV,
+    VERCEL_BRANCH_URL: process.env.VERCEL_BRANCH_URL,
+    NEXT_PUBLIC_VERCEL_BRANCH_URL: process.env.NEXT_PUBLIC_VERCEL_BRANCH_URL,
+    VERCEL_URL: process.env.VERCEL_URL,
+    NEXT_PUBLIC_VERCEL_URL: process.env.NEXT_PUBLIC_VERCEL_URL,
+    VERCEL_PROJECT_PRODUCTION_URL: process.env.VERCEL_PROJECT_PRODUCTION_URL,
+    NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL:
+      process.env.NEXT_PUBLIC_VERCEL_PROJECT_PRODUCTION_URL
+  });
+  return `${base}${path}`;
 }
 
 export function getCanonicalUrl(path = ''): string {

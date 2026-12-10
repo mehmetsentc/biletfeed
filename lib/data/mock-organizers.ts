@@ -4,7 +4,7 @@ export interface MockOrganizer {
   name: string;
   description: string;
   logo?: string;
-  coverImage: string;
+  coverImage?: string;
   followerCount: number;
   eventCount: number;
   verified: boolean;
