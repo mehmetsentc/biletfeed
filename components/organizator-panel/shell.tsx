@@ -1,26 +1,34 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { usePathname } from 'next/navigation';
+import { X } from 'lucide-react';
 import { useTranslations } from '@/components/providers';
 import { OrganizatorHeader } from '@/components/organizator-panel/header';
 import { OrganizatorSidebar } from '@/components/organizator-panel/sidebar';
-import { cn } from '@/lib/utils';
+import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet';
 
 export function OrganizatorShell({
   children,
   organizationName,
   displayName,
-  userEmail
+  userEmail,
+  onPanelHost = false
 }: {
   children: React.ReactNode;
   organizationName: string;
   displayName: string;
   userEmail?: string;
+  onPanelHost?: boolean;
 }) {
   const t = useTranslations();
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname();
+
+  // Sayfa değişince mobil menü kapanır
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
   const isWizard =
     pathname === '/organizator-panel/etkinlik/yeni' ||
     pathname === '/etkinlik/yeni';
@@ -47,22 +55,38 @@ export function OrganizatorShell({
 
   return (
     <div className="organizer-surface bg-organizer-shell flex min-h-screen">
+      {/* Masaüstü: kalıcı kenar çubuğu */}
       <OrganizatorSidebar
         organizationName={organizationName}
-        className={cn(
-          'fixed inset-y-0 left-0 z-40 transition-transform duration-200 lg:static lg:z-auto lg:min-h-screen',
-          mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-        )}
+        onPanelHost={onPanelHost}
+        className="hidden lg:flex lg:min-h-screen"
       />
 
-      {mobileOpen && (
-        <button
-          type="button"
-          className="fixed inset-0 z-30 bg-black/40 lg:hidden"
-          onClick={() => setMobileOpen(false)}
-          aria-label={t.common.close}
-        />
-      )}
+      {/* Mobil/tablet: odak tuzaklı çekmece (Esc ve dış tıklama ile kapanır;
+          kapalıyken bağlantılar klavye sırasında yer almaz) */}
+      <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
+        <SheetContent
+          side="left"
+          showCloseButton={false}
+          aria-describedby={undefined}
+          className="w-[17.5rem] border-0 bg-transparent p-0 lg:hidden"
+        >
+          <SheetTitle className="sr-only">{t.common.menu}</SheetTitle>
+          <OrganizatorSidebar
+            organizationName={organizationName}
+            onPanelHost={onPanelHost}
+            className="h-full"
+            headerSlot={
+              <SheetClose
+                className="inline-flex size-11 shrink-0 items-center justify-center rounded-full text-white/80 outline-none hover:bg-white/10 hover:text-white focus-visible:shadow-[var(--shadow-focus)]"
+                aria-label={t.common.close}
+              >
+                <X className="size-5" aria-hidden />
+              </SheetClose>
+            }
+          />
+        </SheetContent>
+      </Sheet>
 
       <div className="flex min-w-0 flex-1 flex-col">
         <OrganizatorHeader

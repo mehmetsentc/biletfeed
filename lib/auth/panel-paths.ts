@@ -35,12 +35,17 @@ export function toOrganizatorPanelRoute(path: string): string {
  * - panel.biletfeed.com → /baslangic, /giris (temiz)
  * - ana site / localhost → /organizator-panel/baslangic
  */
-export function panelServerPath(path: string, hostHeader: string | null): string {
+export function isPanelHostHeader(hostHeader: string | null): boolean {
   const hostname = (hostHeader ?? '').split(':')[0] ?? '';
-  const onPanel =
+  return (
     isOnOrganizerPanelHost(hostname) ||
     hostname.startsWith('panel.') ||
-    hostname.startsWith('organizer.');
+    hostname.startsWith('organizer.')
+  );
+}
+
+export function panelServerPath(path: string, hostHeader: string | null): string {
+  const onPanel = isPanelHostHeader(hostHeader);
   const clean = toPanelPublicPath(path);
   if (onPanel) return clean;
   return toOrganizatorPanelRoute(clean);
