@@ -10,3 +10,22 @@ export function maskEmail(email: string | null | undefined): string {
   const domain = email.slice(at + 1);
   return `${local[0]}•••@${domain}`;
 }
+
+/**
+ * Görünen ad, e-postanın yerel kısmından türetilmişse (kayıtta ad girilmediğinde
+ * varsayılan budur) adresi ele verir; bu durumda maskelenir. Gerçek ad aynen kalır.
+ */
+export function maskDisplayName(
+  displayName: string | null | undefined,
+  email: string | null | undefined
+): string {
+  const name = (displayName ?? '').trim();
+  if (!name) return '—';
+  if (name.includes('@')) return '•••';
+  const local = (email ?? '').split('@')[0]?.trim().toLowerCase() ?? '';
+  const lower = name.toLocaleLowerCase('tr-TR');
+  if (local && (lower === local || local.startsWith(lower) || lower.startsWith(local))) {
+    return `${name[0]}•••`;
+  }
+  return name;
+}

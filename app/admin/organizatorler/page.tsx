@@ -1,6 +1,6 @@
 import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import { hasAdminPermission } from '@/lib/auth/admin-permissions';
-import { maskEmail } from '@/lib/admin/pii';
+import { maskDisplayName, maskEmail } from '@/lib/admin/pii';
 import { getAdminOrganizers } from '@/lib/services/admin-dashboard';
 import { OrganizerAdminPanel } from '@/components/admin/organizer-admin-panel';
 import { getDefaultCommissionRate } from '@/lib/services/platform-settings';
@@ -18,7 +18,11 @@ export default async function AdminOrganizatorsPage() {
     : rawOrganizers.map((o) => ({
         ...o,
         contactPhone: null,
-        owner: { ...o.owner, email: maskEmail(o.owner.email) }
+        owner: {
+          ...o.owner,
+          displayName: maskDisplayName(o.owner.displayName, o.owner.email),
+          email: maskEmail(o.owner.email)
+        }
       }));
   return (
     <div className="space-y-6">
