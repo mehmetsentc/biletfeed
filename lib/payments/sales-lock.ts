@@ -1,5 +1,9 @@
 import { getPaymentProviderName } from '@/lib/payments/config';
 import type { PaymentProviderName } from '@/lib/payments/types';
+import {
+  publicTicketInventoryAvailable,
+  type CheckoutTicketType
+} from '@/lib/tickets/purchase-types';
 
 /**
  * Ücretli satış kilidi (2026-12-11).
@@ -38,4 +42,21 @@ export function assertPaidCheckoutEnabled(provider?: PaymentProviderName): void 
   if (!isPaidCheckoutEnabled(provider)) {
     throw new PaidCheckoutDisabledError();
   }
+}
+
+/** Satın alma sayfalarında gösterilen açıklama (etkinlik durumu değildir). */
+export const PAID_SALES_PAUSED_NOTICE =
+  'Bu etkinlik için online bilet satışı şu anda aktif değildir.';
+
+/**
+ * Satın alma akışı yalnız ücretli bilet içeriyorsa ve kilit kapalıysa true.
+ * Ücretsiz etkinlik (`allowsZeroPrice`) ve harici etkinlik etkilenmez.
+ * Tükendi / iptal durumundan bağımsızdır; onları ezmez.
+ */
+export function isPaidSalesPausedFor(ticketTypes: ReadonlyArray<CheckoutTicketType>): boolean {
+  // Satılabilir bilet yoksa (tükendi, satış kapandı, iptal/yayında değil) mevcut akış karar verir.
+  const available = ticketTypes.filter(publicTicketInventoryAvailable);
+  if (available.length === 0) return false;
+  if (available.some((t) => t.allowsZeroPrice)) return false;
+  return !isPaidCheckoutEnabled();
 }

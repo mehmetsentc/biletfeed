@@ -196,4 +196,74 @@ suite('ücretli satış kilidi (gerçek PostgreSQL)', () => {
     expect(result.status).toBe('pending');
     expect(createCheckoutSession).toHaveBeenCalledTimes(1);
   }, 30_000);
+
+  it('kilit kapalı: Tosla sağlayıcısıyla da ücretli ödeme reddedilir', async () => {
+    vi.stubEnv('PAYMENT_PROVIDER', 'tosla');
+    vi.stubEnv('PAID_CHECKOUT_ENABLED', '');
+    const { createCheckout } = await import('./orders');
+    const { PaidCheckoutDisabledError } = await import('@/lib/payments/sales-lock');
+    const before = await counts();
+    await expect(
+      createCheckout({
+        firebaseUid: ids.uid,
+        eventSlug: ids.paidSlug,
+        quantity: 1,
+        ticketTypeId: ids.paidType,
+        attendeeName: 'Kilit',
+        attendeeEmail: `${tag}@example.test`,
+        attendeePhone: '5550000000',
+        billing: BILLING
+      })
+    ).rejects.toBeInstanceOf(PaidCheckoutDisabledError);
+    expect(await counts()).toEqual(before);
+    expect(createCheckoutSession).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('kilit kapalı: kilit öncesi açılmış bekleyen sipariş tekrar denemede yeniden kullanılmaz', async () => {
+    // Kilit açıkken bekleyen sipariş oluşur (önceki testte de bir tane var).
+    vi.stubEnv('PAYMENT_PROVIDER', 'iyzico');
+    vi.stubEnv('PAID_CHECKOUT_ENABLED', 'true');
+    const { createCheckout } = await import('./orders');
+    const input = {
+      firebaseUid: ids.uid,
+      eventSlug: ids.paidSlug,
+      quantity: 1,
+      ticketTypeId: ids.paidType,
+      attendeeName: 'Kilit',
+      attendeeEmail: `${tag}@example.test`,
+      attendeePhone: '5550000000',
+      billing: BILLING
+    };
+    const pending = await createCheckout(input);
+    expect(pending.status).toBe('pending');
+    createCheckoutSession.mockClear();
+
+    // Kilit kapanır; aynı sepetle tekrar deneme bekleyen siparişe yönlendirilmez.
+    vi.stubEnv('PAID_CHECKOUT_ENABLED', '');
+    const { PaidCheckoutDisabledError } = await import('@/lib/payments/sales-lock');
+    const before = await counts();
+    await expect(createCheckout(input)).rejects.toBeInstanceOf(PaidCheckoutDisabledError);
+    expect(await counts()).toEqual(before);
+    expect(createCheckoutSession).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('kilit kapalı: doğrudan startPaymentCheckout çağrısı da reddedilir (ikinci savunma)', async () => {
+    lockClosed();
+    const { startPaymentCheckout } = await import('@/lib/payments/process');
+    const { PaidCheckoutDisabledError } = await import('@/lib/payments/sales-lock');
+    await expect(
+      startPaymentCheckout({
+        orderId: 'x',
+        amount: 100,
+        currency: 'TRY',
+        buyer: { id: ids.user, email: `${tag}@example.test` },
+        items: [{ id: ids.paidType, name: 'Genel', price: 100, quantity: 1 }],
+        eventTitle: 'Ücretli',
+        successUrl: 'https://example.test/ok',
+        failureUrl: 'https://example.test/fail',
+        callbackUrl: 'https://example.test/cb'
+      })
+    ).rejects.toBeInstanceOf(PaidCheckoutDisabledError);
+    expect(createCheckoutSession).not.toHaveBeenCalled();
+  }, 30_000);
 });
