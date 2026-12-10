@@ -28,8 +28,10 @@ export function EventCoverMedia({
         fallbackClassName="relative block aspect-video max-h-[min(40vh,360px)] w-full"
         width={width}
         height={height}
-        className="mx-auto block aspect-auto h-auto max-h-[min(70vh,760px)] w-full object-contain object-center"
-        style={{ width: '100%', height: 'auto', aspectRatio: 'auto' }}
+        className="mx-auto block h-auto max-h-[min(70vh,760px)] w-full object-contain object-center"
+        // `auto W / H`: yüklenmeden önce standart oranda yer ayrılır (CLS), yüklenince afişin
+        // kendi oranı kullanılır. Yalnız `auto` yazmak tarayıcının bu varsayılanını eziyordu.
+        style={{ width: '100%', height: 'auto', aspectRatio: `auto ${width} / ${height}` }}
         sizes="(max-width: 768px) 100vw, (max-width: 1280px) calc(100vw - 2rem), 1120px"
         quality={85}
         priority={priority}
