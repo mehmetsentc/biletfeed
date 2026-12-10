@@ -61,7 +61,7 @@ async function lastScrapeRun() {
 
 function Row({ row }: { row: StatusRow }) {
   return (
-    <li className="flex flex-col gap-1.5 py-3 sm:flex-row sm:items-center sm:gap-4">
+    <li className="flex flex-col items-start gap-1.5 py-3 sm:flex-row sm:items-center sm:gap-4">
       <div className="min-w-0 flex-1">
         <p className="text-sm font-medium text-foreground">{row.label}</p>
         <p className="text-xs text-muted-foreground">{row.detail}</p>
