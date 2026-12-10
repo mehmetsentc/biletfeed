@@ -87,6 +87,8 @@ describe('etkin sayfa ve breadcrumb', () => {
       'Detay'
     ]);
     expect(adminBreadcrumbs('/admin').map((c) => c.label)).toEqual(['Genel Bakış']);
+    // Grup adı sayfa adıyla aynıysa tekrar edilmez
+    expect(adminBreadcrumbs('/admin/organizatorler').map((c) => c.label)).toEqual(['Organizatörler']);
   });
   it('arama Türkçe büyük/küçük harften bağımsız', () => {
     const r = searchAdminNav(ADMIN_NAV_GROUPS, 'İADE');
