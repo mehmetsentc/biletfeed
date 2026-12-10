@@ -138,7 +138,7 @@ export default async function AdminEventsPage({ searchParams }: { searchParams: 
                     <th scope="col" className="px-4 py-3 font-semibold">Organizatör</th>
                     <th scope="col" className="px-4 py-3 font-semibold">Durum</th>
                     <th scope="col" className="px-4 py-3 font-semibold">Satış</th>
-                    <th scope="col" className="px-4 py-3"><span className="sr-only">İşlemler</span></th>
+                    <th scope="col" className="relative px-4 py-3"><span className="sr-only">İşlemler</span></th>
                   </tr>
                 </thead>
                 <tbody>

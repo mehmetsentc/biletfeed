@@ -467,7 +467,7 @@ export function EventManagementTable({
                 <th className="px-5 py-3.5">Tarih</th>
                 <th className="px-5 py-3.5">Bilet</th>
                 <th className="px-5 py-3.5">Durum</th>
-                <th className="px-5 py-3.5"><span className="sr-only">İşlemler</span></th>
+                <th className="relative px-5 py-3.5"><span className="sr-only">İşlemler</span></th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">

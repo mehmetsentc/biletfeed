@@ -287,7 +287,7 @@ export function OrganizerCouponsPanel({
               <th className="p-3 font-medium">İndirim</th>
               <th className="p-3 font-medium">Kullanım / Adet</th>
               <th className="p-3 font-medium">Durum</th>
-              <th className="p-3 font-medium"><span className="sr-only">İşlemler</span></th>
+              <th className="relative p-3 font-medium"><span className="sr-only">İşlemler</span></th>
             </tr>
           </thead>
           <tbody>
