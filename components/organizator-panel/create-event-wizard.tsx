@@ -936,7 +936,7 @@ export function CreateOrganizerEventWizard({
   if (submitSuccess === 'pending') {
     return (
       <div className="mx-auto flex min-h-[60vh] max-w-lg flex-col items-center justify-center px-4 text-center">
-        <span className="flex size-16 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+        <span className="flex size-16 items-center justify-center rounded-full bg-[var(--bf-warning-soft)] text-[var(--bf-warning-text)]">
           <Clock className="size-8" />
         </span>
         <h1 className="mt-6 text-2xl font-bold text-foreground">Onay bekliyor</h1>
@@ -1159,7 +1159,7 @@ export function CreateOrganizerEventWizard({
                             />
                             {session.endTime && session.startTime &&
                               session.endTime <= session.startTime && (
-                              <p className="mt-1.5 flex items-center gap-1 text-xs text-amber-500">
+                              <p className="mt-1.5 flex items-center gap-1 text-xs text-[var(--bf-warning-text)]">
                                 <span>⚠</span>
                                 Bitiş saati başlangıçtan önce — etkinlik ertesi güne uzanıyor (+1 gün otomatik)
                               </p>

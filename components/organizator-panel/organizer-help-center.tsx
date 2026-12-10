@@ -105,7 +105,7 @@ export function OrganizerHelpHome({
             href="#bilgi-tabani"
             className="group flex gap-4 rounded-[var(--radius-card)] border bg-card p-5 shadow-sm transition-all hover:border-primary/30 hover:shadow-md"
           >
-            <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-600">
+            <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-[var(--bf-warning-soft)] text-[var(--bf-warning-text)]">
               <BookOpen className="size-5" />
             </div>
             <div>
