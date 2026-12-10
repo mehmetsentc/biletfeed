@@ -32,12 +32,12 @@ export default function Error({ error, reset }: Props) {
           <RefreshCw className="size-4" />
           Tekrar Dene
         </Button>
-        <Link href="/">
-          <Button variant="outline" className="gap-2 rounded-full">
+        <Button asChild variant="outline" className="gap-2 rounded-full">
+          <Link href="/">
             <Home className="size-4" />
             Ana Sayfa
-          </Button>
-        </Link>
+          </Link>
+        </Button>
       </div>
       {error.digest && (
         <p className="mt-6 text-xs text-muted-foreground/60">

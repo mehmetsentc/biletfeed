@@ -132,22 +132,41 @@ export async function exportOrganizerTicketsCsv(
   return buildCsv(rows);
 }
 
-export async function searchAdminTickets(query: string, limit = 50) {
+export async function searchAdminTickets(
+  query: string,
+  limit = 50,
+  scope: 'full' | 'basic' = 'full'
+) {
   await ensureDbConnection();
   const q = query.trim();
   if (!q) return [];
 
+  // 'basic': yalnız bilet kodu ve görünen ad. E-posta/QR anahtarıyla arama
+  // hesap veya bilet varlığını ele verir; hassas yetki ister.
+  const or =
+    scope === 'full'
+      ? [
+          { ticketCode: { contains: q, mode: 'insensitive' as const } },
+          { attendeeName: { contains: q, mode: 'insensitive' as const } },
+          { attendeeEmail: { contains: q, mode: 'insensitive' as const } },
+          { user: { email: { contains: q, mode: 'insensitive' as const } } },
+          { user: { displayName: { contains: q, mode: 'insensitive' as const } } },
+          { validationToken: q }
+        ]
+      : [
+          { ticketCode: { contains: q, mode: 'insensitive' as const } },
+          {
+            AND: [
+              { attendeeName: { contains: q, mode: 'insensitive' as const } },
+              { NOT: { attendeeName: { contains: '@' } } }
+            ]
+          }
+        ];
+
   return prisma.purchasedTicket.findMany({
     where: {
       deletedAt: null,
-      OR: [
-        { ticketCode: { contains: q, mode: 'insensitive' } },
-        { attendeeName: { contains: q, mode: 'insensitive' } },
-        { attendeeEmail: { contains: q, mode: 'insensitive' } },
-        { user: { email: { contains: q, mode: 'insensitive' } } },
-        { user: { displayName: { contains: q, mode: 'insensitive' } } },
-        { validationToken: q }
-      ]
+      OR: or
     },
     include: {
       event: { select: { title: true } },

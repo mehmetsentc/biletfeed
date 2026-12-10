@@ -293,6 +293,12 @@ export function buildFeedNewsArticleSchema(post: {
  * Haberdeki resmî platform gömmesi için VideoObject. Videonun platformdaki
  * yükleme tarihi bilinmediğinden uploadDate UYDURULMAZ (alan eklenmez).
  */
+/**
+ * Gömülü video için VideoObject. Google `uploadDate`'i zorunlu tutar; gerçek
+ * (platformdan doğrulanmış) yükleme tarihi yoksa işaretleme üretilmez —
+ * yayın tarihi veya uydurma tarih kullanılmaz. Şu an veri modelinde video
+ * yükleme tarihi alanı yok; bu yüzden feed detayında VideoObject çıkmaz.
+ */
 export function buildFeedVideoObjectSchema(params: {
   name: string;
   description: string;
@@ -300,7 +306,9 @@ export function buildFeedVideoObjectSchema(params: {
   contentUrl: string;
   thumbnailUrl: string | null;
   pageUrl: string;
+  uploadDate: string | null;
 }) {
+  if (!params.uploadDate || !params.thumbnailUrl) return null;
   return {
     '@context': 'https://schema.org',
     '@type': 'VideoObject',
@@ -308,7 +316,8 @@ export function buildFeedVideoObjectSchema(params: {
     description: params.description,
     embedUrl: params.embedUrl,
     url: params.contentUrl,
-    ...(params.thumbnailUrl ? { thumbnailUrl: [params.thumbnailUrl] } : {}),
+    thumbnailUrl: [params.thumbnailUrl],
+    uploadDate: params.uploadDate,
     isPartOf: { '@type': 'WebPage', '@id': params.pageUrl }
   };
 }

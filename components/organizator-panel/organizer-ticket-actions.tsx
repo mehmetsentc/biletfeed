@@ -1,17 +1,22 @@
 'use client';
 
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 
 export function OrganizerTicketActions({
   ticketId,
   ticketCode,
-  status
+  status,
+  canResend = true
 }: {
   ticketId: string;
   ticketCode: string;
   status: string;
+  /** Baskı biletinde (e-posta alıcısı yok) ve iptal/iade biletinde yeniden gönderim gösterilmez */
+  canResend?: boolean;
 }) {
+  const router = useRouter();
   const [loading, setLoading] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
@@ -46,6 +51,8 @@ export function OrganizerTicketActions({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || data.message);
       setMessage(data.message || 'Giriş kaydedildi');
+      // Sunucu tarafı tablo yeni durumla (Kullanıldı) yeniden çizilsin
+      router.refresh();
     } catch (e) {
       setMessage(e instanceof Error ? e.message : 'Hata');
     } finally {
@@ -56,28 +63,18 @@ export function OrganizerTicketActions({
   return (
     <div className="flex flex-col items-end gap-1">
       <div className="flex gap-1">
-        <Button
-          variant="ghost"
-          size="sm"
-          disabled={!!loading}
-          onClick={() => void resend()}
-        >
-          {loading === 'resend' ? '…' : 'Yeniden Gönder'}
-        </Button>
+        {canResend && (
+          <Button variant="ghost" size="sm" disabled={!!loading} onClick={() => void resend()}>
+            {loading === 'resend' ? '…' : 'Yeniden Gönder'}
+          </Button>
+        )}
         {status === 'VALID' && (
-          <Button
-            variant="outline"
-            size="sm"
-            disabled={!!loading}
-            onClick={() => void checkIn()}
-          >
+          <Button variant="outline" size="sm" disabled={!!loading} onClick={() => void checkIn()}>
             {loading === 'checkin' ? '…' : 'Giriş Yap'}
           </Button>
         )}
       </div>
-      {message && (
-        <span className="text-xs text-muted-foreground">{message}</span>
-      )}
+      {message && <span className="text-xs text-muted-foreground">{message}</span>}
       <span className="font-mono text-[10px] text-muted-foreground">{ticketCode}</span>
     </div>
   );

@@ -1,8 +1,43 @@
-// @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clearAuthTransientStorage } from './logout-cleanup';
 
+/**
+ * jsdom bağımlılığı olmadan: Web Storage arayüzünün bellek içi karşılığı.
+ * (jsdom package.json'da yoktu; CI'da `npm ci` sonrası test başlatılamıyordu.)
+ */
+class MemoryStorage implements Storage {
+  private map = new Map<string, string>();
+  get length() {
+    return this.map.size;
+  }
+  clear() {
+    this.map.clear();
+  }
+  getItem(key: string) {
+    return this.map.has(key) ? this.map.get(key)! : null;
+  }
+  key(index: number) {
+    return [...this.map.keys()][index] ?? null;
+  }
+  removeItem(key: string) {
+    this.map.delete(key);
+  }
+  setItem(key: string, value: string) {
+    this.map.set(key, String(value));
+  }
+}
+
+const localStorage = new MemoryStorage();
+const sessionStorage = new MemoryStorage();
+vi.stubGlobal('window', globalThis);
+vi.stubGlobal('localStorage', localStorage);
+vi.stubGlobal('sessionStorage', sessionStorage);
+
 describe('clearAuthTransientStorage', () => {
+  afterAll(() => {
+    vi.unstubAllGlobals();
+  });
+
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();

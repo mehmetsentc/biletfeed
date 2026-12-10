@@ -4,11 +4,9 @@ import Link from 'next/link';
 import { ExternalLink, Ticket } from 'lucide-react';
 import { useTranslations } from '@/components/providers';
 import { Button } from '@/components/ui/button';
-import {
-  getEventTicketUrl,
-  isExternalListing
-} from '@/lib/events/ticket-url';
+import { getEventTicketUrl } from '@/lib/events/ticket-url';
 import { getEventPlatformTheme } from '@/lib/events/platform-theme';
+import { getEventTicketCta } from '@/lib/events/event-ticket-cta';
 import type { MockEvent } from '@/lib/data/mock-events';
 import { mobileBottomNavOffsetClass, shouldHideBottomNav } from '@/lib/layout/navigation';
 import { cn } from '@/lib/utils';
@@ -26,14 +24,9 @@ export function EventMobileTicketBar({
   const t = useTranslations();
   const pathname = usePathname();
   const hideBottomNav = shouldHideBottomNav(pathname);
-  const external = isExternalListing(event);
   const ticketUrl = getEventTicketUrl(event);
   const theme = getEventPlatformTheme(event);
-
-  const priceText =
-    event.isFree || event.price === 0
-      ? t.events.free
-      : `${event.price.toLocaleString('tr-TR')} ₺`;
+  const cta = getEventTicketCta(event, purchasable);
 
   return (
     <div
@@ -47,38 +40,49 @@ export function EventMobileTicketBar({
     >
       <div className="mx-auto flex max-w-lg items-center gap-4">
         <div className="min-w-0 flex-1">
-          <p className="text-xs font-medium text-muted-foreground">
-            {t.events.startingPrice}
-          </p>
-          <p className="truncate text-lg font-bold">{priceText}</p>
+          {cta.priceLabel ? (
+            <>
+              <p className="text-xs font-medium text-muted-foreground">{cta.priceCaption}</p>
+              <p
+                className={cn(
+                  'truncate text-lg font-bold',
+                  cta.kind === 'disabled' && 'text-muted-foreground line-through'
+                )}
+              >
+                {cta.priceLabel}
+              </p>
+            </>
+          ) : (
+            <p className="line-clamp-2 text-sm font-semibold">{event.title}</p>
+          )}
         </div>
-        {purchasable ? (
+        {cta.kind !== 'disabled' ? (
           <Button
             size="lg"
             className="h-12 shrink-0 gap-2 rounded-xl px-5 text-sm font-bold hover:opacity-95"
             style={{ backgroundColor: theme.accent, color: theme.accentForeground }}
             asChild
           >
-            {external ? (
+            {cta.kind === 'external' ? (
               <a href={ticketUrl} target="_blank" rel="noopener noreferrer">
-                <ExternalLink className="size-5" />
+                <ExternalLink className="size-5" aria-hidden />
                 {theme.ctaLabel}
+                <span className="sr-only"> (yeni sekmede açılır)</span>
               </a>
             ) : (
               <Link href={ticketUrl}>
-                <Ticket className="size-5" />
+                <Ticket className="size-5" aria-hidden />
                 {theme.ctaLabel}
               </Link>
             )}
           </Button>
         ) : (
-          <Button
-            size="lg"
-            disabled
-            className="h-12 shrink-0 rounded-xl px-5 text-sm font-bold"
+          <span
+            role="status"
+            className="inline-flex h-12 shrink-0 items-center rounded-xl border border-border bg-muted px-5 text-sm font-bold text-muted-foreground"
           >
-            {t.events.salesClosed}
-          </Button>
+            {cta.disabledLabel}
+          </span>
         )}
       </div>
     </div>

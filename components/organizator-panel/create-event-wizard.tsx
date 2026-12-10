@@ -1,6 +1,15 @@
 'use client';
 
 import { useState, useRef, useEffect, useCallback } from 'react';
+import {
+  describeSaveFailure,
+  findRecentlyCreatedEvent,
+  validateBasicsStep,
+  validateContentStep,
+  validateVenueStep,
+  type BasicsField,
+  type BasicsStepError
+} from '@/lib/organizator/event-wizard-validation';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { EventStatus } from '@prisma/client';
@@ -141,7 +150,10 @@ function DateTimeField({
   value,
   onChange,
   min,
-  required
+  required,
+  id,
+  invalid,
+  describedBy
 }: {
   type: 'date' | 'time';
   icon: React.ElementType;
@@ -149,6 +161,10 @@ function DateTimeField({
   onChange: (value: string) => void;
   min?: string;
   required?: boolean;
+  /** Tarihte input'a, saatte saat seçicisine verilir; etiketin htmlFor'u ile eşleşir. */
+  id?: string;
+  invalid?: boolean;
+  describedBy?: string;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -163,7 +179,10 @@ function DateTimeField({
           <Icon className="size-4" />
         </span>
         <select
-          aria-label="Saat"
+          id={id}
+          aria-label={id ? undefined : 'Saat'}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
           required={required}
           value={hour}
           onChange={(e) => {
@@ -229,10 +248,13 @@ function DateTimeField({
       </button>
       <Input
         ref={inputRef}
+        id={id}
         type="date"
         value={value}
         min={min}
         required={required}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
         onChange={(e) => onChange(e.target.value)}
         className="h-11 rounded-lg pl-10"
       />
@@ -400,6 +422,41 @@ interface CreateOrganizerEventWizardProps {
   wasPreviouslyApproved?: boolean;
 }
 
+
+const PENDING_CREATE_KEY = 'bf_event_create_pending';
+const PENDING_CREATE_TTL_MS = 10 * 60_000;
+type PendingCreate = { title: string; startDate: string; sentAt: number };
+
+function writePendingCreate(p: PendingCreate) {
+  try {
+    sessionStorage.setItem(PENDING_CREATE_KEY, JSON.stringify(p));
+  } catch {
+    /* depolama kapalı — koruma yalnız bu sekmede çalışır */
+  }
+}
+function clearPendingCreate() {
+  try {
+    sessionStorage.removeItem(PENDING_CREATE_KEY);
+  } catch {
+    /* yok say */
+  }
+}
+function readPendingCreate(): PendingCreate | null {
+  try {
+    const raw = sessionStorage.getItem(PENDING_CREATE_KEY);
+    if (!raw) return null;
+    const p = JSON.parse(raw) as PendingCreate;
+    if (typeof p?.title !== 'string' || typeof p?.startDate !== 'string' || typeof p?.sentAt !== 'number') return null;
+    if (Date.now() - p.sentAt > PENDING_CREATE_TTL_MS) {
+      sessionStorage.removeItem(PENDING_CREATE_KEY);
+      return null;
+    }
+    return p;
+  } catch {
+    return null;
+  }
+}
+
 export function CreateOrganizerEventWizard({
   mode = 'create',
   eventId,
@@ -471,7 +528,42 @@ export function CreateOrganizerEventWizard({
   );
   const [publishing, setPublishing] = useState(false);
   const [submitSuccess, setSubmitSuccess] = useState<'pending' | null>(null);
+  /** Oluşturma başarılı ama kurallar kaydedilemedi — tekrar POST mükerrer etkinlik üretmesin */
+  const [partialSavedId, setPartialSavedId] = useState<string | null>(null);
+  // Aynı anda iki kaydetme isteği (çift tıklama, Enter) gönderilmesini engeller;
+  // state güncellemesi bir sonraki render'a kadar görünmediği için ref kullanılır.
+  const savingRef = useRef(false);
+
+  // Sayfa bir oluşturma isteği sürerken yenilendiyse, etkinliğin sunucuda
+  // oluşup oluşmadığını kontrol et; oluştuysa yeniden POST yerine düzenlemeye yönlendir.
+  useEffect(() => {
+    if (isEdit) return;
+    const pending = readPendingCreate();
+    if (!pending) return;
+    let cancelled = false;
+    void fetch('/api/organizer/events', { credentials: 'include' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { events?: Array<{ id: string; title?: string; startDate?: string; createdAt?: string }> } | null) => {
+        if (cancelled || !d) return;
+        const existingId = findRecentlyCreatedEvent(d.events ?? [], pending);
+        clearPendingCreate();
+        if (existingId) {
+          clearEventWizardDraft();
+          setDirty(false);
+          setPartialSavedId(existingId);
+          setError('Önceki kaydetme isteğinde etkinlik oluşturulmuş. Mükerrer kayıt oluşmaması için düzenleme sayfasından devam edin.');
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isEdit]);
+  const [dirty, setDirty] = useState(false);
+  const dirtyBaselineRef = useRef(true);
   const [error, setError] = useState<string | null>(null);
+  const [basicsError, setBasicsError] = useState<BasicsStepError | null>(null);
   const [draftRestored, setDraftRestored] = useState(isEdit);
   const ticketCategoriesRef = useRef(ticketCategories);
   ticketCategoriesRef.current = ticketCategories;
@@ -579,6 +671,7 @@ export function CreateOrganizerEventWizard({
   const isFestival = category === 'festival';
 
   function updateSession(id: string, field: keyof SessionRow, value: string) {
+    setBasicsError((prev) => (prev && prev.field === field ? null : prev));
     setSessions((prev) =>
       prev.map((s) => (s.id === id ? { ...s, [field]: value } : s))
     );
@@ -681,8 +774,92 @@ export function CreateOrganizerEventWizard({
     }
   }
 
+  /** Yalnız ilk seansın (tek etkinlik) alanları 1. adımda satır içi hata alır. */
+  function sessionErrorProps(index: number, field: BasicsField) {
+    const active = index === 0 && basicsError?.field === field;
+    return {
+      invalid: active,
+      describedBy: active ? `wizard-${field}-${index}-error` : undefined
+    };
+  }
+
+  function renderSessionFieldError(index: number, field: BasicsField) {
+    if (index !== 0 || basicsError?.field !== field) return null;
+    return (
+      <p id={`wizard-${field}-${index}-error`} role="alert" className="mt-1.5 text-xs font-medium text-destructive">
+        {basicsError.message}
+      </p>
+    );
+  }
+
+  // Kaydedilmemiş değişiklik: ilk render (ve taslak/initialData yüklemesi) taban kabul edilir
+  useEffect(() => {
+    if (dirtyBaselineRef.current) {
+      dirtyBaselineRef.current = false;
+      return;
+    }
+    setDirty(true);
+  }, [
+    title,
+    category,
+    citySlug,
+    sessions,
+    location,
+    venueName,
+    venueAddress,
+    venueDetail,
+    onlineUrl,
+    tags,
+    performers,
+    description,
+    ticketType,
+    ticketCategories,
+    attendeeQuestions,
+    accessPassword,
+    hiddenFromSearch,
+    ruleSet,
+    previewImage
+  ]);
+
+  useEffect(() => {
+    if (!dirty || publishing) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      // Eski tarayıcılar için
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [dirty, publishing]);
+
   function goToNextStep() {
     setError(null);
+    setBasicsError(null);
+    if (step === 1) {
+      const first = sessions[0];
+      const basics = validateBasicsStep({
+        title,
+        category,
+        isFestival,
+        recurring: eventTypeMode === 'recurring',
+        firstSession: first
+          ? { startDate: first.startDate, startTime: first.startTime, endDate: first.endDate }
+          : null
+      });
+      if (basics) {
+        setBasicsError(basics);
+        setError(basics.message);
+        const targetId = basics.field === 'title' || basics.field === 'category'
+          ? `wizard-${basics.field}`
+          : `wizard-${basics.field}-0`;
+        window.requestAnimationFrame(() => {
+          const el = document.getElementById(targetId);
+          el?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          el?.focus({ preventScroll: true });
+        });
+        return;
+      }
+    }
     if (step === 1 && eventTypeMode === 'recurring') {
       const expanded = expandRecurringSessions(
         sessions.filter(isValidSessionRow),
@@ -691,6 +868,26 @@ export function CreateOrganizerEventWizard({
       if (expanded.length < 2) {
         setError(
           'Tekrarlayan etkinlik için en az iki seans gerekir. İkinci seansı ekleyin veya başlangıç–bitiş tarih aralığı seçin (her gün ayrı seans olur).'
+        );
+        return;
+      }
+    }
+    if (step === 2) {
+      const venueError = validateVenueStep({ location, venueName, onlineUrl });
+      if (venueError) {
+        setError(venueError.message);
+        window.requestAnimationFrame(() =>
+          document.getElementById('wizard-step-error')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+        );
+        return;
+      }
+    }
+    if (step === 3) {
+      const contentError = validateContentStep({ description });
+      if (contentError) {
+        setError(contentError);
+        window.requestAnimationFrame(() =>
+          document.getElementById('wizard-step-error')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
         );
         return;
       }
@@ -720,7 +917,22 @@ export function CreateOrganizerEventWizard({
   }
 
   async function saveEvent(targetStatus?: 'draft' | 'pending' | 'published') {
+    if (savingRef.current) return;
+    savingRef.current = true;
+    try {
+      await saveEventOnce(targetStatus);
+    } finally {
+      savingRef.current = false;
+    }
+  }
+
+  async function saveEventOnce(targetStatus?: 'draft' | 'pending' | 'published') {
     setError(null);
+    if (!isEdit && partialSavedId) {
+      // Etkinlik zaten oluşturuldu; yeniden POST mükerrer kayıt üretir
+      router.push(`/organizator-panel/etkinlik/${partialSavedId}/duzenle`);
+      return;
+    }
     persistDraftSnapshot();
     const isFestivalCategory = category === 'festival';
     const activeSessions =
@@ -757,6 +969,11 @@ export function CreateOrganizerEventWizard({
 
     if (!title.trim() || !category || !description.trim()) {
       setError('Lütfen zorunlu alanları doldurun.');
+      return;
+    }
+    const contentError = validateContentStep({ description });
+    if (contentError) {
+      setError(contentError);
       return;
     }
     if (location !== 'online' && !venueName.trim()) {
@@ -808,10 +1025,13 @@ export function CreateOrganizerEventWizard({
           credentials: 'include',
           body: fd
         });
-        if (uploadRes.ok) {
-          const uploadData = await uploadRes.json();
-          coverImageUrl = uploadData.url;
+        const uploadData = (await uploadRes.json().catch(() => ({}))) as { url?: string; error?: string };
+        if (!uploadRes.ok || !uploadData.url) {
+          throw new Error(
+            `Kapak görseli yüklenemedi${uploadData.error ? ` (${uploadData.error})` : ''}. Etkinlik kaydedilmedi; görseli kaldırıp veya değiştirip tekrar deneyin.`
+          );
         }
+        coverImageUrl = uploadData.url;
       } else if (previewImage?.startsWith('http')) {
         coverImageUrl = previewImage;
       }
@@ -874,17 +1094,57 @@ export function CreateOrganizerEventWizard({
           : {})
       };
 
-      const res = await fetch(
-        isEdit && eventId ? `/api/organizer/events/${eventId}` : '/api/organizer/events',
-        {
-          method: isEdit ? 'PATCH' : 'POST',
-          credentials: 'include',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload)
+      const sentAt = Date.now();
+      if (!isEdit) writePendingCreate({ title: payload.title, startDate, sentAt });
+      let res: Response;
+      try {
+        res = await fetch(
+          isEdit && eventId ? `/api/organizer/events/${eventId}` : '/api/organizer/events',
+          {
+            method: isEdit ? 'PATCH' : 'POST',
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          }
+        );
+      } catch (networkErr) {
+        // Yanıt kayboldu: istek sunucuya ulaşıp etkinlik oluşmuş olabilir.
+        // Yeniden POST mükerrer kayıt üretmesin diye önce sunucuda ara.
+        if (!isEdit) {
+          const existingId = await fetch('/api/organizer/events', { credentials: 'include' })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((d: { events?: Array<{ id: string; title?: string; startDate?: string; createdAt?: string }> } | null) =>
+              findRecentlyCreatedEvent(d?.events ?? [], { title: payload.title, startDate, sentAt })
+            )
+            .catch(() => null);
+          if (existingId) {
+            clearPendingCreate();
+            clearEventWizardDraft();
+            setDirty(false);
+            setPartialSavedId(existingId);
+            setError(
+              'Bağlantı kesildi ancak etkinlik kaydedilmiş. Mükerrer kayıt oluşmaması için düzenleme sayfasından devam edin.'
+            );
+            setPublishing(false);
+            return;
+          }
         }
-      );
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || (isEdit ? 'Kayıt başarısız' : 'Kayıt başarısız'));
+        throw networkErr;
+      }
+      if (!isEdit) clearPendingCreate();
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        events?: Array<{ id: string }>;
+        event?: { id: string };
+      };
+      if (!res.ok) {
+        throw new Error(
+          data.error ||
+            (res.status >= 500
+              ? 'Sunucu hatası. Etkinlik kaydedilmedi; lütfen tekrar deneyin.'
+              : 'Kayıt başarısız. Etkinlik kaydedilmedi.')
+        );
+      }
 
       const savedEvents: Array<{ id: string }> = Array.isArray(data.events)
         ? data.events
@@ -909,11 +1169,23 @@ export function CreateOrganizerEventWizard({
         });
         if (!rulesRes.ok) {
           const rulesData = (await rulesRes.json().catch(() => ({}))) as { error?: string };
+          if (!isEdit) {
+            // Etkinlik veritabanına yazıldı; kurallar yazılamadı. Yeniden POST yerine düzenlemeye yönlendir.
+            clearEventWizardDraft();
+            setDirty(false);
+            setPartialSavedId(ev.id);
+            setError(
+              `Etkinlik kaydedildi ancak kurallar kaydedilemedi${rulesData.error ? ` (${rulesData.error})` : ''}. Mükerrer kayıt oluşmaması için kuralları düzenleme sayfasından tamamlayın.`
+            );
+            setPublishing(false);
+            return;
+          }
           throw new Error(rulesData.error || 'Etkinlik kuralları kaydedilemedi');
         }
       }
 
       if (!isEdit) clearEventWizardDraft();
+      setDirty(false);
 
       if (!isEdit && targetStatus === 'pending') {
         setSubmitSuccess('pending');
@@ -923,7 +1195,7 @@ export function CreateOrganizerEventWizard({
 
       router.push(isEdit && eventId ? `/organizator-panel/etkinlik/${eventId}` : '/organizator-panel/etkinlikler');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Hata oluştu');
+      setError(describeSaveFailure(err, typeof navigator === 'undefined' ? true : navigator.onLine));
       setPublishing(false);
     }
   }
@@ -936,7 +1208,7 @@ export function CreateOrganizerEventWizard({
   if (submitSuccess === 'pending') {
     return (
       <div className="mx-auto flex min-h-[60vh] max-w-lg flex-col items-center justify-center px-4 text-center">
-        <span className="flex size-16 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+        <span className="flex size-16 items-center justify-center rounded-full bg-[var(--bf-warning-soft)] text-[var(--bf-warning-text)]">
           <Clock className="size-8" />
         </span>
         <h1 className="mt-6 text-2xl font-bold text-foreground">Onay bekliyor</h1>
@@ -1000,9 +1272,21 @@ export function CreateOrganizerEventWizard({
 
         <div className="space-y-6 p-4 md:p-8">
           {error && (
-            <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive">
-              {error}
-            </p>
+            <div
+              id="wizard-step-error"
+              role="alert"
+              className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+            >
+              <p>{error}</p>
+              {partialSavedId ? (
+                <Link
+                  href={`/organizator-panel/etkinlik/${partialSavedId}/duzenle`}
+                  className="mt-2 inline-flex min-h-11 items-center font-semibold underline underline-offset-2"
+                >
+                  Düzenleme sayfasına git
+                </Link>
+              ) : null}
+            </div>
           )}
 
           {step === 1 && (
@@ -1012,18 +1296,42 @@ export function CreateOrganizerEventWizard({
                 description="Temel bilgileri doldurarak başlayın."
                 icon={FileText}
               >
-                <WizardFormRow label="Etkinlik Başlığı" required>
+                <WizardFormRow
+                  label="Etkinlik Başlığı"
+                  required
+                  htmlFor="wizard-title"
+                  error={basicsError?.field === 'title' ? basicsError.message : null}
+                  errorId="wizard-title-error"
+                >
                   <Input
+                    id="wizard-title"
+                    aria-invalid={basicsError?.field === 'title' || undefined}
+                    aria-describedby={basicsError?.field === 'title' ? 'wizard-title-error' : undefined}
                     value={title}
-                    onChange={(e) => setTitle(e.target.value)}
+                    onChange={(e) => {
+                      setTitle(e.target.value);
+                      setBasicsError((prev) => (prev?.field === 'title' ? null : prev));
+                    }}
                     placeholder="Etkinliğinizin adını girin"
                     className="h-11 rounded-lg"
                   />
                 </WizardFormRow>
-                <WizardFormRow label="Etkinlik Kategorisi" required>
+                <WizardFormRow
+                  label="Etkinlik Kategorisi"
+                  required
+                  htmlFor="wizard-category"
+                  error={basicsError?.field === 'category' ? basicsError.message : null}
+                  errorId="wizard-category-error"
+                >
                   <WizardSelect
+                    id="wizard-category"
+                    aria-invalid={basicsError?.field === 'category' || undefined}
+                    aria-describedby={basicsError?.field === 'category' ? 'wizard-category-error' : undefined}
                     value={category}
-                    onChange={(e) => setCategory(e.target.value)}
+                    onChange={(e) => {
+                      setCategory(e.target.value);
+                      setBasicsError((prev) => (prev?.field === 'category' ? null : prev));
+                    }}
                   >
                     <option value="">Lütfen birini seçin</option>
                     {categories.map((cat) => (
@@ -1033,8 +1341,9 @@ export function CreateOrganizerEventWizard({
                     ))}
                   </WizardSelect>
                 </WizardFormRow>
-                <WizardFormRow label="Şehir" required>
+                <WizardFormRow label="Şehir" required htmlFor="wizard-city">
                   <WizardSelect
+                    id="wizard-city"
                     value={citySlug}
                     onChange={(e) => {
                       const slug = e.target.value as CitySlug;
@@ -1108,23 +1417,28 @@ export function CreateOrganizerEventWizard({
                         <div className="grid gap-3 sm:grid-cols-2">
                           {/* Başlangıç Tarihi */}
                           <div>
-                            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                            <label htmlFor={`wizard-startDate-${index}`} className="mb-1.5 block text-xs font-medium text-muted-foreground">
                               Başlangıç Tarihi<span className="text-destructive">*</span>
                             </label>
                             <DateTimeField
+                              id={`wizard-startDate-${index}`}
                               type="date"
                               icon={Calendar}
                               value={session.startDate}
                               onChange={(v) => updateSession(session.id, 'startDate', v)}
                               required
+                              {...sessionErrorProps(index, 'startDate')}
                             />
+                            {renderSessionFieldError(index, 'startDate')}
                           </div>
                           {/* Bitiş Tarihi */}
                           <div>
-                            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                            <label htmlFor={`wizard-endDate-${index}`} className="mb-1.5 block text-xs font-medium text-muted-foreground">
                               Bitiş Tarihi{isFestival && <span className="text-destructive">*</span>}
                             </label>
                             <DateTimeField
+                              id={`wizard-endDate-${index}`}
+                              {...sessionErrorProps(index, 'endDate')}
                               type="date"
                               icon={Calendar}
                               value={session.endDate}
@@ -1132,26 +1446,31 @@ export function CreateOrganizerEventWizard({
                               onChange={(v) => updateSession(session.id, 'endDate', v)}
                               required={isFestival}
                             />
+                            {renderSessionFieldError(index, 'endDate')}
                           </div>
                           {/* Başlangıç Saati */}
                           <div>
-                            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                            <label htmlFor={`wizard-startTime-${index}`} className="mb-1.5 block text-xs font-medium text-muted-foreground">
                               Başlangıç Saati<span className="text-destructive">*</span>
                             </label>
                             <DateTimeField
+                              id={`wizard-startTime-${index}`}
                               type="time"
                               icon={Clock}
                               value={session.startTime}
                               onChange={(v) => updateSession(session.id, 'startTime', v)}
                               required
+                              {...sessionErrorProps(index, 'startTime')}
                             />
+                            {renderSessionFieldError(index, 'startTime')}
                           </div>
                           {/* Bitiş Saati */}
                           <div>
-                            <label className="mb-1.5 block text-xs font-medium text-muted-foreground">
+                            <label htmlFor={`wizard-endTime-${index}`} className="mb-1.5 block text-xs font-medium text-muted-foreground">
                               Bitiş Saati
                             </label>
                             <DateTimeField
+                              id={`wizard-endTime-${index}`}
                               type="time"
                               icon={Clock}
                               value={session.endTime}
@@ -1159,7 +1478,7 @@ export function CreateOrganizerEventWizard({
                             />
                             {session.endTime && session.startTime &&
                               session.endTime <= session.startTime && (
-                              <p className="mt-1.5 flex items-center gap-1 text-xs text-amber-500">
+                              <p className="mt-1.5 flex items-center gap-1 text-xs text-[var(--bf-warning-text)]">
                                 <span>⚠</span>
                                 Bitiş saati başlangıçtan önce — etkinlik ertesi güne uzanıyor (+1 gün otomatik)
                               </p>

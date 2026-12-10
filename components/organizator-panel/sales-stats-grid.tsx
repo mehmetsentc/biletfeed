@@ -74,23 +74,23 @@ export function SalesStatsGrid({
         href={panelHref('/davetiyeler')}
       />
       <DashboardStatCard
-        label="Bilet Satış Geliri"
+        label="Bilet satışı (brüt)"
         value={formatMoney(stats.ticketRevenue)}
         hint="Standart, VIP, bistro vb."
         icon={Wallet}
         href={panelHref('/siparisler?category=ticket')}
       />
       <DashboardStatCard
-        label="Loca Satış Geliri"
+        label="Loca satışı (brüt)"
         value={formatMoney(stats.locaRevenue)}
         hint="Loca kategorili siparişler"
         icon={Gem}
         href={panelHref('/siparisler?category=loca')}
       />
       <DashboardStatCard
-        label="Toplam Ciro"
+        label="Brüt satış"
         value={formatMoney(stats.totalRevenue)}
-        hint="Tüm satışlar"
+        hint="Ödenmiş siparişler · hakediş değildir"
         icon={TrendingUp}
         accent="success"
         href={panelHref('/siparisler')}

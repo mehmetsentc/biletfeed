@@ -7,6 +7,7 @@ import { getOrganizerEventSeriesForWizard } from '@/lib/services/event-series';
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { CreateOrganizerEventWizard } from '@/components/organizator-panel/create-event-wizard';
 import { redirectToPanel } from '@/lib/auth/panel-paths-server';
+import { EventWorkspaceNav } from '@/components/organizator-panel/event-workspace-nav';
 
 interface PageProps {
   params: Promise<{ id: string }>;
@@ -74,12 +75,15 @@ export default async function OrganizatorEditEventPage({ params }: PageProps) {
   );
 
   return (
-    <CreateOrganizerEventWizard
-      mode="edit"
-      eventId={event.id}
-      initialData={mapEventToWizardInitialData(event, ruleSetData, seriesSessions)}
-      initialStatus={event.status}
-      wasPreviouslyApproved={wasPreviouslyApproved}
-    />
+    <div className="space-y-6">
+      <EventWorkspaceNav eventId={event.id} eventTitle={event.title} active="edit" />
+      <CreateOrganizerEventWizard
+        mode="edit"
+        eventId={event.id}
+        initialData={mapEventToWizardInitialData(event, ruleSetData, seriesSessions)}
+        initialStatus={event.status}
+        wasPreviouslyApproved={wasPreviouslyApproved}
+      />
+    </div>
   );
 }

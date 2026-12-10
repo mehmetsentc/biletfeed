@@ -1,11 +1,9 @@
 import Link from 'next/link';
 import { ExternalLink, Ticket } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import {
-  getEventTicketUrl,
-  getTicketButtonLabel,
-  isExternalListing
-} from '@/lib/events/ticket-url';
+import { getEventTicketUrl, getTicketButtonLabel } from '@/lib/events/ticket-url';
+import { getEventTicketCta } from '@/lib/events/event-ticket-cta';
+import { cn } from '@/lib/utils';
 import { type MockEvent } from '@/lib/data/mock-events';
 
 interface EventTabletTicketBarProps {
@@ -17,42 +15,54 @@ export function EventTabletTicketBar({
   event,
   purchasable = true
 }: EventTabletTicketBarProps) {
-  const external = isExternalListing(event);
   const ticketUrl = getEventTicketUrl(event);
-
-  const priceText =
-    event.isFree || event.price === 0
-      ? 'Ücretsiz'
-      : `${event.price.toLocaleString('tr-TR')} ₺`;
+  const cta = getEventTicketCta(event, purchasable);
 
   return (
     <div className="hidden items-center justify-between gap-4 rounded-2xl border border-border bg-card p-5 md:flex xl:hidden md:sticky md:top-20 md:z-30">
-      <div>
-        <p className="text-sm font-medium text-muted-foreground">Başlangıç fiyatı</p>
-        <p className="text-2xl font-bold">{priceText}</p>
+      <div className="min-w-0">
+        {cta.priceLabel ? (
+          <>
+            <p className="text-sm font-medium text-muted-foreground">{cta.priceCaption}</p>
+            <p
+              className={cn(
+                'text-2xl font-bold',
+                cta.kind === 'disabled' && 'text-muted-foreground line-through'
+              )}
+            >
+              {cta.priceLabel}
+            </p>
+          </>
+        ) : (
+          <p className="line-clamp-2 text-base font-semibold">{event.title}</p>
+        )}
       </div>
-      {purchasable ? (
+      {cta.kind !== 'disabled' ? (
         <Button
           size="lg"
           className="h-12 gap-2 rounded-xl px-8 text-base font-bold"
           asChild
         >
-          {external ? (
+          {cta.kind === 'external' ? (
             <a href={ticketUrl} target="_blank" rel="noopener noreferrer">
-              <ExternalLink className="size-5" />
+              <ExternalLink className="size-5" aria-hidden />
               {getTicketButtonLabel(event)}
+              <span className="sr-only"> (yeni sekmede açılır)</span>
             </a>
           ) : (
             <Link href={ticketUrl}>
-              <Ticket className="size-5" />
-              Bilet Al
+              <Ticket className="size-5" aria-hidden />
+              {event.isFree ? 'Kayıt ol' : 'Bilet al'}
             </Link>
           )}
         </Button>
       ) : (
-        <Button size="lg" disabled className="h-12 rounded-xl px-8 text-base font-bold">
-          Satış kapalı
-        </Button>
+        <span
+          role="status"
+          className="inline-flex h-12 shrink-0 items-center rounded-xl border border-border bg-muted px-8 text-base font-bold text-muted-foreground"
+        >
+          {cta.disabledLabel}
+        </span>
       )}
     </div>
   );

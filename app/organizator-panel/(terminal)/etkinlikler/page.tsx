@@ -22,7 +22,9 @@ export default async function OrganizatorEventsPage() {
     ticketSold: e.ticketSold,
     ticketCapacity: e.ticketCapacity,
     venue: e.venue,
-    category: e.category
+    category: e.category,
+    coverImage: e.coverImage,
+    city: e.city?.name ?? null
   }));
 
   return (

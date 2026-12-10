@@ -1,17 +1,14 @@
+import { redirect } from 'next/navigation';
 import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
-import { AdminOrdersPanel } from '@/components/admin/orders-panel';
+import { adminHref } from '@/lib/config/domain';
 
-export default async function AdminOrdersPage() {
+/**
+ * Eski "İşlemler" ekranı, Siparişler'in "Ödeme işlemleri" sekmesine taşındı.
+ * Eski bağlantılar çalışsın diye adres korunur ve yönlendirir. Sipariş verisi
+ * orders.view ister; yalnız transactions.view yetkisi olan admin bu veriyi
+ * zaten okuyamıyordu (API 403), yönlendirme erişimi genişletmez.
+ */
+export default async function AdminTransactionsRedirect() {
   await enforceAdminPageAccess('/admin/islemler');
-  return (
-    <div className="space-y-6 p-6">
-      <div>
-        <h1 className="text-2xl font-bold">İşlemler</h1>
-        <p className="text-muted-foreground">
-          Ödeme ve iade işlemlerini takip edin.
-        </p>
-      </div>
-      <AdminOrdersPanel />
-    </div>
-  );
+  redirect(adminHref('/siparisler?sekme=odemeler'));
 }

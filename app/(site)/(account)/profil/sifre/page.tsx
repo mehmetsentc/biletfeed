@@ -1,5 +1,5 @@
 import { redirect } from 'next/navigation';
 
 export default function ChangePasswordRedirect() {
-  redirect('/profil/ayarlar?sifre=1');
+  redirect('/profil/guvenlik?sifre=1');
 }

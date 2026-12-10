@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isCronAuthorized } from '@/lib/security/cron-auth';
 import { runDailyFeedAutomation } from '@/lib/services/feed-daily-automation';
+import { revalidatePublicFeedSurfaces } from '@/lib/feed/revalidate-public';
 
 // AI editör + görsel aynalama birkaç dakika sürebilir
 export const maxDuration = 300;
@@ -15,5 +16,8 @@ export async function GET(request: NextRequest) {
   }
 
   const result = await runDailyFeedAutomation();
+  // Zamanlanmış yayın / onayı geri alınan haber görünürlüğü değiştirir:
+  // site haritası (1 sa önbellek) ve istemci önbellekleri tazelenir.
+  revalidatePublicFeedSurfaces();
   return NextResponse.json({ success: true, ...result });
 }

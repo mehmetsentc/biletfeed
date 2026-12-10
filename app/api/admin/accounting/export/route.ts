@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { guardAdminRead } from '@/lib/auth/guard-admin-api';
+import { hasAdminPermission } from '@/lib/auth/admin-permissions';
 import {
   buildVatSummaryCsv,
   buildBaBsCsv,
@@ -56,7 +57,9 @@ export async function GET(request: NextRequest) {
       break;
     case 'payouts':
     case 'hakedis':
-      csv = await buildPayoutsCsv(range);
+      csv = await buildPayoutsCsv(range, {
+        fullIban: hasAdminPermission(guard.ctx.access, 'finance.iban.view')
+      });
       filename = 'hakedis.csv';
       break;
   }
@@ -65,7 +68,8 @@ export async function GET(request: NextRequest) {
     status: 200,
     headers: {
       'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': `attachment; filename="${filename}"`
+      'Content-Disposition': `attachment; filename="${filename}"`,
+      'Cache-Control': 'private, no-store'
     }
   });
 }

@@ -1,4 +1,5 @@
 import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
+import { AdminPageHeader } from '@/components/admin/control-center/ui';
 import { SystemSettingsPanel } from '@/components/admin/system-settings-panel';
 import { getAdminSettingsSnapshot } from '@/lib/config/admin-settings-snapshot';
 import { getDefaultCommissionRate } from '@/lib/services/platform-settings';
@@ -9,13 +10,12 @@ export default async function AdminSettingsPage() {
   const snapshot = getAdminSettingsSnapshot(defaultCommissionRate);
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold">Ayarlar</h1>
-        <p className="text-muted-foreground">
-          Sistem yapılandırması, hizmet bedeli ve ortam durumu
-        </p>
-      </div>
+    <div>
+      <AdminPageHeader
+        eyebrow="Platform Yönetimi"
+        title="Sistem Ayarları"
+        description="Varsayılan hizmet bedeli, ortam yapılandırma durumu ve bakım işlemleri. Gizli değerler gösterilmez."
+      />
       <SystemSettingsPanel
         snapshot={snapshot}
         defaultCommissionRate={defaultCommissionRate}

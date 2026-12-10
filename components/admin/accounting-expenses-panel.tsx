@@ -181,9 +181,9 @@ export function AccountingExpensesPanel({ rows }: { rows: ExpenseRow[] }) {
         )}
       </form>
 
-      <div className="overflow-x-auto rounded-lg border">
+      <div className="relative overflow-x-auto rounded-[var(--radius-card)] border border-border bg-card">
         <table className="w-full min-w-[860px] text-sm">
-          <thead className="border-b bg-muted/50 text-left">
+          <thead className="border-b border-border bg-[var(--bf-muted-surface)]/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
             <tr>
               <th className="p-3 font-medium">Tarih</th>
               <th className="p-3 font-medium">Kategori</th>
@@ -197,7 +197,7 @@ export function AccountingExpensesPanel({ rows }: { rows: ExpenseRow[] }) {
           </thead>
           <tbody>
             {rows.map((row) => (
-              <tr key={row.id} className="border-b last:border-0">
+              <tr key={row.id} className="border-b border-border last:border-0">
                 <td className="p-3 whitespace-nowrap">{row.incurredAtLabel}</td>
                 <td className="p-3">
                   <Badge variant="secondary">{categoryLabel(row.category)}</Badge>

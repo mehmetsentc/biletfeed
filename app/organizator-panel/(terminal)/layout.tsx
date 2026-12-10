@@ -5,7 +5,11 @@ import { resolveScannerUser } from '@/lib/auth/organizer-api';
 import { OrganizatorShell } from '@/components/organizator-panel/shell';
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { ensureOrganizerContactEmail } from '@/lib/services/organizer-panel';
-import { panelServerLoginPath, panelServerPath } from '@/lib/auth/panel-paths';
+import {
+  isPanelHostHeader,
+  panelServerLoginPath,
+  panelServerPath
+} from '@/lib/auth/panel-paths';
 
 export default async function OrganizatorTerminalLayout({
   children
@@ -39,6 +43,7 @@ export default async function OrganizatorTerminalLayout({
       organizationName={organizer.name}
       displayName={user?.displayName || session.email || 'Organizatör'}
       userEmail={user?.email || session.email}
+      onPanelHost={isPanelHostHeader(host)}
     >
       {children}
     </OrganizatorShell>

@@ -1,14 +1,9 @@
-'use client';
+import { redirect } from 'next/navigation';
 
-import { useRouter } from 'next/navigation';
-import { InterestsForm } from '@/components/account/interests-form';
-
-export default function InterestsPage() {
-  const router = useRouter();
-
-  return (
-    <div className="container mx-auto max-w-3xl px-4 py-10">
-      <InterestsForm showSkip onComplete={() => router.push('/')} />
-    </div>
-  );
+/**
+ * Eski kayıt sonrası adımı. İlgi alanlarının sunucu tarafı (kalıcı depolama)
+ * yok; kaydetmeyen bir form göstermek yerine hesap merkezine yönlendirilir.
+ */
+export default function InterestsOnboardingPage() {
+  redirect('/profil');
 }

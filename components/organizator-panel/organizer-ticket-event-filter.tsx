@@ -9,7 +9,8 @@ function formatEventDate(date: Date): string {
   return new Intl.DateTimeFormat('tr-TR', {
     day: 'numeric',
     month: 'short',
-    year: 'numeric'
+    year: 'numeric',
+    timeZone: 'Europe/Istanbul'
   }).format(date);
 }
 

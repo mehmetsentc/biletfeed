@@ -36,12 +36,12 @@ export default async function PaymentFailurePage({ searchParams }: Props) {
         </p>
       )}
       <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-        <Link href="/etkinlikler">
-          <Button>{t.purchase.backToEvents}</Button>
-        </Link>
-        <Link href="/yardim">
-          <Button variant="outline">{t.purchase.getHelp}</Button>
-        </Link>
+        <Button asChild>
+          <Link href="/etkinlikler">{t.purchase.backToEvents}</Link>
+        </Button>
+        <Button asChild variant="outline">
+          <Link href="/yardim">{t.purchase.getHelp}</Link>
+        </Button>
       </div>
     </div>
   );

@@ -148,7 +148,7 @@ export function TicketEntryScanner() {
             {gateLockedEventId ? 'Kapı kodu etkinliği' : 'Etkinlik filtresi'}
           </label>
           {gateLockedEventId ? (
-            <p className="rounded-md border border-amber-400/30 bg-amber-400/10 px-3 py-2.5 text-sm font-medium text-amber-100">
+            <p className="rounded-md border border-[var(--bf-warning)]/30 bg-[var(--bf-warning)]/10 px-3 py-2.5 text-sm font-medium text-amber-100">
               {gateLockedEventTitle ??
                 events.find((e) => e.id === gateLockedEventId)?.title ??
                 'Tanımlı etkinlik'}

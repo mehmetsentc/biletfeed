@@ -11,7 +11,8 @@ export function isAuthPath(pathname: string): boolean {
 
 export function getPostLoginPath(pathname: string, search: string): string {
   const params = new URLSearchParams(search);
-  const fallback = pathname === '/kayit' ? '/ilgi-alanlari' : '/';
+  // Kayıt sonrası hesap merkezine; ilgi alanlarının kalıcı depolaması yok.
+  const fallback = pathname === '/kayit' ? '/profil' : '/';
   const target = sanitizeRedirectPath(params.get('redirect'), fallback);
   if (target.startsWith('/organizator-panel')) {
     return panelHref(target);

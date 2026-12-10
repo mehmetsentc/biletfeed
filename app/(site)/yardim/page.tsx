@@ -59,12 +59,12 @@ export default function HelpPage() {
               <p className="mb-4 text-sm text-muted-foreground">
                 {item.description}
               </p>
-              <Link href={item.href}>
-                <Button variant="outline" className="gap-2">
+              <Button asChild variant="outline" className="gap-2">
+                <Link href={item.href}>
                   Git
                   <ArrowRight className="size-4" />
-                </Button>
-              </Link>
+                </Link>
+              </Button>
             </CardContent>
           </Card>
         ))}

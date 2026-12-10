@@ -1,4 +1,5 @@
 import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
+import { AdminPageHeader } from '@/components/admin/control-center/ui';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { Button } from '@/components/ui/button';
@@ -27,16 +28,17 @@ export default async function AdminFeedEditPage({ params }: PageProps) {
   if (!post) notFound();
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold">Haberi Düzenle</h1>
-          <p className="text-sm text-muted-foreground">{post.slug}</p>
-        </div>
-        <Button variant="outline" asChild>
-          <Link href={adminHref('/feed')}>← Feed listesi</Link>
-        </Button>
-      </div>
+    <div>
+      <AdminPageHeader
+        eyebrow="İçerik Yönetimi"
+        title="Haberi Düzenle"
+        description={<span className="font-mono text-xs">{post.slug}</span>}
+        actions={
+          <Button variant="outline" asChild>
+            <Link href={adminHref('/feed')}>← Feed listesi</Link>
+          </Button>
+        }
+      />
       <FeedEditorForm mode="edit" post={post} categories={categories} />
     </div>
   );

@@ -206,11 +206,21 @@ export async function revokeFirebaseRefreshTokens(uid: string): Promise<boolean>
 }
 
 /** Kullanıcının bu andan önce oluşturulmuş TÜM oturumlarını iptal eder. */
-export async function revokeAllSessionsForUserId(userId: string, at: Date = new Date()): Promise<void> {
+export async function revokeAllSessionsForUserId(
+  userId: string,
+  at: Date = new Date(),
+  db: Pick<typeof prisma, '$executeRaw'> = prisma
+): Promise<void> {
+  // Kolon saat dilimsiz TIMESTAMP(3); Prisma onu UTC olarak okur. Ham sorguda Date
+  // timestamptz gider ve örtük dönüşüm oturum saat dilimini kullanır (UTC değilse
+  // kesme saatlerce kayar: kilitlenme ya da etkisiz iptal). Açıkça UTC'ye çevrilir.
   // Daha geç bir kesme varsa geri almaz.
-  await prisma.$executeRaw`
+  await db.$executeRaw`
     UPDATE "users"
-    SET "sessions_valid_after" = GREATEST(COALESCE("sessions_valid_after", ${at}), ${at})
+    SET "sessions_valid_after" = GREATEST(
+      COALESCE("sessions_valid_after", (${at}::timestamptz AT TIME ZONE 'UTC')),
+      (${at}::timestamptz AT TIME ZONE 'UTC')
+    )
     WHERE "id" = ${userId}::uuid`;
 }
 

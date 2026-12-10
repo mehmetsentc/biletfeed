@@ -35,7 +35,8 @@ export async function GET(request: NextRequest) {
   return new NextResponse(new Uint8Array(png), {
     headers: {
       'Content-Type': 'image/png',
-      'Cache-Control': 'public, max-age=3600',
+      // QR doğrulama verisi taşır: paylaşımlı (CDN) önbelleğe yazılmaz.
+      'Cache-Control': 'private, max-age=3600',
       'Content-Disposition': `inline; filename="${ticket.ticketCode}.png"`
     }
   });

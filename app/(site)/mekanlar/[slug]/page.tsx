@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { MapPin, Users } from 'lucide-react';
 import { PageHero } from '@/components/layout/page-hero';
 import { EventCard } from '@/components/events/event-card';
+import { EmptyState } from '@/components/ui/empty-state';
 import { EventGallerySection } from '@/components/events/event-gallery-section';
 import { getVenueBySlug } from '@/lib/services/venues';
 import { getEventsByVenueId } from '@/lib/services/events';
@@ -77,11 +78,20 @@ export default async function VenueDetailPage({ params }: Props) {
           </div>
         )}
         <h2 className="mb-6 text-xl font-bold">Bu Mekandaki Etkinlikler</h2>
-        <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {events.map((event) => (
-            <EventCard key={event.id} event={event} />
-          ))}
-        </div>
+        {events.length === 0 ? (
+          <EmptyState
+            size="compact"
+            title="Bu mekânda yaklaşan etkinlik yok"
+            description="Mekânı takip edersen yeni etkinlikler eklendiğinde haberdar olursun."
+            action={{ label: 'Tüm etkinlikler', href: '/etkinlikler' }}
+          />
+        ) : (
+          <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+            {events.map((event, index) => (
+              <EventCard key={event.id} event={event} priority={index === 0} />
+            ))}
+          </div>
+        )}
       </div>
     </>
   );

@@ -65,7 +65,7 @@ export default async function AdminEventEditPage({ params }: PageProps) {
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-bold">{mock.title}</h1>
+          <h1 className="text-2xl font-bold tracking-tight text-foreground md:text-3xl">{mock.title}</h1>
           <p className="text-sm text-muted-foreground">
             {mock.organizer} · {mock.city}
           </p>
@@ -93,7 +93,7 @@ export default async function AdminEventEditPage({ params }: PageProps) {
 
           {/* Özet kartlar */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            <div className="rounded-lg border bg-card p-4">
+            <div className="rounded-[var(--radius-card)] border border-border bg-card p-4 shadow-[var(--shadow-sm)]">
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Ticket className="size-4" />
                 Birim satışı
@@ -104,7 +104,7 @@ export default async function AdminEventEditPage({ params }: PageProps) {
                 {totalGuestCapacity} kişi (QR)
               </p>
             </div>
-            <div className="rounded-lg border bg-card p-4">
+            <div className="rounded-[var(--radius-card)] border border-border bg-card p-4 shadow-[var(--shadow-sm)]">
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Users className="size-4" />
                 Doluluk
@@ -116,7 +116,7 @@ export default async function AdminEventEditPage({ params }: PageProps) {
                 {totalCapacity - totalSold} birim boş
               </p>
             </div>
-            <div className="rounded-lg border bg-card p-4">
+            <div className="rounded-[var(--radius-card)] border border-border bg-card p-4 shadow-[var(--shadow-sm)]">
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <TrendingUp className="size-4" />
                 Toplam Gelir
@@ -129,9 +129,9 @@ export default async function AdminEventEditPage({ params }: PageProps) {
           </div>
 
           {/* Bilet türü breakdown */}
-          <div className="overflow-hidden rounded-lg border">
+          <div className="relative overflow-x-auto rounded-[var(--radius-card)] border border-border bg-card">
             <table className="w-full text-sm">
-              <thead className="border-b bg-muted/50 text-left">
+              <thead className="border-b border-border bg-[var(--bf-muted-surface)]/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
                 <tr>
                   <th className="p-3 font-medium">Bilet Türü</th>
                   <th className="p-3 font-medium">Kategori</th>
@@ -149,7 +149,7 @@ export default async function AdminEventEditPage({ params }: PageProps) {
                   const fillRate = tt.capacity > 0 ? (tt.sold / tt.capacity) * 100 : 0;
                   const revenue = tt.sold * tt.price;
                   return (
-                    <tr key={tt.id} className="border-b last:border-0 hover:bg-muted/20">
+                    <tr key={tt.id} className="border-b border-border last:border-0 hover:bg-[var(--bf-muted-surface)]/40">
                       <td className="p-3 font-medium">{tt.name}</td>
                       <td className="p-3 text-muted-foreground capitalize">
                         {tt.type === 'general' ? 'Genel' :
@@ -171,7 +171,7 @@ export default async function AdminEventEditPage({ params }: PageProps) {
                         <div className="flex items-center justify-end gap-2">
                           <div className="h-1.5 w-16 overflow-hidden rounded-full bg-muted">
                             <div
-                              className={`h-full rounded-full ${fillRate >= 90 ? 'bg-destructive' : fillRate >= 60 ? 'bg-amber-500' : 'bg-emerald-500'}`}
+                              className={`h-full rounded-full ${fillRate >= 90 ? 'bg-destructive' : fillRate >= 60 ? 'bg-[var(--bf-warning)]' : 'bg-[var(--bf-success)]'}`}
                               style={{ width: `${Math.min(fillRate, 100)}%` }}
                             />
                           </div>

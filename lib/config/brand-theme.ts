@@ -30,6 +30,12 @@ export const brandLogos = {
   /** UI header/footer — 480px geniş; büyük PNG (1658px) yalnızca OG/e-posta için */
   forDarkSurface: '/brand/logo-light-sm.png',
   forLightSurface: '/brand/logo-dark-sm.png',
+  /**
+   * Açık temalı arayüz (header, auth, hesap, panel): aynı geometri, tamamen siyah.
+   * Lime "feed" beyaz zeminde ≈1.2:1 kontrastta kalıyordu. Üretim:
+   * scripts/brand/generate-logo-mono.py (logo-dark alfa kanalı birebir).
+   */
+  forLightSurfaceUi: '/brand/logo-mono-black-sm.png',
   /** Yüksek çözünürlük — e-posta, OG, basılı */
   forDarkSurfaceHiRes: '/brand/logo-light.png',
   forLightSurfaceHiRes: '/brand/logo-dark.png',

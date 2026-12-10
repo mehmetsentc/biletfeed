@@ -9,6 +9,8 @@ import { toSafeEmbed } from '@/lib/feed/embed';
 import { FEED_POST_TYPE_LABELS } from '@/lib/feed/constants';
 import { createFeedArticleMetadata } from '@/lib/seo/feed-metadata';
 import { getFeedPostBySlug } from '@/lib/services/feed';
+import { getEventsForFeedPost } from '@/lib/services/events';
+import { EventCard } from '@/components/events/event-card';
 import { FeedViewTracker } from '@/components/feed/feed-view-tracker';
 import { siteConfig } from '@/lib/config/site';
 
@@ -27,6 +29,11 @@ export default async function FeedArticlePage({ params }: Props) {
   const { slug } = await params;
   const post = await getFeedPostBySlug(slug);
   if (!post) notFound();
+
+  const relatedEvents = await getEventsForFeedPost({
+    eventId: post.eventId,
+    artistIds: post.artists.map((a) => a.id)
+  }).catch(() => []);
 
   const breadcrumbs = buildBreadcrumbSchema([
     { name: 'Ana Sayfa', url: siteConfig.url },
@@ -51,9 +58,12 @@ export default async function FeedArticlePage({ params }: Props) {
         embedUrl: embed!.embedUrl,
         contentUrl: embed!.watchUrl,
         thumbnailUrl: m.thumbnail ?? embed!.thumbnailUrl,
-        pageUrl
+        pageUrl,
+        // Video platformunun gerçek yükleme tarihi saklanmıyor; uydurulmaz.
+        uploadDate: null
       })
-    );
+    )
+    .filter((v): v is NonNullable<typeof v> => v !== null);
 
   return (
     <div className="min-h-screen bg-background">
@@ -81,7 +91,23 @@ export default async function FeedArticlePage({ params }: Props) {
       </section>
 
       <div className="container mx-auto max-w-3xl px-4 py-8">
-        <FeedArticleView post={post} />
+        <FeedArticleView
+          post={post}
+          relatedEvents={
+            relatedEvents.length > 0 ? (
+              <section aria-labelledby="ilgili-etkinlikler" className="mt-14">
+                <h2 id="ilgili-etkinlikler" className="text-xl font-bold text-foreground">
+                  İlgili etkinlikler
+                </h2>
+                <div className="mt-6 grid gap-4 sm:grid-cols-2">
+                  {relatedEvents.map((event) => (
+                    <EventCard key={event.id} event={event} />
+                  ))}
+                </div>
+              </section>
+            ) : null
+          }
+        />
       </div>
     </div>
   );
