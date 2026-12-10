@@ -85,17 +85,17 @@ export default async function PaymentSuccessPage({ searchParams }: Props) {
             )}
           </p>
           <div className="mt-8 flex flex-col gap-3">
-            <Link href="/biletlerim">
-              <Button className="h-12 w-full gap-2 rounded-xl text-base font-bold">
+            <Button asChild className="h-12 w-full gap-2 rounded-xl text-base font-bold">
+              <Link href="/biletlerim">
                 <Ticket className="size-5" />
                 {t.purchase.viewMyTickets}
-              </Button>
-            </Link>
-            <Link href="/etkinlikler">
-              <Button variant="outline" className="h-11 w-full rounded-xl">
+              </Link>
+            </Button>
+            <Button asChild variant="outline" className="h-11 w-full rounded-xl">
+              <Link href="/etkinlikler">
                 {t.purchase.moreEvents}
-              </Button>
-            </Link>
+              </Link>
+            </Button>
           </div>
         </div>
       </div>
