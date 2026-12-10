@@ -46,10 +46,13 @@ function effectiveRateLabel(
 
 export function OrganizerAdminPanel({
   organizers,
-  defaultCommissionRate
+  defaultCommissionRate,
+  canManage = true
 }: {
   organizers: Organizer[];
   defaultCommissionRate: number;
+  /** false: yalnız görüntüleme — eylem düğmeleri ve komisyon düzenleme gizli */
+  canManage?: boolean;
 }) {
   const [list, setList] = useState(organizers);
   const [search, setSearch] = useState('');
@@ -212,6 +215,11 @@ export function OrganizerAdminPanel({
                         İptal
                       </Button>
                     </div>
+                  ) : !canManage ? (
+                    <span className="flex items-center gap-1 text-sm">
+                      <Percent className="size-3" />
+                      {effectiveRateLabel(org.commissionRate, defaultCommissionRate)}
+                    </span>
                   ) : (
                     <button
                       onClick={() => {
@@ -238,6 +246,9 @@ export function OrganizerAdminPanel({
                   {new Date(org.createdAt).toLocaleDateString('tr-TR')}
                 </td>
                 <td className="p-3">
+                  {!canManage ? (
+                    <span className="text-xs text-muted-foreground">Yetki yok</span>
+                  ) : (
                   <div className="flex flex-wrap gap-1">
                     {org.status !== 'approved' && (
                       <Button
@@ -283,6 +294,7 @@ export function OrganizerAdminPanel({
                       </Button>
                     )}
                   </div>
+                  )}
                 </td>
               </tr>
             ))}
