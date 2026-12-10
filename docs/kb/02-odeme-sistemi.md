@@ -54,6 +54,7 @@ tutarı doğrular, `fulfillPaidOrder` tek DB transaction'ında bilet üretir, st
 | Değişken | Kullanım |
 |---|---|
 | `PAYMENT_PROVIDER` | Sağlayıcı seçimi (`config.ts:16`) |
+| `PAID_CHECKOUT_ENABLED` | Ücretli satış kilidi (`lib/payments/sales-lock.ts`, 2026-12-11). Yalnız `true` gerçek sağlayıcıyla ücretli ödemeyi açar; tanımsız = kapalı. Mock kilit dışı. Callback kilitlenmez. |
 | `ENABLE_MOCK_PAYMENTS` | `'false'` ise mock kapalı (`config.ts:41`); prod'da `'true'` ise `assertProductionPaymentConfig` throw eder (ama çağrılmıyor) |
 | `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SITE_URL` | Callback/redirect taban URL (`config.ts:5-11`) — **yanlışsa iyzico callback'i yanlış hosta döner** |
 | `IYZICO_API_KEY`, `IYZICO_SECRET_KEY`, `IYZICO_BASE_URL` | iyzico (`config.ts:31-35, 59-64`; sandbox: `https://sandbox-api.iyzipay.com`) |

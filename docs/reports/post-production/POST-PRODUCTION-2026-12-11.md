@@ -172,14 +172,20 @@ Aynı kod yerelde sentetik veriyle doğrulandı. Production'da gerçek bilet kul
 | Son 30 gün | 5 sipariş (2026-12-10 00:00–01:18 UTC, aynı kullanıcı): o sırada yayında olan, sonra taslağa alınan bir etkinlikte iyzico ödemesi başlatılmış. **Hiçbirinde ödeme kimliği yok; hepsi süre dolunca `expire-orders` ile iptal.** Tahsilat yok. |
 | Yayın kapısı | Organizatör etkinlikleri `pending` başlar; yayın admin onayı ile (`approveInternalEvent`). |
 
-**Sonuç — NO-GO kararı akışta uygulanmıyor, yalnız belgelerde var.** Admin ücretli bilet içeren bir etkinliği onayladığı anda production'da **gerçek iyzico tahsilatı** başlar. Bugün satış yok, çünkü onaylı gelecek etkinlik yok. Bu, teknik bir kilit değil, operasyonel bir durum.
+**Tespit (yayından önce):** NO-GO kararı yalnız belgelerdeydi; admin ücretli bir etkinliği onaylasa production'da gerçek iyzico tahsilatı başlayabilirdi.
 
-**Güvenli kontrol seçenekleri (hiçbiri uygulanmadı, onay bekliyor):**
-1. **Operasyonel kural (kod değişikliği yok):** Ticari kabul tamamlanana kadar admin ücretli bilet içeren etkinlik onaylamaz. Harici (yönlendirmeli) etkinlikler ve ücretsiz etkinlikler etkilenmez. Risk: insan hatasına açık.
-2. **Satış kilidi (küçük kod değişikliği, ayrı onay):** `createCheckout` başında ücretli sepeti reddeden bir env bayrağı. Örneğin `PAID_CHECKOUT_ENABLED`, varsayılan kapalı.
-   - Etkilenmeyenler: harici etkinlik yönlendirmesi, ücretsiz bilet, mevcut biletlerin görüntülenmesi, QR girişi, iade akışı.
-   - Production deploy gerektirir.
-3. **`PAYMENT_PROVIDER` değiştirmek önerilmez:** `free` ücretli bileti bedelsiz verir; geçersiz değer iyzico'ya geri düşer.
+**Uygulanan (2026-12-11, kullanıcı onayıyla):** #29 ile kod düzeyinde satış kilidi, main `07aea5a`, dağıtım `dpl_52CKZQiLEgMrtF6EmLACnASoc5P4`.
+- Ücretli ödeme yalnız `PAID_CHECKOUT_ENABLED=true` iken başlar; tanımsız = kapalı.
+- Production env'de değişken tanımlı değil (Vercel, salt okunur). **Production ortam değişikliği yapılmadı.**
+- Kilit noktaları: `createCheckout`, `createCartCheckout`, `startPaymentCheckout`, `/odeme/guvenli/[orderId]`.
+- Kapsam denetiminde bulunan açık: Tosla kart sayfası `/odeme/kart/[orderId]`. Düzeltme ve satın alma sayfalarındaki "Bu etkinlik için online bilet satışı şu anda aktif değildir." açıklaması **#30'da, production onayı bekliyor.**
+- Etkilenmeyenler: ödeme callback'i, iade, muhasebe, ücretsiz bilet, harici etkinlik, mevcut biletler ve QR.
+- `PAYMENT_PROVIDER` değiştirilmedi (`free` ücretli bileti bedelsiz verirdi).
+
+**Doğrulama ayrımı:**
+- Yerel izole PG 18.7: kilit testleri 7/7, entegrasyon 92/92, birim 850 (#30 dalı).
+- Production: yalnız sayfalar, sağlık uçları ve runtime hata kontrolü. **Gerçek ücretli siparişle production kilit testi yapılmadı.**
+- Production'da bekleyen sipariş 0, satışa açık gelecek etkinlik 0 (2026-12-11, Neon salt okunur).
 
 **Korunması gerekenler:** harici etkinliklere yönlenen keşif, satın alınmış biletlerin görüntülenmesi, PDF ve QR girişi. Mevcut biletli etkinliklerin hepsi geçmiş tarihli.
 
@@ -238,6 +244,6 @@ Gerekçe: bu iki commit yalnız bir görsel oranını ve `vercel.json` başlıkl
 1. 24 saatlik kararlılık kontrolü (2026-12-11 22:00 UTC sonrası).
 2. Production'da oturumlu doğrulama: hesap, biletler, panel, admin, IBAN maskeleme, oturum iptali. Test hesabı gerekir.
 3. Fiziksel cihaz testleri (§7).
-4. Satış kilidi kararı (§5).
-5. Ticari kabul: iyzico, Paraşüt, G02/G03 — talimat bekleniyor.
+4. #30 (Tosla kart sayfası kilidi + satın alma açıklaması) production onayı.
+5. Ticari kabul: iyzico, Paraşüt, G02/G03 — talimat bekleniyor. Ticari satış NO-GO; `WALLET_ENABLED` kapalı.
 6. Production şema farkı (49 satır), #26 merge kararı, banner CDN doğrulaması (gerçek banner olduğunda).

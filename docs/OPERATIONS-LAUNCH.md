@@ -3,6 +3,13 @@
 Kapsam: 15.12.2026 kontrollü ticari lansman. Bu rehber kodda var olan akışları anlatır;
 otomatik toplu iade, kartla otomatik iade ve gerçek müşteri bildirimi otomasyonu **kapalıdır**.
 
+## 0. Ücretli satış kilidi (2026-12-11)
+
+- Ücretli ödeme yalnız production env'de `PAID_CHECKOUT_ENABLED=true` iken başlar (`lib/payments/sales-lock.ts`). Tanımsız = kapalı.
+- Bugün production'da tanımlı değil: ticari satış **NO-GO**.
+- Kilit kapalıyken ücretsiz etkinlikler, harici etkinlik yönlendirmesi, mevcut biletler, QR girişi, transfer, iade ve ödeme callback'leri çalışmaya devam eder.
+- Açmak için ticari kabul (iyzico, Paraşüt, G02/G03) tamamlanmalı ve proje sahibi açıkça onaylamalı. Ardından değişken eklenir ve yeniden dağıtım yapılır.
+
 ## 1. Satış ön koşulu (organizatör)
 
 Ücretli bilet içeren etkinlik ancak organizatör **satışa hazır** ise onaylanır

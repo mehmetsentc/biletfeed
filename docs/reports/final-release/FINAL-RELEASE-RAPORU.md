@@ -446,3 +446,11 @@ Bunlar en sona bırakıldı. Ticari belgeler (`docs/PROJECT_INSTRUCTIONS.md`, `S
 - 24 saatlik izleme.
 - Fiziksel cihaz testleri.
 - **Ticari satış hâlâ NO-GO** (§18).
+
+### Ek 2 — Ücretli satış kilidi (2026-12-11)
+
+- #29 kullanıcı onayıyla production'a alındı: main `07aea5a`, dağıtım `dpl_52CKZQiLEgMrtF6EmLACnASoc5P4`.
+- `PAID_CHECKOUT_ENABLED` varsayılan kapalı; production env'de tanımlı değil, ortam değişikliği yapılmadı.
+- Gerçek ücretli siparişle production kilit testi yapılmadı; doğrulama yerel izole PG 18.7'de.
+- Tosla kart sayfası kilidi ve satın alma açıklaması #30'da, onay bekliyor.
+- Ticari satış NO-GO devam ediyor.
