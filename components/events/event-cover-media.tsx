@@ -2,6 +2,7 @@ import Image from 'next/image';
 import type { ReactNode } from 'react';
 import { IMAGE_SPECS } from '@/lib/config/image-dimensions';
 import { cn } from '@/lib/utils';
+import { CoverImage } from '@/components/events/cover-image';
 
 type EventCoverMediaProps = {
   src: string;
@@ -59,7 +60,7 @@ export function EventCoverFrame({
 }: EventCoverFrameProps) {
   return (
     <div className={cn('relative overflow-hidden bg-zinc-950', className)}>
-      <Image
+      <CoverImage
         src={src}
         alt={alt}
         fill

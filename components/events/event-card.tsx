@@ -70,8 +70,8 @@ function PriceLine({ state, className }: { state: EventCardState; className?: st
   return (
     <p className={cn('text-sm', inactive && 'text-muted-foreground line-through decoration-1', className)}>
       {state.priceIsStartingFrom && (
-        <span className="mr-1 text-xs font-medium text-muted-foreground no-underline">
-          başlayan
+        <span className="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground no-underline">
+          Başlangıç
         </span>
       )}
       <span className="font-bold text-foreground">{state.priceLabel}</span>
@@ -168,7 +168,7 @@ export function EventCard({
             {state.priceLabel && (
               <p className="mt-3 text-base font-bold">
                 {state.priceIsStartingFrom && (
-                  <span className="mr-1 text-xs font-medium text-white/75">başlayan</span>
+                  <span className="mr-1.5 text-xs font-medium uppercase tracking-wide text-white/75">Başlangıç</span>
                 )}
                 {state.priceLabel}
               </p>
