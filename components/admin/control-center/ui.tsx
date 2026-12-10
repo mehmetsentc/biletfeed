@@ -146,7 +146,7 @@ const TONE: Record<StatusTone, string> = {
 
 export function StatusPill({ tone, children }: { tone: StatusTone; children: React.ReactNode }) {
   return (
-    <span className={cn('inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold', TONE[tone])}>
+    <span className={cn('inline-flex items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-xs font-semibold', TONE[tone])}>
       <span className="size-1.5 rounded-full bg-current" aria-hidden />
       {children}
     </span>
