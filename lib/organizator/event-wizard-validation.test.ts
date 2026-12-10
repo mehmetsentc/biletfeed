@@ -31,3 +31,36 @@ describe('validateBasicsStep', () => {
     expect(validateBasicsStep({ ...ok, recurring: true, firstSession: null })).toBeNull();
   });
 });
+
+import {
+  describeSaveFailure,
+  validateContentStep,
+  validateVenueStep
+} from './event-wizard-validation';
+
+describe('validateVenueStep', () => {
+  it('fiziksel etkinlikte mekan zorunlu, online değil', () => {
+    expect(validateVenueStep({ location: 'venue', venueName: ' ', onlineUrl: '' })?.field).toBe('venueName');
+    expect(validateVenueStep({ location: 'online', venueName: '', onlineUrl: '' })).toBeNull();
+  });
+  it('online bağlantı verilmişse geçerli http(s) olmalı', () => {
+    expect(validateVenueStep({ location: 'online', venueName: '', onlineUrl: 'javascript:alert(1)' })?.field).toBe('onlineUrl');
+    expect(validateVenueStep({ location: 'hybrid', venueName: 'Salon', onlineUrl: 'https://meet.example.com/x' })).toBeNull();
+  });
+});
+
+describe('validateContentStep', () => {
+  it('HTML etiketleri sayılmaz, en az 10 karakter', () => {
+    expect(validateContentStep({ description: '<p></p>' })).toBe('Etkinlik açıklamasını yazın.');
+    expect(validateContentStep({ description: '<p>Kısa</p>' })).toBe('Açıklama en az 10 karakter olmalı.');
+    expect(validateContentStep({ description: '<p>Yeterince uzun açıklama</p>' })).toBeNull();
+  });
+});
+
+describe('describeSaveFailure', () => {
+  it('çevrimdışı ve ağ hatasında başarı izlenimi vermez', () => {
+    expect(describeSaveFailure(new TypeError('Failed to fetch'), false)).toMatch(/kaydedilmedi/);
+    expect(describeSaveFailure(new TypeError('Failed to fetch'), true)).toMatch(/kaydedilmedi/);
+    expect(describeSaveFailure(new Error('Kategori bulunamadı'), true)).toBe('Kategori bulunamadı');
+  });
+});
