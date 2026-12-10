@@ -1,4 +1,5 @@
 import { getPaymentProvider } from '@/lib/payments/provider';
+import { assertPaidCheckoutEnabled } from '@/lib/payments/sales-lock';
 import type {
   PaymentInitInput,
   PaymentInitResult,
@@ -13,6 +14,8 @@ export async function startPaymentCheckout(
   providerName?: PaymentProviderName
 ): Promise<PaymentInitResult> {
   const provider = getPaymentProvider(providerName);
+  // İkinci savunma hattı: yeni bir ödeme başlatma yolu eklense de kilit geçerli kalır.
+  assertPaidCheckoutEnabled(provider.name);
   if (!provider.isConfigured()) {
     throw new Error(
       `${provider.name} ödeme sağlayıcısı yapılandırılmamış. Ortam değişkenlerini kontrol edin.`
