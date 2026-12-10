@@ -3,7 +3,7 @@ import type { Prisma } from '@prisma/client';
 import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
 import { prisma, ensureDbConnection, isDatabaseConfigured } from '@/lib/db/prisma';
 import { ROLES } from '@/lib/auth/roles';
-import { maskEmail } from '@/lib/admin/pii';
+import { maskDisplayName, maskEmail } from '@/lib/admin/pii';
 import { firstParam, pageWindow, parseEnum, parsePage, parseQuery, type RawSearchParams } from '@/lib/admin/list-params';
 import { AdminListFooter, AdminListToolbar } from '@/components/admin/control-center/list-toolbar';
 import { AdminPageHeader, StatusPill, formatDateTime, type StatusTone } from '@/components/admin/control-center/ui';
@@ -74,6 +74,8 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
   }
 
   const email = (e: string) => (access.isSuperAdmin ? e : maskEmail(e));
+  const nameOf = (u: { displayName: string; email: string }) =>
+    access.isSuperAdmin ? u.displayName || '—' : maskDisplayName(u.displayName, u.email);
 
   return (
     <div className="space-y-5">
@@ -119,7 +121,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
                 <tbody>
                   {rows.map((u) => (
                     <tr key={u.id} className="border-b border-border last:border-0">
-                      <td className="px-4 py-3 font-medium text-foreground">{u.displayName || '—'}</td>
+                      <td className="px-4 py-3 font-medium text-foreground">{nameOf(u)}</td>
                       <td className="px-4 py-3 text-muted-foreground">{email(u.email)}</td>
                       <td className="px-4 py-3"><StatusPill tone={ROLE_TONE[u.role] ?? 'neutral'}>{ROLE_LABEL[u.role] ?? u.role}</StatusPill></td>
                       <td className="px-4 py-3 text-muted-foreground">{u.ownedOrganizer?.name ?? '—'}</td>
@@ -133,7 +135,7 @@ export default async function AdminUsersPage({ searchParams }: { searchParams: P
               {rows.map((u) => (
                 <li key={u.id} className="flex items-start justify-between gap-3 p-4">
                   <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold text-foreground">{u.displayName || '—'}</p>
+                    <p className="truncate text-sm font-semibold text-foreground">{nameOf(u)}</p>
                     <p className="truncate text-xs text-muted-foreground">{email(u.email)}</p>
                     <p className="text-xs text-muted-foreground">{formatDateTime(u.createdAt)}{u.ownedOrganizer ? ` · ${u.ownedOrganizer.name}` : ''}</p>
                   </div>
