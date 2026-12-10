@@ -1,5 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { AlertTriangle } from 'lucide-react';
+import { EmptyState } from '@/components/ui/empty-state';
 import { MyFavoritesPageClient } from '@/components/account/my-favorites-page-client';
 import { getFavoriteEventsByFirebaseUid } from '@/lib/services/favorites';
 import { verifySessionCookie } from '@/lib/auth/session';
@@ -17,7 +19,12 @@ export default async function FavoritesPage() {
   const session = await verifySessionCookie();
   if (!session) redirect('/giris?redirect=/favorilerim');
 
-  const events = await getFavoriteEventsByFirebaseUid(session.uid);
+  let events: Awaited<ReturnType<typeof getFavoriteEventsByFirebaseUid>> | null = null;
+  try {
+    events = await getFavoriteEventsByFirebaseUid(session.uid);
+  } catch {
+    events = null;
+  }
 
   return (
     <div className="max-w-6xl space-y-6">
@@ -31,7 +38,18 @@ export default async function FavoritesPage() {
           sayfasında.
         </p>
       </header>
-      <MyFavoritesPageClient key={session.uid} events={events} />
+      {events ? (
+        <MyFavoritesPageClient key={session.uid} events={events} />
+      ) : (
+        <div role="alert">
+          <EmptyState
+            icon={AlertTriangle}
+            title="Favorileriniz şu an yüklenemedi"
+            description="Bu bir bağlantı sorunu; favorileriniz silinmedi. Biraz sonra tekrar deneyin."
+            action={{ label: 'Tekrar dene', href: '/favorilerim' }}
+          />
+        </div>
+      )}
     </div>
   );
 }
