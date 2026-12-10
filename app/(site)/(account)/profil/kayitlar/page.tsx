@@ -71,7 +71,7 @@ export default async function SavedStoriesPage({ searchParams }: { searchParams:
           <ul className="divide-y divide-border">
             {result.posts.map((post) => (
               <li key={post.id} className="py-1">
-                <FeedStoryRow post={post} />
+                <FeedStoryRow post={post} headingLevel="h2" />
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3">
                   <span className="text-xs text-muted-foreground">Kaydedildi: {savedLabel(post.savedAt)}</span>
                   <RemoveBookmarkButton postId={post.id} title={post.title} />

@@ -2,6 +2,14 @@ import type { NextConfig } from 'next';
 import path from 'path';
 import { corporateLegacyRedirects } from '@/lib/layout/corporate-links';
 
+/** URL'sinde bilet kodu, doğrulama veya davet token'ı bulunan sayfalar. */
+export const TOKEN_URL_PATHS = [
+  '/bilet/:path*',
+  '/davetiye/:path*',
+  '/biletlerim/:id/yazdir',
+  '/eventjoy/i/:path*'
+];
+
 const nextConfig: NextConfig = {
   async headers() {
     // 3D Secure: bankanın ACS sayfası iyzico çerçevesinin içinde açılır ve
@@ -58,6 +66,14 @@ const nextConfig: NextConfig = {
         source: '/odeme/guvenli/:path*',
         headers: [{ key: 'Content-Security-Policy', value: securePaymentCsp }]
       },
+      // URL'de bilet kodu / doğrulama ya da davet token'ı taşıyan sayfalar: sayfanın
+      // kendi alt kaynakları (font, CSS, script, görsel) dahil hiçbir isteğe Referer
+      // gönderilmez. <meta name="referrer"> <head>'deki önden yüklemelerden sonra
+      // geldiği için tek başına yetmiyordu (aynı köken isteklerde tam URL gidiyordu).
+      ...TOKEN_URL_PATHS.map((source) => ({
+        source,
+        headers: [{ key: 'Referrer-Policy', value: 'no-referrer' }]
+      })),
       // Preview / staging dağıtımları arama motorlarına kapalı (sayfa düzeyi
       // metadata'dan bağımsız, her yanıtta). Production etkilenmez.
       ...(process.env.VERCEL_ENV === 'preview'

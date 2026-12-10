@@ -327,7 +327,7 @@ export function FeedReviewCenter({ categories }: { categories: Array<{ id: strin
         )}
       </div>
 
-      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4" role="group" aria-label="İnceleme filtreleri">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4 [&>*]:w-full [&>*]:min-w-0" role="group" aria-label="İnceleme filtreleri">
         <select aria-label="İnceleme sınıfı" className="h-10 rounded-md border border-border bg-background px-2 text-sm" value={filters.review} onChange={(e) => setFilters((f) => ({ ...f, review: e.target.value }))}>
           {REVIEW_FILTERS.map((f) => (
             <option key={f.value} value={f.value}>{f.label}</option>

@@ -58,9 +58,12 @@ export default async function FeedArticlePage({ params }: Props) {
         embedUrl: embed!.embedUrl,
         contentUrl: embed!.watchUrl,
         thumbnailUrl: m.thumbnail ?? embed!.thumbnailUrl,
-        pageUrl
+        pageUrl,
+        // Video platformunun gerçek yükleme tarihi saklanmıyor; uydurulmaz.
+        uploadDate: null
       })
-    );
+    )
+    .filter((v): v is NonNullable<typeof v> => v !== null);
 
   return (
     <div className="min-h-screen bg-background">

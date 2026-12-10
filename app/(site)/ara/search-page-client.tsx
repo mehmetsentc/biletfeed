@@ -54,8 +54,8 @@ function SearchResults({ events }: { events: MockEvent[] }) {
           {query && ` "${query}" için`}
         </p>
         <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {results.map((event) => (
-            <EventCard key={event.id} event={event} />
+          {results.map((event, index) => (
+            <EventCard key={event.id} event={event} priority={index === 0} />
           ))}
         </div>
       </div>

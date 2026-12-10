@@ -52,11 +52,11 @@ export function AdminCommandSearch({ groups }: { groups: AdminNavGroup[] }) {
         type="button"
         onClick={() => setOpen(true)}
         className="inline-flex h-10 min-w-10 items-center gap-2 rounded-full border border-border bg-[var(--surface)] px-3 text-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:shadow-[var(--shadow-focus)] md:w-64"
-        aria-label="Sayfa veya modül ara (admin içinde)"
       >
         <Search className="size-4 shrink-0" aria-hidden />
+        <span className="sr-only md:hidden">Admin içinde ara</span>
         <span className="hidden flex-1 text-left md:inline">Sayfa veya modül ara…</span>
-        <kbd className="hidden rounded border border-border px-1.5 font-mono text-[10px] md:inline">⌘K</kbd>
+        <kbd aria-hidden className="hidden rounded border border-border px-1.5 font-mono text-[10px] md:inline">⌘K</kbd>
       </button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent showCloseButton={false} className="gap-0 overflow-hidden p-0 sm:max-w-xl" aria-describedby={undefined}>

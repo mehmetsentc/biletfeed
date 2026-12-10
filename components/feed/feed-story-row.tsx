@@ -9,11 +9,15 @@ import { cn } from '@/lib/utils';
 /** Haber satırı: küçük kapak + başlık/özet yanında — yüksek yoğunluk, yüksek okunabilirlik. */
 export function FeedStoryRow({
   post,
-  dense = false
+  dense = false,
+  headingLevel = 'h3'
 }: {
   post: FeedPostCard;
   dense?: boolean;
+  /** Sayfa başlık hiyerarşisi: doğrudan h1 altındaki listelerde 'h2'. */
+  headingLevel?: 'h2' | 'h3';
 }) {
+  const Heading = headingLevel;
   const label = feedStoryShortLabel(post.categorySlug, post.categoryName, post.contentType);
   const summary = post.summary?.trim();
   const hasCover = !isMissingFeedCoverImage(post.coverImage);
@@ -62,7 +66,7 @@ export function FeedStoryRow({
           </span>
         </div>
 
-        <h3
+        <Heading
           className={cn(
             'font-bold leading-snug text-foreground transition group-hover:text-[var(--bf-accent-ink)]',
             dense
@@ -71,7 +75,7 @@ export function FeedStoryRow({
           )}
         >
           {post.title}
-        </h3>
+        </Heading>
 
         {summary ? (
           <p

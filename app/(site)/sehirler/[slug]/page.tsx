@@ -4,6 +4,9 @@ import { EventCard } from "@/components/events/event-card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { getEventsByCity, getCities } from "@/lib/services/events";
 import { createPageMetadata } from "@/lib/seo/metadata";
+import { JsonLd } from "@/lib/seo/json-ld";
+import { buildBreadcrumbSchema } from "@/lib/seo/schemas";
+import { siteConfig } from "@/lib/config/site";
 import {
   withFilterRobots,
   type SearchParamsRecord,
@@ -39,6 +42,16 @@ export default async function CityDetailPage({ params }: Props) {
 
   return (
     <>
+      <JsonLd
+        data={buildBreadcrumbSchema([
+          { name: "Ana Sayfa", url: siteConfig.url },
+          { name: "Şehirler", url: `${siteConfig.url}/sehirler` },
+          {
+            name: city.name,
+            url: `${siteConfig.url}/sehirler/${city.slug}`,
+          },
+        ])}
+      />
       <PageHero
         title={city.name}
         subtitle={`${events.length} yaklaşan etkinlik`}
@@ -59,8 +72,12 @@ export default async function CityDetailPage({ params }: Props) {
           <>
             <h2 className="sr-only">Etkinlikler</h2>
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {events.map((event) => (
-                <EventCard key={event.id} event={event} />
+              {events.map((event, index) => (
+                <EventCard
+                  key={event.id}
+                  event={event}
+                  priority={index === 0}
+                />
               ))}
             </div>
           </>

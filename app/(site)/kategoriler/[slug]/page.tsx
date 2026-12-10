@@ -5,6 +5,9 @@ import { EventCard } from "@/components/events/event-card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { getEventsByCategory, getCategories } from "@/lib/services/events";
 import { createPageMetadata } from "@/lib/seo/metadata";
+import { JsonLd } from "@/lib/seo/json-ld";
+import { buildBreadcrumbSchema } from "@/lib/seo/schemas";
+import { siteConfig } from "@/lib/config/site";
 import {
   withFilterRobots,
   type SearchParamsRecord,
@@ -50,6 +53,16 @@ export default async function CategoryDetailPage({ params }: Props) {
 
   return (
     <>
+      <JsonLd
+        data={buildBreadcrumbSchema([
+          { name: "Ana Sayfa", url: siteConfig.url },
+          { name: "Kategoriler", url: `${siteConfig.url}/kategoriler` },
+          {
+            name: category.name,
+            url: `${siteConfig.url}/kategoriler/${category.slug}`,
+          },
+        ])}
+      />
       <PageHero
         leading={
           <CategoryIcon slug={category.slug} size="xl" showRing={false} />
@@ -73,8 +86,12 @@ export default async function CategoryDetailPage({ params }: Props) {
           <>
             <h2 className="sr-only">Etkinlikler</h2>
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-              {events.map((event) => (
-                <EventCard key={event.id} event={event} />
+              {events.map((event, index) => (
+                <EventCard
+                  key={event.id}
+                  event={event}
+                  priority={index === 0}
+                />
               ))}
             </div>
           </>
