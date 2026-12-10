@@ -8,6 +8,8 @@ import { OrganizatorHeader } from '@/components/organizator-panel/header';
 import { OrganizatorSidebar } from '@/components/organizator-panel/sidebar';
 import { Sheet, SheetClose, SheetContent, SheetTitle } from '@/components/ui/sheet';
 
+const SIDEBAR_COLLAPSED_KEY = 'bf_studio_sidebar_collapsed';
+
 export function OrganizatorShell({
   children,
   organizationName,
@@ -24,6 +26,27 @@ export function OrganizatorShell({
   const t = useTranslations();
   const [mobileOpen, setMobileOpen] = useState(false);
   const pathname = usePathname();
+
+  // Masaüstü daraltma tercihi (yalnız görünüm; tarayıcıda saklanır)
+  const [collapsed, setCollapsed] = useState(false);
+  useEffect(() => {
+    try {
+      setCollapsed(window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === '1');
+    } catch {
+      /* depolama kapalı olabilir */
+    }
+  }, []);
+  const toggleCollapsed = () => {
+    setCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, next ? '1' : '0');
+      } catch {
+        /* yok say */
+      }
+      return next;
+    });
+  };
 
   // Sayfa değişince mobil menü kapanır
   useEffect(() => {
@@ -59,7 +82,9 @@ export function OrganizatorShell({
       <OrganizatorSidebar
         organizationName={organizationName}
         onPanelHost={onPanelHost}
-        className="hidden lg:flex lg:min-h-screen"
+        collapsed={collapsed}
+        onToggleCollapsed={toggleCollapsed}
+        className="sticky top-0 hidden h-screen lg:flex"
       />
 
       {/* Mobil/tablet: odak tuzaklı çekmece (Esc ve dış tıklama ile kapanır;
