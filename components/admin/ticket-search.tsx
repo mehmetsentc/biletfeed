@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 import { Search, Ticket } from 'lucide-react';
 import type { AdminTicketDto } from '@/lib/admin/ticket-dto';
 import { StatusPill, type StatusTone } from '@/components/admin/control-center/ui';
@@ -123,7 +124,7 @@ export function AdminTicketSearch({ canManage, sensitive }: { canManage: boolean
 
   return (
     <section className="overflow-hidden rounded-[var(--radius-card)] border border-border bg-card shadow-[var(--shadow-sm)]">
-      <form onSubmit={search} className="flex flex-col gap-2 border-b border-border p-4 sm:flex-row" role="search">
+      <form {...SAFE_FORM_PROPS} onSubmit={search} className="flex flex-col gap-2 border-b border-border p-4 sm:flex-row" role="search">
         <label className="relative flex-1">
           <span className="sr-only">Bilet ara</span>
           <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
