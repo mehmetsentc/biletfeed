@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import {
   EventsFeedHeader,
   matchesFeedCategoryPill,
@@ -333,8 +333,6 @@ export default function EventsPageClient({
   const t = useTranslations();
   const { citySlug: preferredCitySlug } = useCity();
   const searchParams = useSearchParams();
-  const router = useRouter();
-  const pathname = usePathname();
   const urlCity = searchParams.get('sehir') || '';
   const initialDate = searchParams.get('tarih') || '';
   const urlDonem = searchParams.get('donem') || '';
@@ -353,8 +351,10 @@ export default function EventsPageClient({
   const [showAllCities, setShowAllCities] = useState(initialUrlState.allCities);
   const lastWrittenQuery = useRef(canonicalQuery(new URLSearchParams(searchParams.toString())));
 
-  // Durum → URL (arama metni yazılırken her tuşta geçmiş kaydı oluşmasın diye
-  // kısa gecikme; replace ile geçmiş şişirilmez).
+  // Durum → URL. Yerel history.replaceState kullanılır: Next.js bunu
+  // useSearchParams ile senkronlar, ancak router.replace'in aksine dinamik
+  // sayfayı sunucudan yeniden istemez (her filtre tıklamasında RSC turu yok).
+  // Arama yazılırken kısa gecikme; replace ile geçmiş şişirilmez.
   useEffect(() => {
     const timer = window.setTimeout(() => {
       const current = new URLSearchParams(window.location.search);
@@ -366,10 +366,11 @@ export default function EventsPageClient({
       if (nextCanonical === canonicalQuery(current)) return;
       lastWrittenQuery.current = nextCanonical;
       const qs = next.toString();
-      router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false });
+      const url = `${window.location.pathname}${qs ? `?${qs}` : ''}${window.location.hash}`;
+      window.history.replaceState(window.history.state, '', url);
     }, 250);
     return () => window.clearTimeout(timer);
-  }, [searchQuery, filters, sort, feedPill, showAllCities, pathname, router]);
+  }, [searchQuery, filters, sort, feedPill, showAllCities]);
 
   // URL → durum (geri/ileri tuşu, harici bağlantı ile aynı sayfaya gelme).
   useEffect(() => {
