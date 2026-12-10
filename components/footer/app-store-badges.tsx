@@ -69,7 +69,6 @@ export function AppStoreBadges({ className, variant = 'light' }: AppStoreBadgesP
         href={iosHref}
         target={iosUrl ? '_blank' : undefined}
         rel={iosUrl ? 'noopener noreferrer' : undefined}
-        aria-label="BiletFeed App Store"
         className={badgeClass}
       >
         <Apple className="size-7 shrink-0" strokeWidth={1.5} />
@@ -82,7 +81,6 @@ export function AppStoreBadges({ className, variant = 'light' }: AppStoreBadgesP
         href={androidHref}
         target={androidUrl ? '_blank' : undefined}
         rel={androidUrl ? 'noopener noreferrer' : undefined}
-        aria-label="BiletFeed Google Play"
         className={badgeClass}
       >
         <Play className="size-7 shrink-0 fill-current" strokeWidth={1.5} />

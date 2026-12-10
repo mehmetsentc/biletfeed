@@ -57,7 +57,12 @@ const nextConfig: NextConfig = {
       {
         source: '/odeme/guvenli/:path*',
         headers: [{ key: 'Content-Security-Policy', value: securePaymentCsp }]
-      }
+      },
+      // Preview / staging dağıtımları arama motorlarına kapalı (sayfa düzeyi
+      // metadata'dan bağımsız, her yanıtta). Production etkilenmez.
+      ...(process.env.VERCEL_ENV === 'preview'
+        ? [{ source: '/:path*', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] }]
+        : [])
     ];
   },
   async redirects() {

@@ -247,7 +247,7 @@ export async function Footer() {
               </p>
               <PaymentCardLogos className="justify-center md:justify-end" />
             </div>
-            <p className="mt-3 text-center text-xs text-white/30">
+            <p className="mt-3 text-center text-xs text-white/60">
               {legalLabels.paymentNote[locale]}
             </p>
           </div>

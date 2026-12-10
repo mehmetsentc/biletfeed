@@ -675,7 +675,12 @@ export function FeedAdminDashboard() {
   }
 
   if (loading && !stats) {
-    return <p className="text-sm text-muted-foreground">Feed yükleniyor…</p>;
+    // Yükleme sırasında yer ayrılır: altındaki bölümler (raf ayarları) kaymaz (CLS).
+    return (
+      <div className="min-h-[80vh]" aria-busy="true">
+        <p className="text-sm text-muted-foreground">Feed yükleniyor…</p>
+      </div>
+    );
   }
 
   return (

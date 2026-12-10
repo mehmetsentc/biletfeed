@@ -1,9 +1,15 @@
 import type { MetadataRoute } from 'next';
 import { siteConfig } from '@/lib/config/site';
 import { isEventJoyEnabled } from '@/lib/config/features';
+import { getDeploymentEnv } from '@/lib/runtime/deployment-env';
 
 export default function robots(): MetadataRoute.Robots {
   const baseUrl = siteConfig.url;
+
+  // Preview / staging: tamamen kapalı, site haritası ilan edilmez.
+  if (getDeploymentEnv() === 'preview') {
+    return { rules: [{ userAgent: '*', disallow: '/' }] };
+  }
 
   const disallow = [
     '/dashboard/',

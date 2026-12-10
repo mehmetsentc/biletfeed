@@ -106,7 +106,7 @@ export function ForgotPasswordForm() {
         </form>
 
         <p className="text-center text-sm text-muted-foreground">
-          <Link href="/giris" className="text-[var(--bf-accent-ink)] hover:underline">
+          <Link href="/giris" className="font-medium text-[var(--bf-accent-ink)] underline underline-offset-4">
             {t.common.back}
           </Link>
         </p>

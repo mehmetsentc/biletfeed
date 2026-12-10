@@ -98,7 +98,7 @@ export function Header() {
                 'inline-flex max-w-[6.5rem] items-center gap-1 rounded-lg px-1.5 py-1.5 text-[clamp(0.65rem,1.3vw,0.75rem)] font-semibold transition-colors',
                 'text-[var(--header-fg)] hover:bg-[var(--header-hover)] hover:text-[var(--bf-accent-ink)]'
               )}
-              aria-label={t.filters.changeCity}
+              aria-label={`${city.cityName} — ${t.filters.changeCity}`}
             >
               <MapPin
                 className="size-3.5 shrink-0 text-[var(--bf-accent-ink)]"
@@ -180,7 +180,7 @@ export function Header() {
                 'inline-flex max-w-[9.5rem] items-center gap-1.5 rounded-xl px-2.5 py-2 text-sm font-semibold transition-colors',
                 'text-[var(--header-fg)] hover:bg-[var(--header-hover)] hover:text-[var(--bf-accent-ink)]'
               )}
-              aria-label={t.filters.changeCity}
+              aria-label={`${city.cityName} — ${t.filters.changeCity}`}
             >
               <MapPin
                 className="size-4 shrink-0 text-[var(--bf-accent-ink)]"

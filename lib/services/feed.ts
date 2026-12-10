@@ -1,4 +1,6 @@
 import type { FeedPostStatus, FeedPostType, Prisma } from '@prisma/client';
+import { paginateChronological } from '@/lib/feed/pagination';
+import { isOwnHostedVideo, toSafeEmbed } from '@/lib/feed/embed';
 import { prisma, ensureDbConnection, isDatabaseConfigured } from '@/lib/db/prisma';
 import { uniqueSlug } from '@/lib/utils/slug';
 import { DatabaseWriteBlockedError } from '@/lib/runtime/deployment-env';
@@ -191,7 +193,14 @@ const postCardSelect = {
   tags: true,
   feedCategory: { select: { slug: true, name: true } },
   event: { select: { slug: true, title: true } },
-  city: { select: { name: true } }
+  city: { select: { name: true } },
+  // Video rozeti/rafı için: aynı sorguda en fazla 3 video medyası (N+1 yok).
+  media: {
+    where: { type: { in: ['video', 'embed', 'reel'] } },
+    select: { url: true, type: true },
+    orderBy: { sortOrder: 'asc' },
+    take: 3
+  }
 } satisfies Prisma.FeedPostSelect;
 
 function mapPostCard(row: Prisma.FeedPostGetPayload<{ select: typeof postCardSelect }>): FeedPostCard {
@@ -214,7 +223,10 @@ function mapPostCard(row: Prisma.FeedPostGetPayload<{ select: typeof postCardSel
     eventSlug: row.event?.slug ?? null,
     eventTitle: row.event?.title ?? null,
     cityName: row.city?.name ?? null,
-    tags: sanitizeFeedTags(row.tags)
+    tags: sanitizeFeedTags(row.tags),
+    hasVideo: row.media.some(
+      (m) => toSafeEmbed(m.url) !== null || (m.type === 'video' && isOwnHostedVideo(m.url))
+    )
   };
 }
 
@@ -236,29 +248,18 @@ export async function ensureFeedCategories(): Promise<void> {
     const bySlug = new Map(existing.map((row) => [row.slug, row]));
     for (const cat of DEFAULT_FEED_CATEGORIES) {
       const row = bySlug.get(cat.slug);
-      const upToDate =
-        row &&
-        row.name === cat.name &&
-        row.description === cat.description &&
-        row.sortOrder === cat.sortOrder &&
-        row.isActive &&
-        row.deletedAt === null;
-      if (upToDate) continue;
-      await prisma.feedCategory.upsert({
+      if (!row) {
+        await prisma.feedCategory.create({
+          data: { slug: cat.slug, name: cat.name, description: cat.description, sortOrder: cat.sortOrder }
+        });
+        continue;
+      }
+      // Sıra, görünürlük ve silinme editoryal kararıdır (admin raf ayarları);
+      // senkron yalnız ad/açıklamayı günceller, sırayı geri yazmaz.
+      if (row.name === cat.name && row.description === cat.description) continue;
+      await prisma.feedCategory.update({
         where: { slug: cat.slug },
-        create: {
-          slug: cat.slug,
-          name: cat.name,
-          description: cat.description,
-          sortOrder: cat.sortOrder
-        },
-        update: {
-          name: cat.name,
-          description: cat.description,
-          sortOrder: cat.sortOrder,
-          isActive: true,
-          deletedAt: null
-        }
+        data: { name: cat.name, description: cat.description }
       });
     }
   } catch (error) {
@@ -297,10 +298,6 @@ export async function listPublishedFeedPosts(params: {
     const limit = Math.min(params.limit ?? 12, 24);
     const personalize = Boolean(params.userId) && !params.cursor;
     const cityBoost = Boolean(params.preferredCityName) && !params.cursor;
-    // Kişiselleştirme / şehir boost için daha geniş pencere; cursor sayfalarında limit+1.
-    const windowSize =
-      personalize || cityBoost ? Math.min(limit * 3, 60) : limit + 1;
-
     const where: Prisma.FeedPostWhereInput = {
       ...publishedWithImageWhere(),
       ...(params.categorySlug ? categoryFilterWhere(params.categorySlug) : {}),
@@ -308,11 +305,13 @@ export async function listPublishedFeedPosts(params: {
       ...(params.featured ? { isFeatured: true } : {})
     };
 
+    // Her zaman kronolojik limit+1 satır; kişiselleştirme ve şehir önceliği
+    // yalnız sayfa içinde sıralar (bkz. paginateChronological).
     const rows = await prisma.feedPost.findMany({
       where,
       select: postCardSelect,
-      orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }],
-      take: windowSize,
+      orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
       ...(params.cursor
         ? {
             cursor: { id: params.cursor },
@@ -321,38 +320,77 @@ export async function listPublishedFeedPosts(params: {
         : {})
     });
 
-    let orderedCards = rows.map(mapPostCard);
+    const cards = rows.map(mapPostCard);
+    const seenIds = personalize
+      ? new Set(
+          (
+            await prisma.feedView.findMany({
+              where: { userId: params.userId, postId: { in: rows.map((r) => r.id) } },
+              select: { postId: true }
+            })
+          ).map((v) => v.postId)
+        )
+      : null;
 
-    if (personalize) {
-      const seenIds = new Set(
-        (
-          await prisma.feedView.findMany({
-            where: { userId: params.userId, postId: { in: rows.map((r) => r.id) } },
-            select: { postId: true }
-          })
-        ).map((v) => v.postId)
-      );
-
-      const unseen = orderedCards.filter((r) => !seenIds.has(r.id));
-      const seen = orderedCards.filter((r) => seenIds.has(r.id));
-      orderedCards = [
-        ...applyCitySoftBoost(unseen, params.preferredCityName),
-        ...applyCitySoftBoost(seen, params.preferredCityName)
-      ];
-    } else if (cityBoost) {
-      orderedCards = applyCitySoftBoost(orderedCards, params.preferredCityName);
-    }
-
-    const hasMore = orderedCards.length > limit;
-    const slice = hasMore ? orderedCards.slice(0, limit) : orderedCards;
-    return {
-      posts: slice,
-      nextCursor: hasMore ? slice[slice.length - 1]?.id ?? null : null
-    };
+    return paginateChronological(cards, limit, (page) => {
+      if (seenIds) {
+        const unseen = page.filter((r) => !seenIds.has(r.id));
+        const seen = page.filter((r) => seenIds.has(r.id));
+        return [
+          ...applyCitySoftBoost(unseen, params.preferredCityName),
+          ...applyCitySoftBoost(seen, params.preferredCityName)
+        ];
+      }
+      return cityBoost ? applyCitySoftBoost(page, params.preferredCityName) : page;
+    });
   } catch (error) {
     if (isFeedDbUnavailable(error)) {
       return { posts: [], nextCursor: null };
     }
+    throw error;
+  }
+}
+
+/**
+ * Ana sayfa rafları için havuz: son yayınlanan haberler (tek sorgu, yayın kapısı).
+ * Kategoriye göre gruplama bellekte yapılır (`buildFeedHomeSections`); kategori
+ * başına ayrı sorgu yok.
+ */
+export async function listFeedRailPool(limit = 60): Promise<FeedPostCard[]> {
+  if (!isDatabaseConfigured()) return [];
+  try {
+    await ensureDbConnection();
+    const rows = await prisma.feedPost.findMany({
+      where: publishedWithImageWhere(),
+      select: postCardSelect,
+      orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+      take: Math.min(limit, 120)
+    });
+    return rows.map(mapPostCard);
+  } catch (error) {
+    if (isFeedDbUnavailable(error)) return [];
+    throw error;
+  }
+}
+
+/** Video rafı: izinli oynatıcıda videosu olan yayınlanmış haberler (yayın kapısı + medya filtresi). */
+export async function listFeedVideoPosts(limit = 8): Promise<FeedPostCard[]> {
+  if (!isDatabaseConfigured()) return [];
+  try {
+    await ensureDbConnection();
+    const rows = await prisma.feedPost.findMany({
+      where: {
+        ...publishedWithImageWhere(),
+        media: { some: { type: { in: ['video', 'embed', 'reel'] } } }
+      },
+      select: postCardSelect,
+      orderBy: [{ publishedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+      take: Math.min(limit * 2, 40)
+    });
+    // Medya var ama izinli oynatıcıda değilse video sayılmaz.
+    return rows.map(mapPostCard).filter((p) => p.hasVideo).slice(0, limit);
+  } catch (error) {
+    if (isFeedDbUnavailable(error)) return [];
     throw error;
   }
 }
@@ -451,17 +489,29 @@ export async function getFeedPostBySlug(slug: string): Promise<FeedPostDetail | 
         },
         organizer: { select: { slug: true, name: true } },
         city: { select: { name: true } },
-        venue: { select: { name: true } },
+        venue: { select: { name: true, slug: true, deletedAt: true } },
         media: { orderBy: { sortOrder: 'asc' } }
       }
     });
     if (!row) return null;
 
-    const relatedPosts = await getRelatedFeedPosts({
-      id: row.id,
-      feedCategoryId: row.feedCategoryId,
-      contentType: row.contentType
-    });
+    const meta = readAiMetadata(row.aiMetadata);
+    const matchedArtistIds = Array.isArray(meta.matchedArtistIds)
+      ? (meta.matchedArtistIds as unknown[]).filter((x): x is string => typeof x === 'string').slice(0, 10)
+      : [];
+    const [relatedPosts, artists] = await Promise.all([
+      getRelatedFeedPosts({
+        id: row.id,
+        feedCategoryId: row.feedCategoryId,
+        contentType: row.contentType
+      }),
+      matchedArtistIds.length > 0
+        ? prisma.artist.findMany({
+            where: { id: { in: matchedArtistIds }, deletedAt: null },
+            select: { id: true, slug: true, name: true }
+          })
+        : Promise.resolve([])
+    ]);
 
     return {
       ...mapPostCard({
@@ -482,6 +532,8 @@ export async function getFeedPostBySlug(slug: string): Promise<FeedPostDetail | 
       organizerSlug: row.organizer?.slug ?? null,
       organizerName: row.organizer?.name ?? null,
       venueName: row.venue?.name ?? null,
+      venueSlug: row.venue && !row.venue.deletedAt ? row.venue.slug : null,
+      artists: artists.map((a) => ({ id: a.id, slug: a.slug, name: a.name })),
       eventId: row.event?.id ?? null,
       eventHasTickets: Boolean(row.event?.ticketTypes.length),
       updatedAt: row.updatedAt.toISOString(),
@@ -564,7 +616,7 @@ export async function recordFeedView(postId: string, userId?: string, ipHash?: s
     // Yalnızca yayındaki habere sayaç yazılır; olmayan/yayından kalkmış id
     // için FK hatası yerine sessizce çıkılır.
     const updated = await prisma.feedPost.updateMany({
-      where: { id: postId, deletedAt: null, status: 'published' },
+      where: { id: postId, ...publishedWithImageWhere() },
       data: { viewCount: { increment: 1 }, trendingScore: { increment: 0.1 } }
     });
     if (updated.count === 0) return;
@@ -584,7 +636,7 @@ export async function recordFeedCtaClick(postId: string): Promise<void> {
   try {
     await ensureDbConnection();
     const exists = await prisma.feedPost.findFirst({
-      where: { id: postId, deletedAt: null, status: 'published' },
+      where: { id: postId, ...publishedWithImageWhere() },
       select: { id: true }
     });
     if (!exists) return;
@@ -823,12 +875,89 @@ export class FeedPostNotPublicError extends Error {
   }
 }
 
+function isUniqueViolation(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: string }).code === 'P2002';
+}
+
 async function assertPubliclyVisiblePost(postId: string): Promise<void> {
   const visible = await prisma.feedPost.findFirst({
     where: { id: postId, ...publishedWithImageWhere() },
     select: { id: true }
   });
   if (!visible) throw new FeedPostNotPublicError();
+}
+
+/**
+ * Haber detayında oturumdaki kullanıcının beğeni/kaydetme durumu ve gerçek sayaçlar.
+ * Yalnız yayın kapısından geçen haber için; aksi hâlde FeedPostNotPublicError.
+ */
+export async function getFeedInteractionState(
+  postId: string,
+  userId: string | null
+): Promise<{ liked: boolean; bookmarked: boolean; likeCount: number }> {
+  await ensureDbConnection();
+  const post = await prisma.feedPost.findFirst({
+    where: { id: postId, ...publishedWithImageWhere() },
+    select: { likeCount: true }
+  });
+  if (!post) throw new FeedPostNotPublicError();
+  if (!userId) return { liked: false, bookmarked: false, likeCount: Math.max(0, post.likeCount) };
+  const [like, bookmark] = await Promise.all([
+    prisma.feedLike.findUnique({ where: { postId_userId: { postId, userId } }, select: { id: true } }),
+    prisma.feedBookmark.findUnique({ where: { postId_userId: { postId, userId } }, select: { id: true } })
+  ]);
+  return { liked: Boolean(like), bookmarked: Boolean(bookmark), likeCount: Math.max(0, post.likeCount) };
+}
+
+export const FEED_BOOKMARKS_PAGE_SIZE = 12;
+
+/**
+ * Oturum sahibinin kaydettiği haberler (sunucu tarafı sayfalı). Yalnız yayın
+ * kapısından geçen haberler döner; yayından kalkmış/reddedilmiş/gelecek tarihli
+ * haber kayıt üzerinden açığa çıkmaz — yalnız sayısı bildirilir (başlık yok).
+ */
+export async function listFeedBookmarksForUser(
+  userId: string,
+  page = 1,
+  pageSize = FEED_BOOKMARKS_PAGE_SIZE
+): Promise<{ posts: Array<FeedPostCard & { savedAt: string }>; total: number; hiddenCount: number }> {
+  await ensureDbConnection();
+  const visible: Prisma.FeedBookmarkWhereInput = { userId, post: publishedWithImageWhere() };
+  const safePage = Math.max(1, Math.floor(page));
+  const [rows, total, all] = await Promise.all([
+    prisma.feedBookmark.findMany({
+      where: visible,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      skip: (safePage - 1) * pageSize,
+      take: pageSize,
+      select: { createdAt: true, post: { select: postCardSelect } }
+    }),
+    prisma.feedBookmark.count({ where: visible }),
+    prisma.feedBookmark.count({ where: { userId } })
+  ]);
+  return {
+    posts: rows.map((r) => ({ ...mapPostCard(r.post), savedAt: r.createdAt.toISOString() })),
+    total,
+    hiddenCount: Math.max(0, all - total)
+  };
+}
+
+/**
+ * Kaydı kaldırır — idempotent (toggle değil): çift tıklama kaydı geri eklemez.
+ * Yayından kalkmış habere ait kayıt da kaldırılabilir (kullanıcının kendi verisi).
+ */
+export async function removeFeedBookmark(postId: string, userId: string): Promise<{ bookmarked: false }> {
+  await ensureDbConnection();
+  await prisma.$transaction(async (tx) => {
+    const deleted = await tx.feedBookmark.deleteMany({ where: { postId, userId } });
+    if (deleted.count > 0) {
+      await tx.feedPost.updateMany({
+        where: { id: postId, bookmarkCount: { gt: 0 } },
+        data: { bookmarkCount: { decrement: deleted.count } }
+      });
+    }
+  });
+  return { bookmarked: false };
 }
 
 export async function toggleFeedLike(postId: string, userId: string): Promise<{ liked: boolean }> {
@@ -849,13 +978,19 @@ export async function toggleFeedLike(postId: string, userId: string): Promise<{ 
   }
 
   await assertPubliclyVisiblePost(postId);
-  await prisma.$transaction([
-    prisma.feedLike.create({ data: { postId, userId } }),
-    prisma.feedPost.update({
-      where: { id: postId },
-      data: { likeCount: { increment: 1 }, trendingScore: { increment: 1 } }
-    })
-  ]);
+  try {
+    await prisma.$transaction([
+      prisma.feedLike.create({ data: { postId, userId } }),
+      prisma.feedPost.update({
+        where: { id: postId },
+        data: { likeCount: { increment: 1 }, trendingScore: { increment: 1 } }
+      })
+    ]);
+  } catch (error) {
+    // Eş zamanlı ikinci istek: beğeni zaten var, sayaç bir kez arttı.
+    if (isUniqueViolation(error)) return { liked: true };
+    throw error;
+  }
   return { liked: true };
 }
 
@@ -874,10 +1009,15 @@ export async function toggleFeedBookmark(postId: string, userId: string): Promis
   }
 
   await assertPubliclyVisiblePost(postId);
-  await prisma.$transaction([
-    prisma.feedBookmark.create({ data: { postId, userId } }),
-    prisma.feedPost.update({ where: { id: postId }, data: { bookmarkCount: { increment: 1 } } })
-  ]);
+  try {
+    await prisma.$transaction([
+      prisma.feedBookmark.create({ data: { postId, userId } }),
+      prisma.feedPost.update({ where: { id: postId }, data: { bookmarkCount: { increment: 1 } } })
+    ]);
+  } catch (error) {
+    if (isUniqueViolation(error)) return { bookmarked: true };
+    throw error;
+  }
   return { bookmarked: true };
 }
 
@@ -1383,6 +1523,41 @@ export async function listFeedCategoriesForAdmin() {
     select: { id: true, slug: true, name: true },
     orderBy: { sortOrder: 'asc' }
   });
+}
+
+export type FeedShelfSetting = { id: string; slug: string; name: string; sortOrder: number; isActive: boolean };
+
+/** Admin raf ayarları: tüm (silinmemiş) feed kategorileri, sırayla. */
+export async function listFeedShelfSettings(): Promise<FeedShelfSetting[]> {
+  await ensureFeedCategories();
+  await ensureDbConnection();
+  return prisma.feedCategory.findMany({
+    where: { deletedAt: null },
+    select: { id: true, slug: true, name: true, sortOrder: true, isActive: true },
+    orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }]
+  });
+}
+
+/**
+ * Raf sırasını ve görünürlüğünü kaydeder. `order` tüm silinmemiş kategori
+ * id'lerini tam olarak içermeli (eksik/fazla/tekrar → hata); tek işlemde yazılır.
+ */
+export async function saveFeedShelfSettings(
+  order: Array<{ id: string; isActive: boolean }>
+): Promise<FeedShelfSetting[]> {
+  await ensureDbConnection();
+  const current = await prisma.feedCategory.findMany({ where: { deletedAt: null }, select: { id: true } });
+  const ids = new Set(current.map((c) => c.id));
+  const incoming = order.map((o) => o.id);
+  if (incoming.length !== ids.size || new Set(incoming).size !== incoming.length || incoming.some((id) => !ids.has(id))) {
+    throw new Error('Raf listesi güncel değil; sayfayı yenileyip tekrar deneyin.');
+  }
+  await prisma.$transaction(
+    order.map((o, index) =>
+      prisma.feedCategory.update({ where: { id: o.id }, data: { sortOrder: (index + 1) * 10, isActive: o.isActive } })
+    )
+  );
+  return listFeedShelfSettings();
 }
 
 export async function getAdminFeedPostById(id: string): Promise<AdminFeedPostEditor | null> {

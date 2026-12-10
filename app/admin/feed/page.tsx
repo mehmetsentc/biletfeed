@@ -1,8 +1,10 @@
 import { enforceAdminPageAccess } from '@/lib/auth/admin-api';
-import { AdminPageHeader } from '@/components/admin/control-center/ui';
+import { AdminPageHeader, AdminSection } from '@/components/admin/control-center/ui';
+import { FeedShelfSettings } from '@/components/admin/feed-shelf-settings';
+import { hasAdminPermission } from '@/lib/auth/admin-permissions';
 import { FeedAdminDashboard } from '@/components/admin/feed-admin-dashboard';
 import { FeedReviewCenter } from '@/components/admin/feed-review-center';
-import { listFeedCategoriesForAdmin } from '@/lib/services/feed';
+import { listFeedCategoriesForAdmin, listFeedShelfSettings } from '@/lib/services/feed';
 import { resolveAutoPublishPolicy } from '@/lib/feed/publish-policy';
 
 export const metadata = {
@@ -10,8 +12,12 @@ export const metadata = {
 };
 
 export default async function AdminFeedPage() {
-  await enforceAdminPageAccess('/admin/feed');
-  const categories = await listFeedCategoriesForAdmin().catch(() => []);
+  const access = await enforceAdminPageAccess('/admin/feed');
+  const [categories, shelves] = await Promise.all([
+    listFeedCategoriesForAdmin().catch(() => []),
+    listFeedShelfSettings().catch(() => null)
+  ]);
+  const canManage = hasAdminPermission(access, 'feed.manage');
   // Yalnız okunur: koruma değiştirilmez, durum gösterilir.
   const autoPublish = resolveAutoPublishPolicy();
   return (
@@ -23,6 +29,16 @@ export default async function AdminFeedPage() {
       />
       <FeedReviewCenter categories={categories.map((c) => ({ id: c.id, name: c.name }))} />
       <FeedAdminDashboard />
+      <AdminSection
+        title="Feed rafları"
+        description="Ana sayfadaki kategori raflarının sırası ve görünürlüğü. Öne çıkanlar, haber listesindeki yıldız (öne çıkar) işaretinden gelir."
+      >
+        {shelves ? (
+          <FeedShelfSettings initial={shelves} canManage={canManage} />
+        ) : (
+          <p role="alert" className="text-sm text-[var(--danger-text)]">Raf ayarları yüklenemedi.</p>
+        )}
+      </AdminSection>
     </div>
   );
 }

@@ -20,6 +20,8 @@ export type FeedPostCard = {
   eventTitle: string | null;
   cityName: string | null;
   tags: string[];
+  /** İzinli oynatıcıda (YouTube nocookie / Vimeo / Spotify) veya kendi depomuzda video var. */
+  hasVideo: boolean;
 };
 
 export type FeedPostDetail = FeedPostCard & {
@@ -35,6 +37,10 @@ export type FeedPostDetail = FeedPostCard & {
   organizerSlug: string | null;
   organizerName: string | null;
   venueName: string | null;
+  /** Mekan sayfası bağlantısı (silinmemiş mekan) */
+  venueSlug: string | null;
+  /** Kesin eşleşmiş sanatçılar (aiMetadata.matchedArtistIds), sanatçı sayfası bağlantısı için */
+  artists: Array<{ id: string; slug: string; name: string }>;
   eventId: string | null;
   eventHasTickets: boolean;
   updatedAt: string;

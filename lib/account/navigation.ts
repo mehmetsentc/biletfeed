@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   Bell,
+  Bookmark,
   Calendar,
   Heart,
   IdCard,
@@ -57,6 +58,12 @@ export function getAccountMenuGroups(t: TranslationKeys): AccountMenuGroup[] {
           label: t.account.favorites,
           icon: Heart,
           isActive: (p) => p === '/favorilerim'
+        },
+        {
+          href: '/profil/kayitlar',
+          label: 'Kaydedilen Haberler',
+          icon: Bookmark,
+          isActive: (p) => p === '/profil/kayitlar'
         },
         {
           href: '/takip-ettiklerim',
@@ -145,6 +152,7 @@ export const ACCOUNT_MOBILE_QUICK_LINKS: { href: string; label: string }[] = [
   { href: '/biletlerim', label: 'Biletlerim' },
   { href: '/siparislerim', label: 'Siparişler' },
   { href: '/favorilerim', label: 'Favoriler' },
+  { href: '/profil/kayitlar', label: 'Kayıtlar' },
   { href: '/takip-ettiklerim', label: 'Takip' },
   { href: '/bildirimler', label: 'Bildirimler' },
   { href: '/profil/bilgilerim', label: 'Bilgilerim' },
