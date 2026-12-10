@@ -217,4 +217,25 @@ suite('feed görünürlük kapısı (gerçek PostgreSQL)', () => {
     expect(p1.posts).toHaveLength(12);
     expect(new Set(seen).size).toBe(14);
   });
+
+  it('raf ayarları: sıra ve gizleme kalıcı, kategori senkronu geri yazmaz, eksik liste reddedilir', async () => {
+    await feed.ensureFeedCategories();
+    const before = await feed.listFeedShelfSettings();
+    try {
+      const reversed = [...before].reverse().map((s, i) => ({ id: s.id, isActive: i !== 0 }));
+      const saved = await feed.saveFeedShelfSettings(reversed);
+      expect(saved.map((s) => s.id)).toEqual(reversed.map((r) => r.id));
+      await feed.ensureFeedCategories();
+      const afterSync = await feed.listFeedShelfSettings();
+      expect(afterSync.map((s) => s.id)).toEqual(reversed.map((r) => r.id));
+      expect(afterSync[0]!.isActive).toBe(false);
+      const publicCats = await feed.listFeedCategoriesWithPosts();
+      expect(publicCats.map((c) => c.slug)).not.toContain(afterSync[0]!.slug);
+      await expect(feed.saveFeedShelfSettings(reversed.slice(1))).rejects.toThrow();
+      await expect(feed.saveFeedShelfSettings([...reversed, reversed[0]!])).rejects.toThrow();
+    } finally {
+      await feed.saveFeedShelfSettings(before.map((s) => ({ id: s.id, isActive: s.isActive })));
+    }
+  });
 });
+

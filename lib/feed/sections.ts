@@ -35,6 +35,8 @@ export function buildFeedHomeSections(input: {
   categoryPool: FeedPostCard[];
   categories: Array<{ slug: string; label: string }>;
   videoPool?: FeedPostCard[];
+  /** Admin'in öne çıkardığı yayındaki haberler (isFeatured). */
+  featuredPool?: FeedPostCard[];
   perRail?: number;
   minPerRail?: number;
   trendMax?: number;
@@ -48,11 +50,17 @@ export function buildFeedHomeSections(input: {
   const lead = input.firstPage[0] ?? null;
   if (lead) used.add(lead.id);
 
-  const { featured: featuredRaw } = pickFeaturedRail(
+  // Editoryal: admin'in öne çıkardığı (isFeatured) haberler önce — ilk sayfada
+  // olmasalar da; kalan yer kalite sıralamasıyla ilk sayfadan doldurulur.
+  const editorial = (input.featuredPool ?? [])
+    .filter((p) => p.isFeatured && hasCover(p) && !used.has(p.id))
+    .slice(0, 3)
+    .filter(take);
+  const { featured: rankedRaw } = pickFeaturedRail(
     input.firstPage.slice(1).filter((p) => hasCover(p) && !used.has(p.id)),
     3
   );
-  const featured = featuredRaw.filter(take);
+  const featured = [...editorial, ...rankedRaw.slice(0, Math.max(0, 3 - editorial.length)).filter(take)];
 
   // Raflar ve video, ilk sayfanın kalanından ÖNCE yer ayırır; akış bunları atlar.
   const firstPageIds = new Set(input.firstPage.map((p) => p.id));

@@ -248,29 +248,18 @@ export async function ensureFeedCategories(): Promise<void> {
     const bySlug = new Map(existing.map((row) => [row.slug, row]));
     for (const cat of DEFAULT_FEED_CATEGORIES) {
       const row = bySlug.get(cat.slug);
-      const upToDate =
-        row &&
-        row.name === cat.name &&
-        row.description === cat.description &&
-        row.sortOrder === cat.sortOrder &&
-        row.isActive &&
-        row.deletedAt === null;
-      if (upToDate) continue;
-      await prisma.feedCategory.upsert({
+      if (!row) {
+        await prisma.feedCategory.create({
+          data: { slug: cat.slug, name: cat.name, description: cat.description, sortOrder: cat.sortOrder }
+        });
+        continue;
+      }
+      // Sıra, görünürlük ve silinme editoryal kararıdır (admin raf ayarları);
+      // senkron yalnız ad/açıklamayı günceller, sırayı geri yazmaz.
+      if (row.name === cat.name && row.description === cat.description) continue;
+      await prisma.feedCategory.update({
         where: { slug: cat.slug },
-        create: {
-          slug: cat.slug,
-          name: cat.name,
-          description: cat.description,
-          sortOrder: cat.sortOrder
-        },
-        update: {
-          name: cat.name,
-          description: cat.description,
-          sortOrder: cat.sortOrder,
-          isActive: true,
-          deletedAt: null
-        }
+        data: { name: cat.name, description: cat.description }
       });
     }
   } catch (error) {
@@ -1534,6 +1523,41 @@ export async function listFeedCategoriesForAdmin() {
     select: { id: true, slug: true, name: true },
     orderBy: { sortOrder: 'asc' }
   });
+}
+
+export type FeedShelfSetting = { id: string; slug: string; name: string; sortOrder: number; isActive: boolean };
+
+/** Admin raf ayarları: tüm (silinmemiş) feed kategorileri, sırayla. */
+export async function listFeedShelfSettings(): Promise<FeedShelfSetting[]> {
+  await ensureFeedCategories();
+  await ensureDbConnection();
+  return prisma.feedCategory.findMany({
+    where: { deletedAt: null },
+    select: { id: true, slug: true, name: true, sortOrder: true, isActive: true },
+    orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }]
+  });
+}
+
+/**
+ * Raf sırasını ve görünürlüğünü kaydeder. `order` tüm silinmemiş kategori
+ * id'lerini tam olarak içermeli (eksik/fazla/tekrar → hata); tek işlemde yazılır.
+ */
+export async function saveFeedShelfSettings(
+  order: Array<{ id: string; isActive: boolean }>
+): Promise<FeedShelfSetting[]> {
+  await ensureDbConnection();
+  const current = await prisma.feedCategory.findMany({ where: { deletedAt: null }, select: { id: true } });
+  const ids = new Set(current.map((c) => c.id));
+  const incoming = order.map((o) => o.id);
+  if (incoming.length !== ids.size || new Set(incoming).size !== incoming.length || incoming.some((id) => !ids.has(id))) {
+    throw new Error('Raf listesi güncel değil; sayfayı yenileyip tekrar deneyin.');
+  }
+  await prisma.$transaction(
+    order.map((o, index) =>
+      prisma.feedCategory.update({ where: { id: o.id }, data: { sortOrder: (index + 1) * 10, isActive: o.isActive } })
+    )
+  );
+  return listFeedShelfSettings();
 }
 
 export async function getAdminFeedPostById(id: string): Promise<AdminFeedPostEditor | null> {

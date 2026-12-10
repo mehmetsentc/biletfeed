@@ -122,11 +122,12 @@ export default async function FeedPage({ searchParams }: Props) {
   const userId = await resolveCurrentUserId();
   const preferredCityName = await getSelectedCityNameOrNull();
   const home = !categorySlug;
-  const [{ posts, nextCursor }, trending, railPool, videoPool] = await Promise.all([
+  const [{ posts, nextCursor }, trending, railPool, videoPool, featuredPool] = await Promise.all([
     listPublishedFeedPosts({ limit: 12, userId, categorySlug, preferredCityName }),
     home ? getTrendingFeedPosts(8, preferredCityName) : Promise.resolve([]),
     home ? listFeedRailPool(60) : Promise.resolve([]),
-    home ? listFeedVideoPosts(8) : Promise.resolve([])
+    home ? listFeedVideoPosts(8) : Promise.resolve([]),
+    home ? listPublishedFeedPosts({ limit: 6, featured: true }).then((r) => r.posts) : Promise.resolve([])
   ]);
 
   const sections = buildFeedHomeSections({
@@ -135,7 +136,8 @@ export default async function FeedPage({ searchParams }: Props) {
     categoryPool: railPool,
     // Yalnız gerçek ve yayında haberi olan kategoriler (sıra: yönetim paneli sırası)
     categories: home ? categories.map((c) => ({ slug: c.slug, label: c.shortName ?? c.name })) : [],
-    videoPool
+    videoPool,
+    featuredPool
   });
 
   return layout(<FeedGridClient sections={sections} initialCursor={nextCursor} categorySlug={categorySlug} />);

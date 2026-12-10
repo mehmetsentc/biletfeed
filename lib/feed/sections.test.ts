@@ -83,6 +83,25 @@ describe('buildFeedHomeSections', () => {
   });
 });
 
+describe('editoryal öne çıkanlar', () => {
+  it('isFeatured haber ilk sayfada olmasa da öne çıkanlara girer ve akışta tekrar etmez', () => {
+    const page = Array.from({ length: 6 }, () => card());
+    const pinned = card({ isFeatured: true });
+    const notPinned = card({ isFeatured: false });
+    const s = buildFeedHomeSections({ firstPage: page, trending: [], categoryPool: [], categories: CATS, featuredPool: [pinned, notPinned] });
+    expect(s.featured[0]?.id).toBe(pinned.id);
+    expect(s.featured.map((p) => p.id)).not.toContain(notPinned.id);
+    expect(s.featured.length).toBeLessThanOrEqual(3);
+    expect(s.reservedIds).toContain(pinned.id);
+  });
+
+  it('manşet öne çıkanlarda tekrar etmez', () => {
+    const lead = card({ isFeatured: true });
+    const s = buildFeedHomeSections({ firstPage: [lead, card()], trending: [], categoryPool: [], categories: CATS, featuredPool: [lead] });
+    expect(s.featured.map((p) => p.id)).not.toContain(lead.id);
+  });
+});
+
 describe('postMatchesFeedCategory', () => {
   it('atanmış kategori veya eşleşen içerik tipi', () => {
     expect(postMatchesFeedCategory({ categorySlug: 'festival-haberleri', contentType: 'music_news' }, 'festival-haberleri')).toBe(true);
