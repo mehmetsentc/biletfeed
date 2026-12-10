@@ -62,7 +62,7 @@ Bu rapor yalnız gerçekten çalıştırılan kontrolleri "doğrulandı" diye ya
 - Mobilde kart görünümü.
 
 **Finansal özet** (`/organizator-panel/finans`, salt raporlama)
-- Gösterilenler: brüt, satılan bilet, komisyon, indirim, tahmini net, planlanan ödeme, ödemeye uygun, inceleme gerekli, ödendi (doğrulanmış), iptal, iade.
+- Gösterilenler: brüt, satılan bilet, komisyon, indirim, tahmini net, planlanan ödeme, ödeme incelemesine uygun, inceleme gerekli, ödendi (doğrulanmış), iptal, iade.
 - Sağlayıcı kesintisi mutabakat tamamlanmadıkça "Doğrulanmadı" olarak gösteriliyor.
 - Banka mutabakatı olmayan hakediş "ödendi" gösterilmiyor (mevcut `classifyPayout` sınıflandırması).
 - Etkinlik ve tarih filtresi var; hazır aralıklar: Tüm zamanlar, Son 30 gün, Bu ay.
