@@ -449,13 +449,17 @@ export async function validateTicketInput(input: {
   if (useDayScopedCombo) {
     try {
       const claimed = await prisma.$transaction(async (tx) => {
-        await tx.purchasedTicket.update({
-          where: { id: ticket.id },
+        // Token okutmadan sonra değiştiyse (ör. eşzamanlı aktarım) giriş verilmez.
+        const touched = await tx.purchasedTicket.updateMany({
+          where: { id: ticket.id, validationToken: ticket.validationToken },
           data: {
             scannedAt: ticket.scannedAt ?? now,
             scannedBy: input.scannerUid
           }
         });
+        if (touched.count !== 1) {
+          return { duplicate: false as const, stale: true as const, nextEntryCount: ticket.entryCount };
+        }
 
         const existingDay = await tx.ticketCheckIn.findFirst({
           where: {
@@ -505,6 +509,10 @@ export async function validateTicketInput(input: {
         };
       });
 
+      if ('stale' in claimed) {
+        return { status: 'INVALID', message: 'Bilet doğrulanamadı', ticket: summary };
+      }
+
       if (claimed.duplicate) {
         return {
           status: 'USED',
@@ -551,6 +559,9 @@ export async function validateTicketInput(input: {
       id: ticket.id,
       deletedAt: null,
       status: 'VALID',
+      // Doğrulanan token hâlâ geçerli olmalı: okutma ile aktarım aynı anda
+      // gelirse aktarım token'ı yenilediği için okutma başarısız olur.
+      validationToken: ticket.validationToken,
       ...(markAsUsed ? { entryCount: 0 } : {})
     },
     data: {
