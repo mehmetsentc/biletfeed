@@ -49,7 +49,7 @@ function StatCard({ icon: Icon, label, value, color }: StatCardProps) {
   return (
     <div className="flex items-center gap-4 rounded-xl border border-border bg-card p-4">
       <span className={`flex size-11 shrink-0 items-center justify-center rounded-xl ${color}`}>
-        <Icon className="size-5" />
+        <Icon className="size-5" aria-hidden />
       </span>
       <div className="min-w-0">
         <p className="text-xs text-muted-foreground">{label}</p>
@@ -106,31 +106,31 @@ export default async function OrganizatorOrdersPage({ searchParams }: PageProps)
           icon={Ticket}
           label="Bilet Satışı"
           value={summary.paidTickets}
-          color="bg-primary/10 text-primary"
+          color="bg-[var(--bf-neon-transparent)] text-[var(--bf-accent-ink)]"
         />
         <StatCard
           icon={Users}
           label="Davetiye"
           value={summary.invitationTickets}
-          color="bg-violet-500/10 text-violet-600"
+          color="bg-[var(--bf-muted-surface)] text-muted-foreground"
         />
         <StatCard
           icon={UserCheck}
           label="Giriş Yapılanlar"
           value={summary.checkedIn}
-          color="bg-green-500/10 text-green-600"
+          color="bg-[var(--bf-muted-surface)] text-muted-foreground"
         />
         <StatCard
           icon={UserX}
           label="Satın Alıp Girmeyenler"
           value={summary.paidNotEntered}
-          color="bg-amber-500/10 text-amber-600"
+          color="bg-[var(--bf-muted-surface)] text-muted-foreground"
         />
         <StatCard
           icon={MailX}
           label="Davetiye Gönderilip Girmeyenler"
           value={summary.invitedNotEntered}
-          color="bg-rose-500/10 text-rose-600"
+          color="bg-[var(--bf-muted-surface)] text-muted-foreground"
         />
       </div>
 

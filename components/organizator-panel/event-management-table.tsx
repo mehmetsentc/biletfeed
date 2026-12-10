@@ -322,7 +322,7 @@ export function EventManagementTable({
         </div>
 
         {/* Masaüstü tablo */}
-        <div className="hidden overflow-x-auto lg:block">
+        <div className={cn('hidden overflow-x-auto', pageEvents.length > 0 && 'lg:block')}>
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-border bg-muted/40 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground">
