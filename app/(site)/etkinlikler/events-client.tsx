@@ -7,7 +7,7 @@ import {
   matchesFeedCategoryPill,
   type FeedCategoryPill
 } from '@/components/events/events-feed-header';
-import { NahaberEventCard } from '@/components/events/nahaber-event-card';
+import { EventCard } from '@/components/events/event-card';
 import { EventsFilterPanel } from '@/components/events/events-filter-panels';
 import {
   defaultEventsFilters,
@@ -459,9 +459,9 @@ export default function EventsPageClient({
             }
           />
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {filteredEvents.map((event) => (
-              <NahaberEventCard key={event.id} event={event} />
+              <EventCard key={event.id} event={event} />
             ))}
           </div>
         )}
