@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
-import { AccountProfileTabs } from '@/components/account/account-profile-tabs';
 import { Button } from '@/components/ui/button';
 import { useAuth } from '@/components/providers/auth-provider';
 import { useTranslations } from '@/components/providers';
@@ -92,7 +91,6 @@ export function SupportPageClient() {
 
   return (
     <div className="max-w-3xl">
-      <AccountProfileTabs />
 
       <section className="mt-2 overflow-hidden rounded-2xl border border-border bg-card">
         <div className="border-b border-border px-5 py-5 md:px-6">

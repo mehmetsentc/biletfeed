@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Calendar, MapPin, Star } from 'lucide-react';
-import { AccountProfileTabs } from '@/components/account/account-profile-tabs';
 import { EventCoverFrame } from '@/components/events/event-cover-media';
 import { SubmitReviewDialog } from '@/components/account/submit-review-dialog';
 import { loadLocalReviews } from '@/lib/account/local-reviews';
@@ -205,7 +204,6 @@ export function MyReviewsPageClient({
 
   return (
     <div className="max-w-6xl">
-      <AccountProfileTabs />
 
       <section className="mt-2 overflow-hidden rounded-2xl border border-border bg-card">
         <div className="flex flex-col gap-4 border-b border-border px-5 py-5 sm:flex-row sm:items-center sm:justify-between md:px-6">

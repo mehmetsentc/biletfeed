@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
@@ -17,9 +18,7 @@ import {
   Trash2
 } from 'lucide-react';
 import { ThemeSelector } from '@/components/theme/theme-selector';
-import { AccountProfileTabs } from '@/components/account/account-profile-tabs';
 import { useTranslations } from '@/components/providers';
-import { ChangePasswordDialog } from '@/components/account/change-password-dialog';
 import { Switch } from '@/components/ui/switch';
 import { useAuth } from '@/components/providers/auth-provider';
 import {
@@ -88,47 +87,14 @@ function NotificationRow({
   );
 }
 
-function SecurityActionRow({
-  icon: Icon,
-  title,
-  description,
-  onClick
-}: {
-  icon: typeof KeyRound;
-  title: string;
-  description: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="flex w-full items-center justify-between gap-4 border-b border-border py-4 text-left transition-colors last:border-b-0 hover:text-[var(--bf-accent-ink)]"
-    >
-      <div className="flex min-w-0 items-start gap-3">
-        <Icon
-          className="mt-0.5 size-5 shrink-0 text-muted-foreground"
-          strokeWidth={1.75}
-        />
-        <div>
-          <p className="font-medium">{title}</p>
-          <p className="text-sm text-muted-foreground">{description}</p>
-        </div>
-      </div>
-      <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-    </button>
-  );
-}
-
 export function SettingsPageClient() {
   const t = useTranslations();
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { user, loading, signOut } = useAuth();
+  const { user, loading } = useAuth();
   const [prefs, setPrefs] = useState<NotificationPreferences>(
     DEFAULT_NOTIFICATION_PREFERENCES
   );
-  const [passwordOpen, setPasswordOpen] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -150,10 +116,11 @@ export function SettingsPageClient() {
   }, [user]);
 
   useEffect(() => {
+    // Eski bağlantı: şifre değiştirme artık Güvenlik sayfasında.
     if (searchParams.get('sifre') === '1') {
-      setPasswordOpen(true);
+      router.replace('/profil/guvenlik?sifre=1');
     }
-  }, [searchParams]);
+  }, [searchParams, router]);
 
   async function updatePref<K extends keyof NotificationPreferences>(
     key: K,
@@ -178,32 +145,8 @@ export function SettingsPageClient() {
     });
   }
 
-  async function handleSignOut() {
-    const serverRevoked = await signOut();
-    if (!serverRevoked) alert(t.account.signOutServerUnconfirmed);
-    window.location.assign('/giris');
-  }
 
-  async function handleSignOutAllDevices() {
-    if (!window.confirm(t.account.signOutAllDevicesConfirm)) return;
-    const res = await fetch('/api/auth/revoke-all-sessions', {
-      method: 'POST',
-      credentials: 'same-origin',
-      cache: 'no-store'
-    }).catch(() => null);
-    if (!res?.ok) {
-      alert(t.account.signOutAllDevicesFailed);
-      return;
-    }
-    await signOut();
-    window.location.assign('/giris');
-  }
 
-  function handleDeleteAccount() {
-    const confirmed = window.confirm(t.account.deleteAccountConfirmFull);
-    if (!confirmed) return;
-    alert(t.account.deleteAccountReceived);
-  }
 
   if (loading) {
     return (
@@ -220,11 +163,10 @@ export function SettingsPageClient() {
 
   return (
     <div className="max-w-6xl">
-      <AccountProfileTabs />
 
       <div className="mb-8">
-        <h1 className="text-2xl font-bold tracking-tight">{t.account.settings}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{t.account.settingsSubtitle}</p>
+        <h1 className="text-2xl font-bold tracking-tight md:text-3xl">Bildirim Tercihleri</h1>
+        <p className="mt-1 text-sm text-muted-foreground">Hangi kanallardan haber almak istediğinizi ve görünümü seçin.</p>
       </div>
 
       <div className="mb-6">
@@ -278,71 +220,16 @@ export function SettingsPageClient() {
           />
         </SettingsCard>
 
-        <SettingsCard title={t.account.security} icon={Shield}>
-          <SecurityActionRow
-            icon={KeyRound}
-            title={t.account.changePassword}
-            description={t.account.changePasswordHint}
-            onClick={() => setPasswordOpen(true)}
-          />
-
-          <button
-            type="button"
-            onClick={handleSignOut}
-            className="flex w-full items-center justify-between gap-4 border-b border-border py-4 text-left transition-colors hover:text-[var(--bf-accent-ink)]"
-          >
-            <div className="flex min-w-0 items-start gap-3">
-              <LogOut
-                className="mt-0.5 size-5 shrink-0 text-muted-foreground"
-                strokeWidth={1.75}
-              />
-              <div>
-                <p className="font-medium">{t.account.signOut}</p>
-                <p className="text-sm text-muted-foreground">{t.account.signOutHint}</p>
-              </div>
-            </div>
-            <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-          </button>
-
-          <button
-            type="button"
-            onClick={handleSignOutAllDevices}
-            className="flex w-full items-center justify-between gap-4 border-b border-border py-4 text-left transition-colors hover:text-[var(--bf-accent-ink)]"
-          >
-            <div className="flex min-w-0 items-start gap-3">
-              <MonitorSmartphone
-                className="mt-0.5 size-5 shrink-0 text-muted-foreground"
-                strokeWidth={1.75}
-              />
-              <div>
-                <p className="font-medium">{t.account.signOutAllDevices}</p>
-                <p className="text-sm text-muted-foreground">{t.account.signOutAllDevicesHint}</p>
-              </div>
-            </div>
-            <ChevronRight className="size-4 shrink-0 text-muted-foreground" />
-          </button>
-
-          <button
-            type="button"
-            onClick={handleDeleteAccount}
-            className="mt-4 flex w-full items-center justify-between gap-4 rounded-xl bg-destructive/10 px-4 py-4 text-left text-destructive transition-colors hover:bg-destructive/15"
-          >
-            <div className="flex min-w-0 items-start gap-3">
-              <Trash2 className="mt-0.5 size-5 shrink-0" strokeWidth={1.75} />
-              <div>
-                <p className="font-medium">{t.account.deleteAccount}</p>
-                <p className="text-sm text-destructive/80">{t.account.deleteAccountHint}</p>
-              </div>
-            </div>
-            <ChevronRight className="size-4 shrink-0" />
-          </button>
+        <SettingsCard title="Güvenlik" icon={Shield}>
+          <p className="py-3 text-sm text-muted-foreground">
+            Şifre, e-posta ve oturum işlemleri Güvenlik sayfasında.
+          </p>
+          <Link href="/profil/guvenlik" className="inline-flex pb-2 text-sm font-semibold text-[var(--bf-text-link)] hover:underline">
+            Güvenlik ve oturumlar →
+          </Link>
         </SettingsCard>
       </div>
 
-      <ChangePasswordDialog
-        open={passwordOpen}
-        onOpenChange={setPasswordOpen}
-      />
     </div>
   );
 }

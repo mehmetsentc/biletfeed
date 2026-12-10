@@ -3,7 +3,6 @@
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { ArrowRight, Calendar, Clock, MapPin, QrCode, Receipt, Search, Send, Ticket } from 'lucide-react';
-import { AccountProfileTabs } from '@/components/account/account-profile-tabs';
 import { EventCoverFrame } from '@/components/events/event-cover-media';
 import { EmptyState } from '@/components/ui/empty-state';
 import { formatEventDate, formatEventTime } from '@/lib/data/mock-events';
@@ -206,7 +205,6 @@ export function MyTicketsPageClient({
 
   return (
     <div className="max-w-5xl">
-      <AccountProfileTabs />
 
       <header className="mt-2 flex flex-wrap items-end justify-between gap-3">
         <div>

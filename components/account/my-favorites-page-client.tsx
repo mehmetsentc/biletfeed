@@ -4,7 +4,6 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { SafeImage } from '@/components/shared/safe-image';
 import { MapPin, Mic2, Users } from 'lucide-react';
-import { AccountProfileTabs } from '@/components/account/account-profile-tabs';
 import { useTranslations } from '@/components/providers';
 import { EventifyCard } from '@/components/events/eventify-card';
 import type { MockEvent } from '@/lib/data/mock-events';
@@ -145,7 +144,6 @@ export function MyFavoritesPageClient({
 
   return (
     <div className="max-w-6xl">
-      <AccountProfileTabs />
 
       <section className="mt-2 overflow-hidden rounded-2xl border border-border bg-card">
         <div className="flex flex-col gap-4 border-b border-border px-5 py-5 sm:flex-row sm:items-center sm:justify-between md:px-6">
