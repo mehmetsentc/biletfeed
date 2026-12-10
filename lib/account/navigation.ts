@@ -10,7 +10,6 @@ import {
   Settings,
   ShieldCheck,
   ShoppingBag,
-  Sparkles,
   Star,
   Ticket,
   User,
@@ -105,12 +104,6 @@ export function getAccountMenuGroups(t: TranslationKeys): AccountMenuGroup[] {
           label: 'Kişisel Bilgilerim',
           icon: IdCard,
           isActive: (p) => p === '/profil/bilgilerim' || p === '/profil/duzenle'
-        },
-        {
-          href: '/profil/ilgi-alanlari',
-          label: 'İlgi Alanlarım',
-          icon: Sparkles,
-          isActive: (p) => p === '/profil/ilgi-alanlari'
         },
         {
           href: '/bildirimler',
