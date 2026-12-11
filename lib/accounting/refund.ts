@@ -18,6 +18,15 @@ export async function processOrderRefundAccounting(orderId: string): Promise<voi
   });
 
   const credit = await createCreditNoteForRefund(orderId);
+  if (credit) {
+    // GİB kredi notu — failSoft; sipariş iadesini engellemez
+    try {
+      const { submitInvoiceToGib } = await import('@/lib/accounting/einvoice');
+      await submitInvoiceToGib({ invoiceId: credit.id });
+    } catch {
+      // ignore — audit submit içinde
+    }
+  }
 
   if (original) {
     try {

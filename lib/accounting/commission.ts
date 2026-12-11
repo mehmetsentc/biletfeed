@@ -1,5 +1,6 @@
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { logAccountingAudit } from '@/lib/accounting/audit';
+import { isUniqueViolation } from '@/lib/accounting/db-errors';
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -33,9 +34,14 @@ export async function scheduleOrganizerPayout(params: {
 }) {
   await ensureDbConnection();
 
-  const existing = await prisma.organizerPayout.findFirst({
-    where: { orderId: params.orderId }
-  });
+  // Sipariş başına tek hakediş (iptal edilmiş olsa da yeniden açılmaz).
+  // DB: organizer_payouts_one_active_per_order (kısmi tekil indeks).
+  const findExisting = () =>
+    prisma.organizerPayout.findFirst({
+      where: { orderId: params.orderId },
+      orderBy: { createdAt: 'asc' }
+    });
+  const existing = await findExisting();
   if (existing) return existing;
 
   const netAmount = round2(params.grossAmount - params.commissionAmount);
@@ -45,19 +51,28 @@ export async function scheduleOrganizerPayout(params: {
     select: { endDate: true }
   });
 
-  const payout = await prisma.organizerPayout.create({
-    data: {
-      orderId: params.orderId,
-      organizerId: params.organizerId,
-      eventId: params.eventId,
-      grossAmount: params.grossAmount,
-      commissionAmount: params.commissionAmount,
-      netAmount,
-      currency: params.currency ?? 'TRY',
-      status: 'scheduled',
-      scheduledAt: event?.endDate ?? new Date()
-    }
-  });
+  let payout;
+  try {
+    payout = await prisma.organizerPayout.create({
+      data: {
+        orderId: params.orderId,
+        organizerId: params.organizerId,
+        eventId: params.eventId,
+        grossAmount: params.grossAmount,
+        commissionAmount: params.commissionAmount,
+        netAmount,
+        currency: params.currency ?? 'TRY',
+        status: 'scheduled',
+        scheduledAt: event?.endDate ?? new Date()
+      }
+    });
+  } catch (err) {
+    // Eşzamanlı ikinci çağrı: kazanan satır döner, çift hakediş oluşmaz
+    if (!isUniqueViolation(err)) throw err;
+    const winner = await findExisting();
+    if (winner) return winner;
+    throw err;
+  }
 
   await logAccountingAudit({
     action: 'payout.scheduled',

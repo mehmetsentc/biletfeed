@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db/prisma';
 import { logAccountingAudit } from '@/lib/accounting/audit';
+import { isUniqueViolation } from '@/lib/accounting/db-errors';
 
 /** Gelir tanıma: satış anında ertelenir, etkinlik tarihinde tanınır */
 export async function deferRevenueRecognition(params: {
@@ -8,20 +9,32 @@ export async function deferRevenueRecognition(params: {
   eventDate: Date;
   currency?: 'TRY' | 'USD' | 'EUR';
 }) {
-  const existing = await prisma.revenueRecognition.findFirst({
-    where: { orderId: params.orderId }
-  });
+  // DB: revenue_recognitions_one_active_per_order (kısmi tekil indeks)
+  const findExisting = () =>
+    prisma.revenueRecognition.findFirst({
+      where: { orderId: params.orderId },
+      orderBy: { createdAt: 'asc' }
+    });
+  const existing = await findExisting();
   if (existing) return existing;
 
-  const row = await prisma.revenueRecognition.create({
-    data: {
-      orderId: params.orderId,
-      amount: params.amount,
-      currency: params.currency ?? 'TRY',
-      eventDate: params.eventDate,
-      status: 'deferred'
-    }
-  });
+  let row;
+  try {
+    row = await prisma.revenueRecognition.create({
+      data: {
+        orderId: params.orderId,
+        amount: params.amount,
+        currency: params.currency ?? 'TRY',
+        eventDate: params.eventDate,
+        status: 'deferred'
+      }
+    });
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err;
+    const winner = await findExisting();
+    if (winner) return winner;
+    throw err;
+  }
 
   await logAccountingAudit({
     action: 'revenue.deferred',

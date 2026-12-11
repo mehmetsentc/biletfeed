@@ -277,7 +277,14 @@ export async function processOrderRefund(
       // Kısmi: credit note tutarı için metadata ile dene (tam zincir yerine fatura notu)
       try {
         const { createCreditNoteForRefund } = await import('@/lib/accounting/invoice');
-        await createCreditNoteForRefund(order.id);
+        const credit = await createCreditNoteForRefund(order.id, {
+          refundId: refundRow.id,
+          amount: refundRow.amountMinor / 100
+        });
+        if (credit) {
+          const { submitInvoiceToGib } = await import('@/lib/accounting/einvoice');
+          await submitInvoiceToGib({ invoiceId: credit.id });
+        }
       } catch (err) {
         console.error('[accounting] partial credit note', order.id, err);
       }

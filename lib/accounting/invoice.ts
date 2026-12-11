@@ -3,6 +3,7 @@ import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { companyLegal } from '@/lib/config/company';
 import { splitGrossAmount } from '@/lib/accounting/tax';
 import { logAccountingAudit } from '@/lib/accounting/audit';
+import { isUniqueViolation } from '@/lib/accounting/db-errors';
 import { readEInvoiceMeta } from '@/lib/accounting/einvoice/meta';
 import {
   normalizeTaxIdDigits,
@@ -189,10 +190,31 @@ export interface CreateSaleInvoiceInput {
   }>;
 }
 
+/** Sipariş başına tek AKTİF satış faturası (DB: invoices_one_active_sale_per_order) */
+export function activeSaleInvoiceWhere(orderId: string): Prisma.InvoiceWhereInput {
+  return { orderId, type: { not: 'credit_note' }, status: { not: 'cancelled' } };
+}
+
+/** Siparişin satır kilidi — aynı sipariş için muhasebe yazmaları sıraya girer */
+async function lockOrderRow(tx: Tx, orderId: string): Promise<void> {
+  await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId}::uuid FOR UPDATE`;
+}
+
+/**
+ * Satış faturası — sipariş başına en fazla bir aktif fatura.
+ * Koruma üç katmanlı: (1) hızlı yol kontrolü, (2) sipariş satır kilidi altında
+ * yeniden kontrol + numara + INSERT tek transaction, (3) DB kısmi tekil indeksi;
+ * yine de çakışırsa (ör. eski sürümle yarış) mevcut fatura döner.
+ */
 export async function createSaleInvoice(input: CreateSaleInvoiceInput) {
-  const existing = await prisma.invoice.findFirst({
-    where: { orderId: input.orderId, status: 'issued' }
-  });
+  const findActive = () =>
+    prisma.invoice.findFirst({
+      where: activeSaleInvoiceWhere(input.orderId),
+      orderBy: { createdAt: 'asc' },
+      include: { lines: true }
+    });
+
+  const existing = await findActive();
   if (existing) return existing;
 
   const tax = splitGrossAmount(input.totalGross);
@@ -204,130 +226,206 @@ export async function createSaleInvoice(input: CreateSaleInvoiceInput) {
       ? null
       : (input.buyerTaxNumber?.replace(/\D/g, '') || null);
 
-  const invoice = await prisma.$transaction(async (tx) => {
-    const invoiceNumber = await allocateInvoiceNumber(tx);
-    return tx.invoice.create({
-      data: {
-        orderId: input.orderId,
-        userId: input.userId,
-        invoiceNumber,
-        type,
-        status: 'issued',
-        buyerName: input.buyerName,
-        buyerTaxNumber: storedTax,
-        buyerTaxOffice: input.buyerTaxOffice ?? null,
-        buyerAddress: input.buyerAddress ?? null,
-        subtotalNet: tax.subtotalNet,
-        vatRate: tax.vatRate,
-        vatAmount: tax.vatAmount,
-        totalGross: tax.totalGross,
-        currency: input.currency ?? 'TRY',
-        metadata: {
-          buyerKind,
-          seller: {
-            tradeName: companyLegal.tradeName,
-            taxNumber: companyLegal.taxNumber,
-            taxOffice: companyLegal.taxOffice,
-            address: companyLegal.address
+  let result;
+  try {
+    result = await prisma.$transaction(async (tx) => {
+      await lockOrderRow(tx, input.orderId);
+      const again = await tx.invoice.findFirst({
+        where: activeSaleInvoiceWhere(input.orderId),
+        orderBy: { createdAt: 'asc' },
+        include: { lines: true }
+      });
+      if (again) return { invoice: again, created: false };
+      const invoiceNumber = await allocateInvoiceNumber(tx);
+      const invoice = await tx.invoice.create({
+        data: {
+          orderId: input.orderId,
+          userId: input.userId,
+          invoiceNumber,
+          type,
+          status: 'issued',
+          buyerName: input.buyerName,
+          buyerTaxNumber: storedTax,
+          buyerTaxOffice: input.buyerTaxOffice ?? null,
+          buyerAddress: input.buyerAddress ?? null,
+          subtotalNet: tax.subtotalNet,
+          vatRate: tax.vatRate,
+          vatAmount: tax.vatAmount,
+          totalGross: tax.totalGross,
+          currency: input.currency ?? 'TRY',
+          metadata: {
+            buyerKind,
+            seller: {
+              tradeName: companyLegal.tradeName,
+              taxNumber: companyLegal.taxNumber,
+              taxOffice: companyLegal.taxOffice,
+              address: companyLegal.address
+            }
+          },
+          lines: {
+            create: input.lines.map((line) => {
+              const lineTax = splitGrossAmount(line.unitPriceGross * line.quantity);
+              const unitNet =
+                Math.round((lineTax.subtotalNet / line.quantity) * 100) / 100;
+              return {
+                description: line.description,
+                quantity: line.quantity,
+                unitPriceNet: unitNet,
+                vatRate: lineTax.vatRate,
+                vatAmount: lineTax.vatAmount,
+                totalGross: lineTax.totalGross
+              };
+            })
           }
         },
-        lines: {
-          create: input.lines.map((line) => {
-            const lineTax = splitGrossAmount(line.unitPriceGross * line.quantity);
-            const unitNet =
-              Math.round((lineTax.subtotalNet / line.quantity) * 100) / 100;
-            return {
-              description: line.description,
-              quantity: line.quantity,
-              unitPriceNet: unitNet,
-              vatRate: lineTax.vatRate,
-              vatAmount: lineTax.vatAmount,
-              totalGross: lineTax.totalGross
-            };
-          })
-        }
-      },
-      include: { lines: true }
+        include: { lines: true }
+      });
+      return { invoice, created: true };
     });
-  });
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err;
+    const winner = await findActive();
+    if (winner) return winner;
+    throw err;
+  }
+  if (!result.created) return result.invoice;
 
   await logAccountingAudit({
     action: 'invoice.issued',
     entityType: 'invoice',
-    entityId: invoice.id,
+    entityId: result.invoice.id,
     after: {
-      invoiceNumber: invoice.invoiceNumber,
+      invoiceNumber: result.invoice.invoiceNumber,
       orderId: input.orderId,
       totalGross: tax.totalGross
     }
   });
 
-  return invoice;
+  return result.invoice;
 }
 
-export async function createCreditNoteForRefund(orderId: string) {
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+/**
+ * İade faturası (credit_note).
+ *
+ * `refundId` verildiğinde iade başına EN FAZLA BİR belge (DB: invoices.refund_id
+ * UNIQUE) ve tutar iadenin tutarıdır: orijinal faturanın tamamıysa satırlar
+ * aynalanır, kısmi iadede tek "Kısmi iade" satırı (KDV ayrıştırılmış) yazılır.
+ * `refundId` olmadan (eski çağrı) orijinal faturanın tamamı için belge açılır.
+ *
+ * e-belge gönderimi burada YAPILMAZ: muhasebe işi (lib/accounting/jobs.ts) ayrı,
+ * izlenen bir adım olarak gönderir (sonuç bilinmiyorsa yeniden göndermez).
+ */
+export async function createCreditNoteForRefund(
+  orderId: string,
+  opts: { refundId?: string; amount?: number } = {}
+) {
+  const findByRefund = (refundId: string) =>
+    prisma.invoice.findUnique({ where: { refundId } });
+
+  if (opts.refundId) {
+    const existing = await findByRefund(opts.refundId);
+    if (existing) return existing;
+  }
+
   const original = await prisma.invoice.findFirst({
     where: { orderId, status: 'issued', type: { not: 'credit_note' } },
+    orderBy: { createdAt: 'asc' },
     include: { lines: true }
   });
   if (!original) return null;
 
+  const fullGross = original.totalGross;
+  const requested =
+    typeof opts.amount === 'number' && Number.isFinite(opts.amount) && opts.amount > 0
+      ? round2(Math.min(opts.amount, fullGross))
+      : fullGross;
+  const isFull = Math.abs(requested - fullGross) < 0.01;
+  const partialTax = isFull ? null : splitGrossAmount(requested, original.vatRate);
 
-  const credit = await prisma.$transaction(async (tx) => {
-    const invoiceNumber = await allocateInvoiceNumber(tx);
-    return tx.invoice.create({
-      data: {
-        orderId,
-        userId: original.userId,
-        invoiceNumber,
-        type: 'credit_note',
-        status: 'issued',
-        buyerName: original.buyerName,
-        buyerTaxNumber: original.buyerTaxNumber,
-        buyerTaxOffice: original.buyerTaxOffice,
-        buyerAddress: original.buyerAddress,
-        subtotalNet: -original.subtotalNet,
-        vatRate: original.vatRate,
-        vatAmount: -original.vatAmount,
-        totalGross: -original.totalGross,
-        currency: original.currency,
-        metadata: {
-          originalInvoiceId: original.id,
-          originalInvoiceNumber: original.invoiceNumber
-        },
-        lines: {
-          create: original.lines.map((line) => ({
-            description: `İade: ${line.description}`,
-            quantity: line.quantity,
-            unitPriceNet: -line.unitPriceNet,
-            vatRate: line.vatRate,
-            vatAmount: -line.vatAmount,
-            totalGross: -line.totalGross
-          }))
-        }
+  let result;
+  try {
+    result = await prisma.$transaction(async (tx) => {
+      await lockOrderRow(tx, orderId);
+      if (opts.refundId) {
+        const again = await tx.invoice.findUnique({
+          where: { refundId: opts.refundId }
+        });
+        if (again) return { invoice: again, created: false };
       }
+      const invoiceNumber = await allocateInvoiceNumber(tx);
+      const invoice = await tx.invoice.create({
+        data: {
+          orderId,
+          userId: original.userId,
+          invoiceNumber,
+          type: 'credit_note',
+          status: 'issued',
+          refundId: opts.refundId ?? null,
+          buyerName: original.buyerName,
+          buyerTaxNumber: original.buyerTaxNumber,
+          buyerTaxOffice: original.buyerTaxOffice,
+          buyerAddress: original.buyerAddress,
+          subtotalNet: -(partialTax?.subtotalNet ?? original.subtotalNet),
+          vatRate: original.vatRate,
+          vatAmount: -(partialTax?.vatAmount ?? original.vatAmount),
+          totalGross: -(partialTax?.totalGross ?? original.totalGross),
+          currency: original.currency,
+          metadata: {
+            originalInvoiceId: original.id,
+            originalInvoiceNumber: original.invoiceNumber,
+            ...(opts.refundId ? { refundId: opts.refundId } : {}),
+            ...(isFull ? {} : { partial: true })
+          },
+          lines: {
+            create: partialTax
+              ? [
+                  {
+                    description: `Kısmi iade: ${original.invoiceNumber}`,
+                    quantity: 1,
+                    unitPriceNet: -partialTax.subtotalNet,
+                    vatRate: partialTax.vatRate,
+                    vatAmount: -partialTax.vatAmount,
+                    totalGross: -partialTax.totalGross
+                  }
+                ]
+              : original.lines.map((line) => ({
+                  description: `İade: ${line.description}`,
+                  quantity: line.quantity,
+                  unitPriceNet: -line.unitPriceNet,
+                  vatRate: line.vatRate,
+                  vatAmount: -line.vatAmount,
+                  totalGross: -line.totalGross
+                }))
+          }
+        }
+      });
+      return { invoice, created: true };
     });
-  });
+  } catch (err) {
+    if (!opts.refundId || !isUniqueViolation(err)) throw err;
+    const winner = await findByRefund(opts.refundId);
+    if (winner) return winner;
+    throw err;
+  }
+  if (!result.created) return result.invoice;
 
   await logAccountingAudit({
     action: 'invoice.cancelled',
     entityType: 'invoice',
-    entityId: credit.id,
+    entityId: result.invoice.id,
     after: {
-      creditNote: credit.invoiceNumber,
-      originalInvoice: original.invoiceNumber
+      creditNote: result.invoice.invoiceNumber,
+      originalInvoice: original.invoiceNumber,
+      refundId: opts.refundId ?? null,
+      totalGross: result.invoice.totalGross
     }
   });
 
-  // GİB kredi notu / iptal — failSoft; sipariş iadesini engellemez
-  try {
-    const { submitInvoiceToGib } = await import('@/lib/accounting/einvoice');
-    await submitInvoiceToGib({ invoiceId: credit.id });
-  } catch {
-    // ignore — audit submit içinde
-  }
-
-  return credit;
+  return result.invoice;
 }
 
 /** GİB başarıyla gönderilmiş / imzalanmış faturalarda tarih düzeltilemez */
