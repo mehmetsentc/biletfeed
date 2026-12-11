@@ -26,7 +26,7 @@ import { verifyOrderPaymentAmount } from '@/lib/payments/verify-order-payment';
 import type { PaymentCaptureItem, PaymentProviderName, PaymentVerifyResult } from '@/lib/payments/types';
 import { toMinor } from '@/lib/payments/money';
 import { iyzicoSignatureMode } from '@/lib/payments/financial-flags';
-import { fulfillPaidOrder } from '@/lib/services/orders';
+import { fulfillPaidOrder, releaseOrderReservations } from '@/lib/services/orders';
 import type { PaymentCaptureStatus, Prisma } from '@prisma/client';
 
 /** Geçici hatada otomatik yeniden deneme sınırı (sonra refund_required) */
@@ -489,6 +489,12 @@ export async function handleVerifiedPayment(params: {
         attempts: { increment: 1 }
       }).catch(() => {});
       logPaymentAudit('capture_refund_required', { provider, orderId: verified.orderId, reason: code });
+      // Bu tahsilat bilet üretmeyecek: siparişin stok rezervasyonu satışa döner
+      // (tahsilat kaydı kalır; para iadesi admin kararıyla).
+      await releaseOrderReservations({ orderId: verified.orderId, reason: `capture_refund_required:${code}` }).catch(
+        (relErr) => console.warn('[captures] reservation release failed', verified.orderId,
+          relErr instanceof Error ? relErr.name : 'error')
+      );
       return {
         outcome: 'refund_required',
         orderId: verified.orderId,

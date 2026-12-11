@@ -48,6 +48,12 @@ import {
 } from '@/lib/tickets/seat-inventory';
 import { FulfillmentError } from '@/lib/payments/fulfillment-errors';
 import {
+  confirmStockHoldInTx,
+  releaseStockHoldsForOrdersInTx,
+  reserveStockForOrderItemsInTx,
+  takeFreeStockInTx
+} from '@/lib/tickets/stock-hold';
+import {
   assertSeatFreeInTx,
   createSeatHoldsForOrder,
   parseSeatsProviderRef,
@@ -324,7 +330,7 @@ export async function loadCheckoutContext(params: {
 
       const lines: CheckoutLineItem[] = [];
       for (const g of grouped.values()) {
-        if (g.tt.sold + g.qty > g.tt.capacity) {
+        if (g.tt.sold + g.tt.held + g.qty > g.tt.capacity) {
           throw new Error(`"${g.tt.name}" için yeterli bilet kalmadı`);
         }
         const charge = lineSubtotalForQuantity(event, g.tt, g.qty);
@@ -372,7 +378,7 @@ export async function loadCheckoutContext(params: {
       const tt = event.ticketTypes.find((t) => t.id === id);
       if (!tt) throw new Error('Seçilen koltuklardan biri bulunamadı');
       assertTicketTypeSellable(tt, event.isFree);
-      if (tt.sold + 1 > tt.capacity) {
+      if (tt.sold + tt.held + 1 > tt.capacity) {
         throw new Error(`"${tt.name}" koltuğu artık müsait değil`);
       }
       byType.set(id, tt);
@@ -432,7 +438,7 @@ export async function loadCheckoutContext(params: {
   assertTicketTypeSellable(ticketType, event.isFree);
 
   const qty = Math.min(Math.max(params.quantity, 1), 10);
-  if (ticketType.sold + qty > ticketType.capacity) {
+  if (ticketType.sold + ticketType.held + qty > ticketType.capacity) {
     throw new Error('Yeterli bilet kalmadı');
   }
 
@@ -477,6 +483,7 @@ export async function getCheckoutTicketTypes(
           currency: true,
           capacity: true,
           sold: true,
+          held: true,
           seatsPerUnit: true,
           showLowStockBadge: true,
           status: true,
@@ -540,7 +547,8 @@ export async function getCheckoutTicketTypes(
           isBogo: eff.isBogo,
           currency: tt.currency,
           capacity: tt.capacity,
-          sold: tt._count.purchasedTickets,
+          // Ödeme bekleyen rezervasyonlar da satılabilir adetten düşer
+          sold: tt._count.purchasedTickets + tt.held,
           seatsPerUnit: Math.max(1, tt.seatsPerUnit ?? 1),
           showLowStockBadge: tt.showLowStockBadge,
           status: tt.status === 'sold_out' ? 'sold_out' : 'active',
@@ -660,15 +668,6 @@ export async function createCheckout(params: {
   }
 
   const order = await prisma.$transaction(async (tx) => {
-    for (const line of lines) {
-      const freshType = await tx.ticketType.findUnique({
-        where: { id: line.ticketTypeId }
-      });
-      if (!freshType || freshType.sold + line.quantity > freshType.capacity) {
-        throw new Error(`"${line.name}" için yeterli bilet kalmadı`);
-      }
-    }
-
     const created = await tx.order.create({
       data: {
         userId: user.id,
@@ -705,6 +704,19 @@ export async function createCheckout(params: {
         provider: providerName,
         providerRef: seatsRef
       }
+    });
+
+    // Atomik stok rezervasyonu (sold + held + adet <= kapasite). Yer yoksa işlem
+    // geri alınır: sipariş, rezervasyon ve koltuk kilidi oluşmaz.
+    const names = new Map(lines.map((line) => [line.ticketTypeId, line.name]));
+    await reserveStockForOrderItemsInTx(tx, {
+      orderId: created.id,
+      items: created.items.map((item) => ({
+        id: item.id,
+        ticketTypeId: item.ticketTypeId,
+        quantity: item.quantity,
+        name: names.get(item.ticketTypeId)
+      }))
     });
 
     await createSeatHoldsForOrder(tx, {
@@ -778,7 +790,7 @@ export async function fulfillFreeOrder(params: {
       const ticketType = await tx.ticketType.findUnique({
         where: { id: line.ticketTypeId }
       });
-      if (!ticketType || ticketType.sold + line.quantity > ticketType.capacity) {
+      if (!ticketType || ticketType.sold + ticketType.held + line.quantity > ticketType.capacity) {
         throw new Error(`"${line.name}" için yeterli bilet kalmadı`);
       }
     }
@@ -910,6 +922,8 @@ async function issueTickets(
     attendeeEmail?: string | null;
     attendeePhone?: string | null;
     seatUnitIds?: string[];
+    /** Ödeme bekleyen siparişin kalemi: varsa stok rezervasyonu satışa çevrilir */
+    orderItemId?: string;
   }
 ): Promise<void> {
   const ticketType = await tx.ticketType.findUnique({
@@ -920,15 +934,14 @@ async function issueTickets(
   const units = Math.max(1, params.quantity);
   const seatsPerUnit = Math.max(1, ticketType.seatsPerUnit || 1);
 
-  const reserved = await tx.ticketType.updateMany({
-    where: {
-      id: params.ticketTypeId,
-      sold: { lte: ticketType.capacity - units }
-    },
-    data: { sold: { increment: units } }
-  });
-  if (reserved.count === 0) {
-    throw new FulfillmentError('insufficient_stock', 'Yeterli bilet kalmadı');
+  // Rezervasyon varsa tam bir kez satışa çevrilir; yoksa (ücretsiz sipariş,
+  // süresi dolup bırakılmış rezervasyona geç ödeme, eski bekleyen sipariş)
+  // yalnızca serbest kapasiteden: sold + held + adet <= kapasite.
+  const fromHold = params.orderItemId
+    ? await confirmStockHoldInTx(tx, { orderItemId: params.orderItemId, units })
+    : false;
+  if (!fromHold) {
+    await takeFreeStockInTx(tx, { ticketTypeId: params.ticketTypeId, units });
   }
 
   const eventRow = await tx.event.findFirst({
@@ -1063,6 +1076,7 @@ async function fulfillCartGroupSiblingsInTx(
         seatCursor += item.quantity;
         await issueTickets(tx, {
           orderId: sibling.id,
+          orderItemId: item.id,
           userId: sibling.userId,
           eventId: sibling.eventId,
           ticketTypeId: item.ticketTypeId,
@@ -1280,6 +1294,7 @@ export async function fulfillPaidOrder(params: {
         seatCursor += item.quantity;
         await issueTickets(tx, {
           orderId: order.id,
+          orderItemId: item.id,
           userId: order.userId,
           eventId: order.eventId,
           ticketTypeId: item.ticketTypeId,
@@ -1485,7 +1500,62 @@ export async function failPendingOrder(params: {
     });
 
     await releaseSeatHoldsForOrders(tx, orderIds);
+    await releaseStockHoldsForOrdersInTx(tx, orderIds, 'order_cancelled');
   });
+}
+
+/**
+ * Tahsilatı bilet üretemeyecek (refund_required) bekleyen / iptal siparişin
+ * rezervasyonlarını bırakır (sepet grubu dahil). Ödenmiş siparişe dokunmaz.
+ * Sipariş durumu değişmez; iptal kararı mutabakat/admin akışındadır.
+ */
+export async function releaseOrderReservations(params: {
+  orderId: string;
+  reason: string;
+}): Promise<void> {
+  await ensureDbConnection();
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM orders WHERE id = ${params.orderId}::uuid FOR UPDATE`;
+    const order = await tx.order.findUnique({
+      where: { id: params.orderId },
+      select: { id: true, status: true, cartGroupId: true }
+    });
+    if (!order || order.status === 'paid') return;
+    const orderIds = order.cartGroupId
+      ? (
+          await tx.order.findMany({
+            where: { cartGroupId: order.cartGroupId, status: { not: 'paid' } },
+            select: { id: true }
+          })
+        ).map((o) => o.id)
+      : [order.id];
+    await releaseStockHoldsForOrdersInTx(tx, orderIds, params.reason);
+  });
+}
+
+/**
+ * Bekleme dışına çıkmış (iptal/iade edilmiş) siparişlerde kalmış aktif
+ * rezervasyonları bırakır (ör. biletsiz tahsilat iadesi siparişi doğrudan
+ * `refunded` yaptıysa). Mutabakat her turda çağırır.
+ */
+export async function releaseOrphanedStockHolds(limit = 100): Promise<number> {
+  await ensureDbConnection();
+  const orphans = await prisma.ticketHold.findMany({
+    where: { status: 'held', order: { status: { in: ['cancelled', 'refunded'] } } },
+    select: { orderId: true },
+    distinct: ['orderId'],
+    take: limit
+  });
+  let released = 0;
+  for (const { orderId } of orphans) {
+    released += await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId}::uuid FOR UPDATE`;
+      const o = await tx.order.findUnique({ where: { id: orderId }, select: { status: true } });
+      if (!o || o.status === 'pending' || o.status === 'paid') return 0;
+      return releaseStockHoldsForOrdersInTx(tx, [orderId], `order_${o.status}`);
+    });
+  }
+  return released;
 }
 
 export async function getOrderForUser(params: {

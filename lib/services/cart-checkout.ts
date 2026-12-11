@@ -21,6 +21,7 @@ import {
   type CheckoutResult
 } from '@/lib/services/orders';
 import { createSeatHoldsForOrder } from '@/lib/tickets/seat-hold';
+import { reserveStockForOrderItemsInTx } from '@/lib/tickets/stock-hold';
 
 export type CartCheckoutItemInput = {
   eventSlug: string;
@@ -206,15 +207,6 @@ export async function createCartCheckout(params: {
     }> = [];
 
     for (const p of prepared) {
-      for (const line of p.lines) {
-        const freshType = await tx.ticketType.findUnique({
-          where: { id: line.ticketTypeId }
-        });
-        if (!freshType || freshType.sold + line.quantity > freshType.capacity) {
-          throw new Error(`"${line.name}" için yeterli bilet kalmadı`);
-        }
-      }
-
       const total = Math.max(0, Math.round(p.subtotal * 100) / 100);
       const order = await tx.order.create({
         data: {
@@ -239,7 +231,20 @@ export async function createCartCheckout(params: {
               unitPrice: line.unitPrice
             }))
           }
-        }
+        },
+        include: { items: true }
+      });
+
+      // Atomik stok rezervasyonu; bir etkinlikte yer yoksa tüm sepet geri alınır
+      const names = new Map(p.lines.map((line) => [line.ticketTypeId, line.name]));
+      await reserveStockForOrderItemsInTx(tx, {
+        orderId: order.id,
+        items: order.items.map((item) => ({
+          id: item.id,
+          ticketTypeId: item.ticketTypeId,
+          quantity: item.quantity,
+          name: names.get(item.ticketTypeId)
+        }))
       });
 
       await tx.transaction.create({

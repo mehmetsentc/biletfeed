@@ -142,7 +142,7 @@ export async function createPrintTicketBatch(params: {
   }
 
   const capacity = ticketType.capacity || ticketType.quantity;
-  const remaining = capacity - ticketType.sold;
+  const remaining = capacity - ticketType.sold - ticketType.held;
   if (quantity > remaining) {
     throw new PrintTicketError(
       remaining > 0
@@ -172,16 +172,16 @@ export async function createPrintTicketBatch(params: {
 
   await prisma.$transaction(
     async (tx) => {
-      const reserved = await tx.ticketType.updateMany({
-        where: {
-          id: ticketType.id,
-          eventId: event.id,
-          deletedAt: null,
-          sold: { lte: capacity - quantity }
-        },
-        data: { sold: { increment: quantity } }
-      });
-      if (reserved.count !== 1) {
+      // Ödeme bekleyen rezervasyonlar (held) da kapasiteden düşer
+      const reserved = await tx.$executeRaw`
+        UPDATE ticket_types
+        SET sold = sold + ${quantity}
+        WHERE id = ${ticketType.id}::uuid
+          AND event_id = ${event.id}::uuid
+          AND deleted_at IS NULL
+          AND sold + held + ${quantity} <= ${capacity}
+      `;
+      if (reserved !== 1) {
         throw new PrintTicketError('Kontenjan yetersiz veya bilet türü değişti. Adedi düşürüp yeniden deneyin');
       }
 

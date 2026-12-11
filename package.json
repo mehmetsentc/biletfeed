@@ -10,7 +10,7 @@
     "start:local": "npm run build && npm run start",
     "build": "tsx scripts/migrate-deploy.ts && prisma generate && next build",
     "test": "vitest run",
-    "test:integration": "vitest run --no-file-parallelism lib/db/prisma.integration.test.ts lib/services/orders.integration.test.ts lib/payments/financial.integration.test.ts lib/services/event-operations.integration.test.ts lib/services/feed-engine.integration.test.ts lib/services/feed-recovery.integration.test.ts lib/services/commercial-acceptance.integration.test.ts lib/services/ticket-transfer.integration.test.ts lib/auth/session-revocation.integration.test.ts lib/services/feed-visibility.integration.test.ts lib/services/sales-lock.integration.test.ts",
+    "test:integration": "vitest run --no-file-parallelism lib/db/prisma.integration.test.ts lib/services/orders.integration.test.ts lib/payments/financial.integration.test.ts lib/services/event-operations.integration.test.ts lib/services/feed-engine.integration.test.ts lib/services/feed-recovery.integration.test.ts lib/services/commercial-acceptance.integration.test.ts lib/services/ticket-transfer.integration.test.ts lib/auth/session-revocation.integration.test.ts lib/services/feed-visibility.integration.test.ts lib/services/sales-lock.integration.test.ts lib/services/checkout-reservations.integration.test.ts",
     "test:watch": "vitest",
     "postinstall": "prisma generate",
     "start": "next start",
