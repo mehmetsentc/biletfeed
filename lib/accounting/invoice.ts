@@ -1,4 +1,4 @@
-import type { InvoiceType } from '@prisma/client';
+import type { InvoiceType, Prisma } from '@prisma/client';
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { companyLegal } from '@/lib/config/company';
 import { splitGrossAmount } from '@/lib/accounting/tax';
@@ -18,17 +18,50 @@ export {
   buyerInvoiceKindLabel
 } from '@/lib/accounting/einvoice/nihai-tuketici';
 
-async function nextInvoiceNumber(): Promise<string> {
-  const year = new Date().getFullYear();
-  const prefix = `BF${year}`;
-  const last = await prisma.invoice.findFirst({
-    where: { invoiceNumber: { startsWith: prefix } },
-    orderBy: { invoiceNumber: 'desc' },
-    select: { invoiceNumber: true }
-  });
-  const seq = last
-    ? Number.parseInt(last.invoiceNumber.slice(prefix.length), 10) + 1
-    : 1;
+type Tx = Prisma.TransactionClient;
+
+/** Fatura numarası öneki: BF<yıl> (sunucu saatine göre; mevcut biçim korunur) */
+export function invoiceNumberPrefix(date: Date = new Date()): string {
+  return `BF${date.getFullYear()}`;
+}
+
+/**
+ * Yarışsız fatura numarası (RC muhasebe).
+ *
+ * `invoice_number_counters` satırı `INSERT … ON CONFLICT DO UPDATE` ile satır
+ * kilidi altında artırılır; kilit çağıran transaction bitene kadar tutulur.
+ * Fatura INSERT'i aynı transaction'da yapıldığı için:
+ *  - eşzamanlı iki fatura aynı numarayı alamaz,
+ *  - transaction geri alınırsa sayaç da geri alınır (boşluk oluşmaz).
+ * Sayaç ilk kez (veya eski sürüm numara üretmişse) mevcut en büyük
+ * `BF<yıl>NNNNNN` numarasından devam eder; mevcut numaralar DEĞİŞMEZ.
+ */
+export async function allocateInvoiceNumber(
+  tx: Tx,
+  prefix: string = invoiceNumberPrefix()
+): Promise<string> {
+  const startAt = prefix.length + 1;
+  const rows = await tx.$queryRaw<Array<{ last_number: number }>>`
+    INSERT INTO invoice_number_counters (prefix, last_number, updated_at)
+    VALUES (
+      ${prefix},
+      COALESCE((
+        SELECT MAX(SUBSTRING(invoice_number FROM ${startAt}::int)::bigint)
+        FROM invoices
+        WHERE invoice_number LIKE ${prefix + '%'}
+          AND SUBSTRING(invoice_number FROM ${startAt}::int) ~ '^[0-9]{1,9}$'
+      ), 0) + 1,
+      NOW()
+    )
+    ON CONFLICT (prefix) DO UPDATE
+      SET last_number = GREATEST(invoice_number_counters.last_number, EXCLUDED.last_number - 1) + 1,
+          updated_at = NOW()
+    RETURNING last_number
+  `;
+  const seq = Number(rows[0]?.last_number);
+  if (!Number.isSafeInteger(seq) || seq <= 0) {
+    throw new Error('Fatura numarası üretilemedi');
+  }
   return `${prefix}${String(seq).padStart(6, '0')}`;
 }
 
@@ -163,7 +196,6 @@ export async function createSaleInvoice(input: CreateSaleInvoiceInput) {
   if (existing) return existing;
 
   const tax = splitGrossAmount(input.totalGross);
-  const invoiceNumber = await nextInvoiceNumber();
   const type = resolveInvoiceType(input.buyerTaxNumber);
   const buyerKind = resolveBuyerInvoiceKind(input.buyerTaxNumber);
   // DB'de nihai tüketici için null tutulur; GİB katmanı 11111111111 kullanır.
@@ -172,55 +204,62 @@ export async function createSaleInvoice(input: CreateSaleInvoiceInput) {
       ? null
       : (input.buyerTaxNumber?.replace(/\D/g, '') || null);
 
-  const invoice = await prisma.invoice.create({
-    data: {
-      orderId: input.orderId,
-      userId: input.userId,
-      invoiceNumber,
-      type,
-      status: 'issued',
-      buyerName: input.buyerName,
-      buyerTaxNumber: storedTax,
-      buyerTaxOffice: input.buyerTaxOffice ?? null,
-      buyerAddress: input.buyerAddress ?? null,
-      subtotalNet: tax.subtotalNet,
-      vatRate: tax.vatRate,
-      vatAmount: tax.vatAmount,
-      totalGross: tax.totalGross,
-      currency: input.currency ?? 'TRY',
-      metadata: {
-        buyerKind,
-        seller: {
-          tradeName: companyLegal.tradeName,
-          taxNumber: companyLegal.taxNumber,
-          taxOffice: companyLegal.taxOffice,
-          address: companyLegal.address
+  const invoice = await prisma.$transaction(async (tx) => {
+    const invoiceNumber = await allocateInvoiceNumber(tx);
+    return tx.invoice.create({
+      data: {
+        orderId: input.orderId,
+        userId: input.userId,
+        invoiceNumber,
+        type,
+        status: 'issued',
+        buyerName: input.buyerName,
+        buyerTaxNumber: storedTax,
+        buyerTaxOffice: input.buyerTaxOffice ?? null,
+        buyerAddress: input.buyerAddress ?? null,
+        subtotalNet: tax.subtotalNet,
+        vatRate: tax.vatRate,
+        vatAmount: tax.vatAmount,
+        totalGross: tax.totalGross,
+        currency: input.currency ?? 'TRY',
+        metadata: {
+          buyerKind,
+          seller: {
+            tradeName: companyLegal.tradeName,
+            taxNumber: companyLegal.taxNumber,
+            taxOffice: companyLegal.taxOffice,
+            address: companyLegal.address
+          }
+        },
+        lines: {
+          create: input.lines.map((line) => {
+            const lineTax = splitGrossAmount(line.unitPriceGross * line.quantity);
+            const unitNet =
+              Math.round((lineTax.subtotalNet / line.quantity) * 100) / 100;
+            return {
+              description: line.description,
+              quantity: line.quantity,
+              unitPriceNet: unitNet,
+              vatRate: lineTax.vatRate,
+              vatAmount: lineTax.vatAmount,
+              totalGross: lineTax.totalGross
+            };
+          })
         }
       },
-      lines: {
-        create: input.lines.map((line) => {
-          const lineTax = splitGrossAmount(line.unitPriceGross * line.quantity);
-          const unitNet =
-            Math.round((lineTax.subtotalNet / line.quantity) * 100) / 100;
-          return {
-            description: line.description,
-            quantity: line.quantity,
-            unitPriceNet: unitNet,
-            vatRate: lineTax.vatRate,
-            vatAmount: lineTax.vatAmount,
-            totalGross: lineTax.totalGross
-          };
-        })
-      }
-    },
-    include: { lines: true }
+      include: { lines: true }
+    });
   });
 
   await logAccountingAudit({
     action: 'invoice.issued',
     entityType: 'invoice',
     entityId: invoice.id,
-    after: { invoiceNumber, orderId: input.orderId, totalGross: tax.totalGross }
+    after: {
+      invoiceNumber: invoice.invoiceNumber,
+      orderId: input.orderId,
+      totalGross: tax.totalGross
+    }
   });
 
   return invoice;
@@ -233,46 +272,51 @@ export async function createCreditNoteForRefund(orderId: string) {
   });
   if (!original) return null;
 
-  const invoiceNumber = await nextInvoiceNumber();
 
-  const credit = await prisma.invoice.create({
-    data: {
-      orderId,
-      userId: original.userId,
-      invoiceNumber,
-      type: 'credit_note',
-      status: 'issued',
-      buyerName: original.buyerName,
-      buyerTaxNumber: original.buyerTaxNumber,
-      buyerTaxOffice: original.buyerTaxOffice,
-      buyerAddress: original.buyerAddress,
-      subtotalNet: -original.subtotalNet,
-      vatRate: original.vatRate,
-      vatAmount: -original.vatAmount,
-      totalGross: -original.totalGross,
-      currency: original.currency,
-      metadata: {
-        originalInvoiceId: original.id,
-        originalInvoiceNumber: original.invoiceNumber
-      },
-      lines: {
-        create: original.lines.map((line) => ({
-          description: `İade: ${line.description}`,
-          quantity: line.quantity,
-          unitPriceNet: -line.unitPriceNet,
-          vatRate: line.vatRate,
-          vatAmount: -line.vatAmount,
-          totalGross: -line.totalGross
-        }))
+  const credit = await prisma.$transaction(async (tx) => {
+    const invoiceNumber = await allocateInvoiceNumber(tx);
+    return tx.invoice.create({
+      data: {
+        orderId,
+        userId: original.userId,
+        invoiceNumber,
+        type: 'credit_note',
+        status: 'issued',
+        buyerName: original.buyerName,
+        buyerTaxNumber: original.buyerTaxNumber,
+        buyerTaxOffice: original.buyerTaxOffice,
+        buyerAddress: original.buyerAddress,
+        subtotalNet: -original.subtotalNet,
+        vatRate: original.vatRate,
+        vatAmount: -original.vatAmount,
+        totalGross: -original.totalGross,
+        currency: original.currency,
+        metadata: {
+          originalInvoiceId: original.id,
+          originalInvoiceNumber: original.invoiceNumber
+        },
+        lines: {
+          create: original.lines.map((line) => ({
+            description: `İade: ${line.description}`,
+            quantity: line.quantity,
+            unitPriceNet: -line.unitPriceNet,
+            vatRate: line.vatRate,
+            vatAmount: -line.vatAmount,
+            totalGross: -line.totalGross
+          }))
+        }
       }
-    }
+    });
   });
 
   await logAccountingAudit({
     action: 'invoice.cancelled',
     entityType: 'invoice',
     entityId: credit.id,
-    after: { creditNote: invoiceNumber, originalInvoice: original.invoiceNumber }
+    after: {
+      creditNote: credit.invoiceNumber,
+      originalInvoice: original.invoiceNumber
+    }
   });
 
   // GİB kredi notu / iptal — failSoft; sipariş iadesini engellemez
