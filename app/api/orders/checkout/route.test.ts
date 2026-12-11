@@ -74,3 +74,18 @@ describe('ödeme uçları — ham hata maskeleme', () => {
     expect((await res.json()).error).toBe('Yeterli bilet kalmadı');
   });
 });
+
+describe('bozuk JSON gövdesi', () => {
+  it('tekli ve sepet checkout 400 döner (500 değil)', async () => {
+    for (const mod of [await import('./route'), await import('../cart-checkout/route')]) {
+      const req = new Request('http://localhost/api/orders/checkout', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: '{bozuk'
+      });
+      const res = await mod.POST(req as never);
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toBe('Geçersiz istek gövdesi');
+    }
+  });
+});

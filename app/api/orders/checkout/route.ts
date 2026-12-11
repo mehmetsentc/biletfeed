@@ -29,7 +29,10 @@ export async function POST(request: NextRequest) {
 
     const session = await verifySessionCookie();
 
-    const json = await request.json();
+    const json = await request.json().catch(() => undefined);
+    if (json === undefined) {
+      return NextResponse.json({ error: 'Geçersiz istek gövdesi' }, { status: 400 });
+    }
     const parsed = bodySchema.safeParse(json);
     if (!parsed.success) {
       const first = parsed.error.issues[0];
