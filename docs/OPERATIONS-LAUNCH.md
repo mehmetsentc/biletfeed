@@ -34,10 +34,37 @@ akışına bağlı değildir. Bağlantı yokken:
    bir test bileti okutulmuş olmalı (sayfa ve kamera bileşeni önbelleğe alınır).
 3. Telefon dikey; QR ekranın ortasındaki kutuya tam sığmalı.
 4. Kapı kodu yalnızca kendi etkinliğine yetkilidir; başka etkinliğin bileti “Geçersiz bilet”
-   döner. Kod en fazla 10 kişiyle paylaşılır, süresi dolunca yenisi panelden alınır.
-5. Bağlantı tamamen kesilirse: bilet kodları organizatör panelinden (Biletler → CSV indir) önceden indirilen liste
-   ile **elle kontrol edilir**, isim + bilet kodu kâğıda yazılır; bağlantı gelince
-   **Manuel** sekmesinden bilet kodu girilerek sisteme işlenir (çift girişi sistem engeller).
+   döner (kodla doğrulandı, 2026-12-11).
+   - Kod 72 saat geçerlidir. Organizatör başına en fazla 10 **aktif kod** olabilir; bu bir
+     **kişi sınırı değildir**.
+   - Aynı kod sınırsız cihazda kullanılabilir. Kodu yalnız o kapının ekibine verin.
+   - Kapı oturumu en fazla 24 saat sürer ve kodun bitişini aşamaz.
+   - Süresi dolmamış bir kodu panelden tek tek iptal etmek **mümkün değildir**. Kodun silinmesi
+     açılmış oturumları da sonlandırmaz. Kod sızarsa etkinlik sorumlusuna bildirin. Kalıcı
+     çözüm kod gerektirir (açık madde).
+   - Organizatörün CSV listesi ad, e-posta ve telefon içerir; `validationToken` içermez.
+     **Ancak bilet kodu Manuel sekmesinde tek başına giriş sağlar.** Liste sızarsa giriş aracına
+     dönüşebilir; aşağıdaki istisna kurallarına uyun.
+5. **Bağlantı tamamen kesilirse varsayılan karar: girişler geçici olarak durdurulur.** Yedek hat
+   devreye alınana kadar kimse QR doğrulaması olmadan içeri alınmaz. Çevrimdışı tarama
+   yoktur; ekrandaki "Bağlantı hatası" hiçbir koşulda başarılı giriş sayılmaz.
+
+### Zorunlu manuel giriş istisnası (yalnız bağlantı uzun süre gelmezse)
+Karar etkinlik sorumlusunundur (organizatör tarafından önceden tek kişi atanır).
+
+- **Tek kontrol noktası:** Manuel kontrol yalnız sorumlunun bulunduğu **tek bir kapıda** yapılır.
+  Diğer kapılar kapalı kalır.
+  - **Risk:** Birden fazla kapıda her biri kendi CSV kopyasıyla bağımsız kontrol yaparsa, aynı bilet
+    (veya ekran görüntüsü) farklı kapılarda **birden fazla kişiye giriş** sağlayabilir. CSV
+    kontrolü çift girişi engellemez.
+- **Merkezi kayıt:** Sorumlu tek bir listeye (kâğıt veya tek cihaz) bilet kodu + saat + kapı yazar.
+  Aynı kod listede varsa ikinci kişi alınmaz.
+- **Sisteme işleme:** Bağlantı gelince bu liste **Manuel** sekmesinden işlenir. Sistem o anda çift
+  girişi engeller, ama kesinti sırasında olan çift girişi geriye dönük önleyemez.
+- **Raporlama:** Manuel kayıtlar QR doğrulaması yapılmış gibi raporlanmaz; etkinlik sonu
+  raporunda "manuel (bağlantı kesintisi)" olarak ayrıca belirtilir.
+- **CSV:** Organizatör panelinden indirilen liste yalnız bu istisna için ve yalnız sorumluda
+  bulunur. Etkinlik sonunda silinir; kopyalanıp kapı ekiplerine dağıtılmaz.
 
 ### Tarama sonuçları
 | Ekran | Anlamı | Kapı ekibi |
