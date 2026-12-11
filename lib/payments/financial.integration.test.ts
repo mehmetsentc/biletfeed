@@ -361,23 +361,24 @@ suite('GÖREV 02 finansal bütünlük (gerçek PostgreSQL)', () => {
   }, 30_000);
 
   // main'deki order-refund.test.ts senaryolarının defter tabanlı karşılıkları
-  // KARAR BEKLİYOR: main'deki eski uygulama parasız iptal edilmiş bilet varsa PSP iadesini
-  // tamamen durduruyordu. Defter tabanlı uygulama tam sipariş iadesinde sipariş toplamını
-  // (iptal edilen biletin payı dahil) iade ediyor; tahsilatı aşmıyor. Bu test mevcut
-  // davranışı belgeler, doğru davranış ürün kararıdır.
-  it('parasız iptal edilmiş bilet varken tam iade: tutar tahsilatı aşmaz, bilet CANCELLED kalır', async () => {
+  it('parasız iptal edilmiş bilet varsa para iadesi yapılmaz: PSP çağrılmaz, banka iadesi açılmaz, biletler değişmez', async () => {
     const { __setRefundProviderResolverForTests } = await import('./refunds');
     const { processOrderRefund } = await import('@/lib/services/order-refund');
     const fake = fakeProvider({});
     __setRefundProviderResolverForTests(() => fake.provider);
     const { order } = await paidOrder(4); // 400 TL
     const tickets = await admin.purchasedTicket.findMany({ where: { orderId: order.id }, orderBy: { createdAt: 'asc' } });
-    await admin.purchasedTicket.update({ where: { id: tickets[0].id }, data: { status: 'CANCELLED' } });
-    const r = await processOrderRefund({ orderId: order.id });
-    expect(r.ok).toBe(true);
-    expect(fake.refundCalls).toHaveLength(1);
-    expect(fake.refundCalls[0].amount).toBeLessThanOrEqual(400); // tahsilat tavanı
-    expect((await admin.purchasedTicket.findUniqueOrThrow({ where: { id: tickets[0].id } })).status).toBe('CANCELLED');
+    await admin.purchasedTicket.update({ where: { id: tickets[0].id }, data: { status: 'CANCELLED', deletedAt: new Date() } });
+    const r = await processOrderRefund({
+      orderId: order.id,
+      bankDetails: { accountHolder: 'Test Kişi', iban: 'TR000000000000000000000000' }
+    });
+    expect(r.ok).toBe(false);
+    expect(fake.refundCalls).toHaveLength(0);
+    expect(await admin.paymentRefund.count({ where: { orderId: order.id } })).toBe(0);
+    expect(await admin.bankRefundRequest.count({ where: { orderId: order.id } })).toBe(0);
+    expect(await admin.purchasedTicket.count({ where: { orderId: order.id, status: 'VALID' } })).toBe(3);
+    expect((await admin.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('paid');
   }, 30_000);
 
   it('önceki banka iade talebi (defter öncesi): o bilet düşülür, PSP iadesi toplamı aşmaz', async () => {

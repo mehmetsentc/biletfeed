@@ -685,6 +685,19 @@ export async function openTicketRefund(params: {
         'Bu sipariş için sonuçlanmamış bir iade var; önce o işlem sonuçlandırılmalı'
       );
     }
+    // Parasız iptal edilmiş (CANCELLED / silinmiş) bilet varsa para iadesi
+    // yapılmaz: sipariş toplamı bu biletin payını da içerir, iade tavanı güvenle
+    // hesaplanamaz → manuel inceleme (production davranışı, ürün kararı 2026-12-11).
+    const cancelledWithoutRefund = await tx.purchasedTicket.count({
+      where: { orderId: order.id, OR: [{ status: 'CANCELLED' }, { deletedAt: { not: null } }] }
+    });
+    if (cancelledWithoutRefund > 0) {
+      throw new RefundRejectedError(
+        'cancelled_without_refund',
+        'Bu siparişte parasız iptal edilmiş bilet var; iade tavanı güvenle hesaplanamadığı için otomatik para iadesi yapılmadı. Manuel inceleme gerekli.'
+      );
+    }
+
     const capture = await findOrderCapture(tx, order);
     if (capture) await lockCapture(tx, capture.id);
 
