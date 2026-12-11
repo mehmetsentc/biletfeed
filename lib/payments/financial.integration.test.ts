@@ -360,6 +360,43 @@ suite('GÖREV 02 finansal bütünlük (gerçek PostgreSQL)', () => {
     expect(fake.refundCalls[0].amount).toBe(100); // 150 − 50
   }, 30_000);
 
+  // main'deki order-refund.test.ts senaryolarının defter tabanlı karşılıkları
+  // KARAR BEKLİYOR: main'deki eski uygulama parasız iptal edilmiş bilet varsa PSP iadesini
+  // tamamen durduruyordu. Defter tabanlı uygulama tam sipariş iadesinde sipariş toplamını
+  // (iptal edilen biletin payı dahil) iade ediyor; tahsilatı aşmıyor. Bu test mevcut
+  // davranışı belgeler, doğru davranış ürün kararıdır.
+  it('parasız iptal edilmiş bilet varken tam iade: tutar tahsilatı aşmaz, bilet CANCELLED kalır', async () => {
+    const { __setRefundProviderResolverForTests } = await import('./refunds');
+    const { processOrderRefund } = await import('@/lib/services/order-refund');
+    const fake = fakeProvider({});
+    __setRefundProviderResolverForTests(() => fake.provider);
+    const { order } = await paidOrder(4); // 400 TL
+    const tickets = await admin.purchasedTicket.findMany({ where: { orderId: order.id }, orderBy: { createdAt: 'asc' } });
+    await admin.purchasedTicket.update({ where: { id: tickets[0].id }, data: { status: 'CANCELLED' } });
+    const r = await processOrderRefund({ orderId: order.id });
+    expect(r.ok).toBe(true);
+    expect(fake.refundCalls).toHaveLength(1);
+    expect(fake.refundCalls[0].amount).toBeLessThanOrEqual(400); // tahsilat tavanı
+    expect((await admin.purchasedTicket.findUniqueOrThrow({ where: { id: tickets[0].id } })).status).toBe('CANCELLED');
+  }, 30_000);
+
+  it('önceki banka iade talebi (defter öncesi): o bilet düşülür, PSP iadesi toplamı aşmaz', async () => {
+    const { __setRefundProviderResolverForTests } = await import('./refunds');
+    const { processOrderRefund } = await import('@/lib/services/order-refund');
+    const fake = fakeProvider({});
+    __setRefundProviderResolverForTests(() => fake.provider);
+    const { order } = await paidOrder(2); // 200 TL
+    const tickets = await admin.purchasedTicket.findMany({ where: { orderId: order.id }, orderBy: { createdAt: 'asc' } });
+    await admin.purchasedTicket.update({ where: { id: tickets[0].id }, data: { status: 'REFUNDED' } });
+    await admin.bankRefundRequest.create({
+      data: { orderId: order.id, amount: 100, accountHolder: 'Test Kişi', iban: 'TR000000000000000000000000' }
+    });
+    const r = await processOrderRefund({ orderId: order.id });
+    expect(r.ok).toBe(true);
+    expect(fake.refundCalls).toHaveLength(1);
+    expect(fake.refundCalls[0].amount).toBe(100); // 200 − banka ile iade edilen 100
+  }, 30_000);
+
   it('duplicate refund: ikinci istek PSP çağırmaz', async () => {
     const { __setRefundProviderResolverForTests } = await import('./refunds');
     const { processOrderRefund } = await import('@/lib/services/order-refund');
