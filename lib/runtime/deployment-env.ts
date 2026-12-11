@@ -167,12 +167,53 @@ export function isDatabaseWriteBlocked(env: Env = process.env): boolean {
   return env.PREVIEW_DB_ISOLATED?.trim() !== 'true';
 }
 
+/**
+ * Production Neon branch'inin timeline kimliği (gizli değil; `neon.timeline_id`).
+ * Preview'ın gerçekten başka bir veritabanına bağlı olduğu bu kimlikle doğrulanır.
+ * Production branch'i geri yüklenip yeni timeline alırsa yenisi
+ * `PREVIEW_FORBIDDEN_DB_TIMELINES` ile eklenmeli (bkz. docs/INFRASTRUCTURE.md).
+ */
+export const KNOWN_PRODUCTION_DB_TIMELINES: readonly string[] = ['58c682eafde9054a81c5ac6719b53a77'];
+
+/**
+ * `PREVIEW_DB_ISOLATED=true` bir beyandır, kanıt değildir. Bayrak açık Preview'da
+ * ilk yazmadan önce bağlı veritabanının kimliği okunur ve burada değerlendirilir.
+ */
+export function needsPreviewDatabaseTargetCheck(env: Env = process.env): boolean {
+  return getDeploymentEnv(env) === 'preview' && !isDatabaseWriteBlocked(env);
+}
+
+export type PreviewTargetVerdict = { allowed: boolean; reason: string };
+
+function splitList(value: string | undefined): string[] {
+  return (value ?? '').split(',').map((v) => v.trim().toLowerCase()).filter(Boolean);
+}
+
+/**
+ * Fail-closed: kimlik okunamazsa, production kimliğiyse veya beklenen staging
+ * kimliği (`PREVIEW_EXPECTED_DB_TIMELINE`) tanımlıyken eşleşmiyorsa yazma yok.
+ */
+export function evaluatePreviewDatabaseTarget(
+  timeline: string | null | undefined,
+  env: Env = process.env
+): PreviewTargetVerdict {
+  const id = timeline?.trim().toLowerCase();
+  if (!id) return { allowed: false, reason: 'timeline_unreadable' };
+  const forbidden = new Set([...KNOWN_PRODUCTION_DB_TIMELINES, ...splitList(env.PREVIEW_FORBIDDEN_DB_TIMELINES)]);
+  if (forbidden.has(id)) return { allowed: false, reason: 'production_database' };
+  const expected = splitList(env.PREVIEW_EXPECTED_DB_TIMELINE);
+  if (expected.length > 0 && !expected.includes(id)) return { allowed: false, reason: 'unexpected_database' };
+  return { allowed: true, reason: expected.length > 0 ? 'expected_database' : 'not_production' };
+}
+
 /** Preview salt okunur modunda reddedilen veritabanı yazması. */
 export class DatabaseWriteBlockedError extends Error {
   readonly code = 'BF_PREVIEW_READ_ONLY';
-  constructor(model: string | undefined, operation: string) {
+  constructor(model: string | undefined, operation: string, reason?: string) {
     super(
-      `Preview ortamı salt okunur: ${model ? `${model}.` : ''}${operation} engellendi (PREVIEW_DB_ISOLATED tanımlı değil)`
+      `Preview ortamı salt okunur: ${model ? `${model}.` : ''}${operation} engellendi (${
+        reason ? `hedef doğrulanamadı: ${reason}` : 'PREVIEW_DB_ISOLATED tanımlı değil'
+      })`
     );
     this.name = 'DatabaseWriteBlockedError';
   }

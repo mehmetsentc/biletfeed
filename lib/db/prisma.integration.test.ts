@@ -202,15 +202,56 @@ suite('prisma connection policy (gerçek PostgreSQL)', () => {
     expect(await admin.notFoundLog.count({ where: { path: { in: ['/__it__ro', '/__it__ro2'] } } })).toBe(before);
   }, 15_000);
 
-  it('PREVIEW_DB_ISOLATED=true ve production: yazma serbest (uzantı yok)', async () => {
-    for (const env of [
-      { VERCEL_ENV: 'preview', PREVIEW_DB_ISOLATED: 'true' },
-      { VERCEL_ENV: 'production' },
-      {}
-    ]) {
+  /** Neon'daki `neon.timeline_id` ayarının yerel karşılığı (yeni bağlantılar görür). */
+  async function setTimeline(id: string | null) {
+    const db = new URL(baseUrl!).pathname.slice(1);
+    await admin.$executeRawUnsafe(
+      id === null
+        ? `ALTER DATABASE "${db}" RESET "neon.timeline_id"`
+        : `ALTER DATABASE "${db}" SET "neon.timeline_id" = '${id}'`
+    );
+  }
+
+  it('production ve yerel: yazma serbest (Preview uzantısı yok)', async () => {
+    for (const env of [{ VERCEL_ENV: 'production' }, {}]) {
       const c = track(createPrismaClient(prodLike('bf_it_rw'), env));
       expect(await errorCode(() => c.notFoundLog.create({ data: { path: '/__it__rw' } }))).toBe('ok');
     }
-    expect(await admin.notFoundLog.count({ where: { path: '/__it__rw' } })).toBe(3);
+    expect(await admin.notFoundLog.count({ where: { path: '/__it__rw' } })).toBe(2);
   }, 15_000);
+
+  it('PREVIEW_DB_ISOLATED=true yalnız beyan: hedef doğrulanmadan yazma yok', async () => {
+    const isolated = { VERCEL_ENV: 'preview', PREVIEW_DB_ISOLATED: 'true' };
+    const blocked = 'BF_PREVIEW_READ_ONLY';
+    try {
+      // Kimlik okunamıyor (Neon dışı / ayar yok) → fail-closed, okuma serbest
+      await setTimeline(null);
+      const unknown = track(createPrismaClient(prodLike('bf_it_tg1'), isolated));
+      expect(await errorCode(() => unknown.notFoundLog.count())).toBe('ok');
+      expect(await errorCode(() => unknown.notFoundLog.create({ data: { path: '/__it__tg' } }))).toBe(blocked);
+
+      // Production timeline'ı → yazma yok (transaction içi ve ham SQL dahil)
+      await setTimeline('58c682eafde9054a81c5ac6719b53a77');
+      const prod = track(createPrismaClient(prodLike('bf_it_tg2'), isolated));
+      expect(await errorCode(() => prod.notFoundLog.create({ data: { path: '/__it__tg' } }))).toBe(blocked);
+      expect(
+        await errorCode(() => prod.$transaction(async (tx) => tx.notFoundLog.create({ data: { path: '/__it__tg' } })))
+      ).toBe(blocked);
+      expect(
+        await errorCode(() => prod.$executeRawUnsafe(`INSERT INTO not_found_logs (id, path) VALUES (gen_random_uuid(), '/__it__tg')`))
+      ).toBe(blocked);
+
+      // Staging timeline'ı → yazma serbest; beklenen kimlik tanımlıysa yalnız o
+      await setTimeline('af449a136ef6e04bb39edfad3298bac9');
+      const staging = track(createPrismaClient(prodLike('bf_it_tg3'), isolated));
+      expect(await errorCode(() => staging.notFoundLog.create({ data: { path: '/__it__tg' } }))).toBe('ok');
+      const wrong = track(
+        createPrismaClient(prodLike('bf_it_tg4'), { ...isolated, PREVIEW_EXPECTED_DB_TIMELINE: 'baska-bir-timeline' })
+      );
+      expect(await errorCode(() => wrong.notFoundLog.create({ data: { path: '/__it__tg' } }))).toBe(blocked);
+    } finally {
+      await setTimeline(null);
+    }
+    expect(await admin.notFoundLog.count({ where: { path: '/__it__tg' } })).toBe(1);
+  }, 20_000);
 });
