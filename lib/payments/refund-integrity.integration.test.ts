@@ -629,7 +629,10 @@ suite('iade bütünlüğü R4–R8 (gerçek PostgreSQL)', () => {
     const b = await admin.order.create({
       data: {
         userId: base.user, eventId: ev2.id, organizerId: org2.id, subtotal: 50, total: 50,
-        paymentProvider: 'iyzico', status: 'pending', cartGroupId, expiresAt: new Date(Date.now() + 15 * 60e3),
+        // Sepet kardeşleri aynı sağlayıcı oturumunu paylaşır (cart-checkout gibi);
+        // aksi halde sağlayıcı/oturum bağı haklı olarak manual_review verir.
+        paymentProvider: 'iyzico', paymentSessionId: a.paymentSessionId, status: 'pending', cartGroupId,
+        expiresAt: new Date(Date.now() + 15 * 60e3),
         items: { create: { ticketTypeId: ttB.id, quantity: 1, unitPrice: 50 } }
       }
     });
