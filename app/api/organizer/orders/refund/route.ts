@@ -55,7 +55,9 @@ export async function POST(request: NextRequest) {
         reason: parsed.data.reason ?? 'Organizatör bilet iptali',
         ticketIds: parsed.data.ticketIds,
         cancelOnly: true,
-        actorId: ctx.user.id
+        actorId: ctx.user.id,
+        // R7: ücretli biletlerde organizatör parasız iptal yapamaz (servis reddeder)
+        actorRole: 'organizer'
       });
       if (!result.ok) {
         return NextResponse.json({ error: result.message }, { status: 400 });

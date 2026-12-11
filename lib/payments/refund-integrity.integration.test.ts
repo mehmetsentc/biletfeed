@@ -151,6 +151,31 @@ suite('iade bütünlüğü R4–R8 (gerçek PostgreSQL)', () => {
 
   const sold = async (ttId: string) => (await admin.ticketType.findUniqueOrThrow({ where: { id: ttId } })).sold;
 
+  /** Ücretsiz / davetiye siparişi: doğrudan paid + biletler (PSP yok) */
+  async function zeroOrder(provider: 'free' | 'invitation', quantity = 1) {
+    const tt = await ticketType(0);
+    const order = await admin.order.create({
+      data: {
+        userId: base.user, eventId: base.event, organizerId: base.organizer,
+        subtotal: 0, total: 0, paymentProvider: provider, status: 'paid', paidAt: new Date(),
+        items: { create: { ticketTypeId: tt.id, quantity, unitPrice: 0 } }
+      }
+    });
+    await admin.ticketType.update({ where: { id: tt.id }, data: { sold: quantity } });
+    const tickets = [];
+    for (let i = 0; i < quantity; i++) {
+      tickets.push(
+        await admin.purchasedTicket.create({
+          data: {
+            orderId: order.id, ticketTypeId: tt.id, ticketCode: `${tag}-Z${++seq}`, userId: base.user,
+            eventId: base.event, validationToken: `vt-${tag}-${seq}`
+          }
+        })
+      );
+    }
+    return { order, tt, tickets };
+  }
+
   // ── R4: parasız iptal kilitli ve koşullu ─────────────────────────
 
   it('R4 eşzamanlı iki parasız iptal: bilet bir kez iptal, stok bir kez geri eklenir', async () => {
@@ -216,5 +241,59 @@ suite('iade bütünlüğü R4–R8 (gerçek PostgreSQL)', () => {
     expect(c.ok).toBe(false);
     expect((await admin.purchasedTicket.findUniqueOrThrow({ where: { id: tickets[0].id } })).status).toBe('REFUNDED');
     expect(await sold(tt.id)).toBe(2);
+  }, 30_000);
+
+  // ── R7: organizatör ücretli bileti parasız iptal edemez ─────────
+
+  it('R7 organizatör ücretli bileti parasız iptal edemez: açık Türkçe hata, bilet ve stok değişmez', async () => {
+    const { processOrderRefund } = await import('@/lib/services/order-refund');
+    const { order, tt, tickets } = await paidOrder(2);
+    const r = await processOrderRefund({
+      orderId: order.id, ticketIds: [tickets[0].id], cancelOnly: true,
+      actorRole: 'organizer', actorId: base.user, reason: 'Organizatör bilet iptali'
+    });
+    expect(r.ok).toBe(false);
+    expect(r.message).toMatch(/Ücretli biletler parasız iptal edilemez/);
+    expect(await admin.purchasedTicket.count({ where: { orderId: order.id, status: 'VALID' } })).toBe(2);
+    expect(await sold(tt.id)).toBe(2);
+    // Rol verilmeyen çağrı da (varsayılan) reddedilir — fail-closed
+    const r2 = await processOrderRefund({ orderId: order.id, ticketIds: [tickets[0].id], cancelOnly: true });
+    expect(r2.ok).toBe(false);
+  }, 30_000);
+
+  it('R7 davetiye ve ücretsiz biletler organizatör tarafından parasız iptal edilebilir', async () => {
+    const { processOrderRefund } = await import('@/lib/services/order-refund');
+    for (const provider of ['invitation', 'free'] as const) {
+      const { order, tt, tickets } = await zeroOrder(provider, 2);
+      const r = await processOrderRefund({
+        orderId: order.id, ticketIds: [tickets[0].id], cancelOnly: true, actorRole: 'organizer', actorId: base.user
+      });
+      expect(r).toMatchObject({ ok: true, mode: 'tickets_only' });
+      expect((await admin.purchasedTicket.findUniqueOrThrow({ where: { id: tickets[0].id } })).status).toBe('CANCELLED');
+      expect(await sold(tt.id)).toBe(1);
+    }
+  }, 30_000);
+
+  it('R7 admin ücretli bileti yalnızca açık gerekçe ve denetim kaydıyla parasız iptal eder', async () => {
+    const { processOrderRefund } = await import('@/lib/services/order-refund');
+    const { order, tt, tickets } = await paidOrder(1);
+    const noReason = await processOrderRefund({
+      orderId: order.id, ticketIds: [tickets[0].id], cancelOnly: true, actorRole: 'admin', actorId: base.user
+    });
+    expect(noReason.ok).toBe(false);
+    expect(noReason.message).toMatch(/gerekçe/);
+    expect(await admin.accountingAuditLog.count({ where: { entityId: order.id } })).toBe(0);
+    const ok = await processOrderRefund({
+      orderId: order.id, ticketIds: [tickets[0].id], cancelOnly: true, actorRole: 'admin',
+      actorId: base.user, reason: 'Etkinlik alanı değişti, müşteri ile anlaşıldı'
+    });
+    expect(ok.ok).toBe(true);
+    expect(await sold(tt.id)).toBe(0);
+    const log = await admin.accountingAuditLog.findFirstOrThrow({
+      where: { entityId: order.id, action: 'order.paid_tickets_cancelled_without_refund' }
+    });
+    expect(log.actorRole).toBe('admin');
+    expect(log.actorId).toBe(base.user);
+    expect(log.after).toMatchObject({ reason: 'Etkinlik alanı değişti, müşteri ile anlaşıldı', ticketIds: [tickets[0].id] });
   }, 30_000);
 });

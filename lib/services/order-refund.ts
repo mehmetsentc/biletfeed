@@ -55,6 +55,8 @@ export type ProcessOrderRefundResult = {
 export async function cancelTicketsWithoutRefund(params: {
   orderId: string;
   ticketIds: string[];
+  /** Ücretli siparişte admin parasız iptali: aynı transaction'da denetim kaydı */
+  audit?: { actorId: string | null; actorRole: string; reason: string; orderTotal: number };
 }): Promise<number> {
   const ids = [...new Set(params.ticketIds)];
   if (ids.length === 0) throw new RefundRejectedError('no_tickets', 'İşlenecek bilet yok');
@@ -100,6 +102,27 @@ export async function cancelTicketsWithoutRefund(params: {
     });
     if (remaining === 0) {
       await tx.order.update({ where: { id: params.orderId }, data: { status: 'cancelled' } });
+    }
+    if (params.audit) {
+      const { logAccountingAudit } = await import('@/lib/accounting/audit');
+      await logAccountingAudit(
+        {
+          action: 'order.paid_tickets_cancelled_without_refund',
+          entityType: 'order',
+          entityId: params.orderId,
+          actorId: params.audit.actorId,
+          actorRole: params.audit.actorRole,
+          before: { tickets: rows.map((r) => ({ id: r.id, status: r.status })) },
+          after: {
+            ticketIds: rows.map((r) => r.id),
+            status: 'CANCELLED',
+            reason: params.audit.reason,
+            orderTotal: params.audit.orderTotal,
+            orderCancelled: remaining === 0
+          }
+        },
+        tx
+      );
     }
     return rows.length;
   });
@@ -181,10 +204,34 @@ export async function processOrderRefund(
 
   // ── Parasız iptal ────────────────────────────────────────────
   if (params.cancelOnly || !hasMoney || providerName === 'invitation') {
+    // R7 — Ücretli (tahsilatlı) sipariş: parasız iptal yalnızca admin, açık
+    // gerekçe ve denetim kaydıyla. Organizatör ücretli bileti iade/inceleme
+    // akışına yönlendirilir. Davetiye, baskı ve gerçekten ücretsiz biletler
+    // (toplam 0 veya sağlayıcı `invitation`) parasız iptal edilebilir.
+    const paidMoneyOrder = hasMoney && providerName !== 'invitation';
+    let audit: Parameters<typeof cancelTicketsWithoutRefund>[0]['audit'];
+    if (paidMoneyOrder) {
+      if (params.actorRole !== 'admin') {
+        return {
+          ok: false,
+          message:
+            'Ücretli biletler parasız iptal edilemez. Lütfen iade talebi oluşturun; talep yetkili inceleme sonrası iade akışıyla sonuçlandırılır.'
+        };
+      }
+      const reason = params.reason?.trim() ?? '';
+      if (reason.length < 5) {
+        return {
+          ok: false,
+          message: 'Ücretli biletin parasız iptali için açık bir gerekçe zorunludur (en az 5 karakter).'
+        };
+      }
+      audit = { actorId: params.actorId ?? null, actorRole: 'admin', reason, orderTotal: order.total };
+    }
     try {
       const cancelled = await cancelTicketsWithoutRefund({
         orderId: order.id,
-        ticketIds: cancelTargets.map((t) => t.id)
+        ticketIds: cancelTargets.map((t) => t.id),
+        audit
       });
       return {
         ok: true,
