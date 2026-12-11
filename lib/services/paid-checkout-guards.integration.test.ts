@@ -5,10 +5,14 @@
  *   DB_INTEGRATION_URL=... DATABASE_URL=$DB_INTEGRATION_URL npm run test:integration
  *
  * Kapsam:
- * - Organizatör/etkinlik hazırlığı (askıya alınmış organizatör, eksik fatura
+ * - A. Organizatör/etkinlik hazırlığı (askıya alınmış organizatör, eksik fatura
  *   profili) ücretli ödemeyi hiçbir kayıt yazmadan reddeder; ücretsiz etkinlik
  *   etkilenmez; tekli ve sepet ödemesi aynı kuralı uygular; başlamış ödemenin
  *   callback'i (fulfillPaidOrder) etkilenmez.
+ * - B. Sağlayıcı yapılandırması sipariş yazımından önce doğrulanır.
+ * - D. Pilot politikası: liste dışı etkinlik, misafir, sepet, koltuklu/kombine/
+ *   masa bileti, BOGO, adet üst sınırı reddedilir; listede genel giriş izinli;
+ *   PAID_CHECKOUT_ENABLED tanımsızken kilit geçerli.
  *
  * Sağlayıcı modülü taklit edilir: hiçbir koşulda gerçek PSP'ye istek gitmez.
  * Tüm organizatör/etkinlik kayıtları bu test için sentetik oluşturulur.
@@ -65,7 +69,7 @@ suite('ücretli ödeme başlangıç korumaları (gerçek PostgreSQL)', () => {
   let readyOrg: string;
   let suspendedOrg: string;
   let unreadyOrg: string;
-  let ev: Record<string, EventRef> = {};
+  const ev: Record<string, EventRef> = {};
 
   async function counts() {
     return {
@@ -115,6 +119,23 @@ suite('ücretli ödeme başlangıç korumaları (gerçek PostgreSQL)', () => {
     vi.stubEnv('IYZICO_BASE_URL', 'https://sandbox-api.iyzipay.com');
     vi.stubEnv('IYZICO_API_KEY', 'sandbox-test-key');
     vi.stubEnv('IYZICO_SECRET_KEY', 'sandbox-test-secret');
+  }
+
+  /** Pilot senaryosu: mock sağlayıcı + kilit değişkeni açık → pilot uygulanır. */
+  function pilotOn(eventKeys: string[], extra: Record<string, string> = {}) {
+    vi.stubEnv('PAYMENT_PROVIDER', 'mock');
+    vi.stubEnv('PAID_CHECKOUT_ENABLED', 'true');
+    vi.stubEnv('PAID_PILOT_MODE', '');
+    vi.stubEnv('PAID_PILOT_EVENT_IDS', eventKeys.map((k) => ev[k]!.id).join(','));
+    for (const [k, v] of Object.entries(extra)) vi.stubEnv(k, v);
+  }
+
+  async function expectPilotRejected(promise: Promise<unknown>, code: string) {
+    const { PaidPilotRejectedError } = await import('@/lib/payments/paid-pilot-policy');
+    const err = await promise.catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PaidPilotRejectedError);
+    expect((err as InstanceType<typeof PaidPilotRejectedError>).codes).toContain(code);
+    return err as InstanceType<typeof PaidPilotRejectedError>;
   }
 
   beforeAll(async () => {
@@ -188,13 +209,34 @@ suite('ücretli ödeme başlangıç korumaları (gerçek PostgreSQL)', () => {
       return { id: e.id, slug: e.slug, ticketTypeId: t.id };
     }
 
-    ev = {
+    Object.assign(ev, {
       ready: await makeEvent('ready', readyOrg),
       ready2: await makeEvent('ready2', readyOrg),
       suspPaid: await makeEvent('susp-paid', suspendedOrg),
       suspFree: await makeEvent('susp-free', suspendedOrg, { price: 0, isFree: true }),
       unreadyPaid: await makeEvent('unready-paid', unreadyOrg)
-    };
+    });
+
+    // D. Pilot fikstürleri (hepsi hazır organizatör; pilot listesine testte eklenir).
+    const seatedVenue = await admin.venue.create({
+      data: {
+        slug: `${tag}-venue`,
+        name: 'Koltuklu Salon',
+        address: 'Test',
+        cityId: city.id,
+        seatPlan: { layout: 'sections', zones: [{ id: 'z1', code: 'A', label: 'A', units: [{ id: 'A1', label: 'A1' }] }] }
+      }
+    });
+    Object.assign(ev, {
+      pilotGa: await makeEvent('pilot-ga', readyOrg),
+      pilotGa2: await makeEvent('pilot-ga2', readyOrg),
+      pilotCombo: await makeEvent('pilot-combo', readyOrg, { ticket: { name: 'Kombine 3 Gün' } }),
+      pilotTable: await makeEvent('pilot-table', readyOrg, { ticket: { name: 'VIP Masa', type: 'vip', seatsPerUnit: 4 } }),
+      pilotSeated: await makeEvent('pilot-seated', readyOrg, { event: { venueId: seatedVenue.id } }),
+      pilotBogo: await makeEvent('pilot-bogo', readyOrg, {
+        event: { saleDiscountActive: true, saleCampaignType: 'bogo' }
+      })
+    });
   });
 
   afterEach(() => {
@@ -319,5 +361,133 @@ suite('ücretli ödeme başlangıç korumaları (gerçek PostgreSQL)', () => {
     await expect(createCheckout(single(ev.ready))).rejects.toBeInstanceOf(PaymentProviderUnavailableError);
     expect(await counts()).toEqual(before);
     expect(createCheckoutSession).not.toHaveBeenCalled();
+  }, 30_000);
+  // --- D. Sunucu tarafı pilot politikası ----------------------------------
+
+  it('D: pilot listesinde olmayan etkinlik → reddedilir, kayıt yazılmaz', async () => {
+    pilotOn(['pilotGa']);
+    const { createCheckout } = await import('./orders');
+    const before = await counts();
+    const err = await expectPilotRejected(createCheckout(single(ev.pilotGa2)), 'not_allowlisted');
+    expect(err.message).not.toContain(ev.pilotGa2.id);
+    expect(await counts()).toEqual(before);
+    expect(createCheckoutSession).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('D: boş PAID_PILOT_EVENT_IDS → hiçbir ücretli satış yok', async () => {
+    pilotOn([]);
+    const { createCheckout } = await import('./orders');
+    const before = await counts();
+    await expectPilotRejected(createCheckout(single(ev.pilotGa)), 'not_allowlisted');
+    expect(await counts()).toEqual(before);
+  }, 30_000);
+
+  it('D: misafir (oturumsuz) → reddedilir; sipariş oluşmaz', async () => {
+    pilotOn(['pilotGa']);
+    const { createCheckout } = await import('./orders');
+    const guestEmail = `${tag}-guest@example.test`;
+    await expectPilotRejected(
+      createCheckout(single(ev.pilotGa, { firebaseUid: undefined, attendeeEmail: guestEmail })),
+      'guest'
+    );
+    expect(await admin.order.count({ where: { attendeeEmail: guestEmail } })).toBe(0);
+    expect(createCheckoutSession).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('D: ücretli sepet (çoklu ve tek etkinlik) → reddedilir', async () => {
+    pilotOn(['pilotGa', 'pilotGa2']);
+    const { createCartCheckout } = await import('./cart-checkout');
+    const before = await counts();
+    await expectPilotRejected(createCartCheckout(cart([ev.pilotGa, ev.pilotGa2])), 'cart');
+    await expectPilotRejected(createCartCheckout(cart([ev.pilotGa])), 'cart');
+    expect(await counts()).toEqual(before);
+    expect(createCheckoutSession).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('D: koltuk haritalı, kombine ve masa/loca biletleri → reddedilir', async () => {
+    pilotOn(['pilotSeated', 'pilotCombo', 'pilotTable']);
+    const { createCheckout } = await import('./orders');
+    const before = await counts();
+    await expectPilotRejected(createCheckout(single(ev.pilotSeated)), 'seated');
+    await expectPilotRejected(createCheckout(single(ev.pilotCombo)), 'ticket_kind');
+    await expectPilotRejected(createCheckout(single(ev.pilotTable)), 'ticket_kind');
+    expect(await counts()).toEqual(before);
+  }, 30_000);
+
+  it('D: BOGO kampanyası → reddedilir', async () => {
+    pilotOn(['pilotBogo']);
+    const { createCheckout } = await import('./orders');
+    const before = await counts();
+    await expectPilotRejected(createCheckout(single(ev.pilotBogo, { quantity: 2 })), 'campaign');
+    expect(await counts()).toEqual(before);
+  }, 30_000);
+
+  it('D: adet üst sınırı aşılırsa (varsayılan 4) → reddedilir', async () => {
+    pilotOn(['pilotGa']);
+    const { createCheckout } = await import('./orders');
+    const before = await counts();
+    const err = await expectPilotRejected(createCheckout(single(ev.pilotGa, { quantity: 5 })), 'quantity');
+    expect(err.message).toMatch(/en fazla 4/);
+    expect(await counts()).toEqual(before);
+  }, 30_000);
+
+  it('D: organizatör listesi doluysa listede olmayan organizatör → reddedilir', async () => {
+    pilotOn(['pilotGa'], { PAID_PILOT_ORGANIZER_IDS: suspendedOrg });
+    const { createCheckout } = await import('./orders');
+    await expectPilotRejected(createCheckout(single(ev.pilotGa)), 'organizer_not_allowlisted');
+  }, 30_000);
+
+  it('D: listede genel giriş etkinliği + giriş yapmış kullanıcı (mock) → izinli', async () => {
+    pilotOn(['pilotGa'], { PAID_PILOT_ORGANIZER_IDS: readyOrg });
+    const { createCheckout } = await import('./orders');
+    const before = await counts();
+    const result = await createCheckout(single(ev.pilotGa, { quantity: 4 }));
+    expect(result.status).toBe('pending');
+    expect(createCheckoutSession).toHaveBeenCalledTimes(1);
+    expect((await counts()).orders).toBe(before.orders + 1);
+    const order = await admin.order.findUnique({ where: { id: result.orderId }, include: { items: true } });
+    expect(order?.items[0]?.quantity).toBe(4);
+  }, 30_000);
+
+  it('D: PAID_CHECKOUT_ENABLED tanımsızken kilit pilottan önce uygulanır (iyzico, listede)', async () => {
+    iyzicoOpen();
+    vi.stubEnv('PAID_CHECKOUT_ENABLED', '');
+    vi.stubEnv('PAID_PILOT_EVENT_IDS', ev.pilotGa.id);
+    const { createCheckout } = await import('./orders');
+    const { PaidCheckoutDisabledError } = await import('@/lib/payments/sales-lock');
+    const before = await counts();
+    await expect(createCheckout(single(ev.pilotGa))).rejects.toBeInstanceOf(PaidCheckoutDisabledError);
+    vi.stubEnv('PAID_PILOT_MODE', 'off');
+    await expect(createCheckout(single(ev.pilotGa))).rejects.toBeInstanceOf(PaidCheckoutDisabledError);
+    expect(await counts()).toEqual(before);
+    expect(createCheckoutSession).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('D: iyzico + kilit açık + pilot listesi → pilot de geçilirse sağlayıcıya ulaşır', async () => {
+    iyzicoOpen();
+    vi.stubEnv('PAID_PILOT_EVENT_IDS', ev.pilotGa2.id);
+    const { createCheckout } = await import('./orders');
+    await expectPilotRejected(createCheckout(single(ev.pilotGa2, { quantity: 5 })), 'quantity');
+    const result = await createCheckout(single(ev.pilotGa2, { quantity: 1 }));
+    expect(result.status).toBe('pending');
+    expect(createCheckoutSession).toHaveBeenCalledTimes(1);
+  }, 30_000);
+
+  it('D: PAID_PILOT_MODE=off → pilot kuralları yok, tam kurallar (sepet izinli)', async () => {
+    pilotOn([], { PAID_PILOT_MODE: 'off' });
+    const { createCartCheckout } = await import('./cart-checkout');
+    const result = await createCartCheckout(cart([ev.pilotCombo, ev.pilotTable]));
+    expect(result.status).toBe('pending');
+    expect(result.orderIds).toHaveLength(2);
+  }, 30_000);
+
+  it('D: pilot ücretsiz etkinliği etkilemez (misafir, liste boş)', async () => {
+    pilotOn([]);
+    const { createCheckout } = await import('./orders');
+    const result = await createCheckout(
+      single(ev.suspFree, { firebaseUid: undefined, billing: undefined, attendeeEmail: `${tag}-free@example.test` })
+    );
+    expect(result.status).toBe('paid');
+    expect(result.provider).toBe('free');
   }, 30_000);
 });

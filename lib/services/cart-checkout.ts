@@ -6,7 +6,7 @@ import {
 } from '@/lib/payments/config';
 import { startPaymentCheckout } from '@/lib/payments/process';
 import { assertPaidCheckoutEnabled } from '@/lib/payments/sales-lock';
-import { assertPaidCheckoutReady } from '@/lib/services/paid-checkout-guard';
+import { assertPaidCheckoutAllowed } from '@/lib/services/paid-checkout-guard';
 import { assertCheckoutProviderReady } from '@/lib/payments/checkout-provider-guard';
 import { createPaymentAccessToken } from '@/lib/payments/payment-access-token';
 import {
@@ -155,12 +155,15 @@ export async function createCartCheckout(params: {
     assertPaidCheckoutEnabled();
     // Sağlayıcı yapılandırması (R13): yazımdan önce.
     assertCheckoutProviderReady();
-    // Tekli ödemeyle aynı hazırlık kuralı; yalnız ücretli etkinlik satırları.
-    await assertPaidCheckoutReady(
-      prepared
+    // Tekli ödemeyle aynı kural (hazırlık + pilot); hazırlık yalnız ücretli
+    // etkinlik satırlarına uygulanır. Pilot açıkken ücretli sepet reddedilir.
+    await assertPaidCheckoutAllowed({
+      kind: 'cart',
+      authenticated: Boolean(params.firebaseUid) && user.firebaseUid === params.firebaseUid,
+      events: prepared
         .filter((p) => p.subtotal > 0 && !p.event.isFree)
         .map((p) => ({ eventId: p.event.id, lines: p.lines }))
-    );
+    });
   }
 
   if (isPaidCheckout) {

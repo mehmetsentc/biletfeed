@@ -1,5 +1,16 @@
 import { prisma } from '@/lib/db/prisma';
 import { evaluateOrganizerSalesReadiness } from '@/lib/services/organizer-sales-readiness';
+import { ticketTypeHasSaleCampaign } from '@/lib/services/event-sale-discount';
+import {
+  evaluatePaidPilot,
+  paidPilotApplies,
+  PaidPilotRejectedError,
+  readPaidPilotConfig
+} from '@/lib/payments/paid-pilot-policy';
+import { getPaymentProviderName } from '@/lib/payments/config';
+import type { PaymentProviderName } from '@/lib/payments/types';
+import { isProductionDeployment } from '@/lib/runtime/deployment-env';
+import { asSeatPlan, requiresSeatAssignment } from '@/lib/tickets/seat-inventory';
 import { isSalesClosedTicketType } from '@/lib/tickets/purchase-types';
 
 /**
@@ -88,6 +99,13 @@ export type PaidCheckoutEventSnapshot = {
     billingProfiles: BillingSnapshot[];
   } | null;
   ticketTypes: PaidCheckoutTicketSnapshot[];
+  /** Pilot politikası için: koltuk haritası ve kampanya alanları. */
+  venue?: { seatPlan: unknown } | null;
+  saleDiscountPercent?: number | null;
+  saleDiscountTicketTypeIds?: string[];
+  saleDiscountActive?: boolean;
+  saleDiscountEndsAt?: Date | null;
+  saleCampaignType?: string | null;
 };
 
 /** Gerçek kalan kapasite: kapasite ve kontenjanın küçüğü eksi satılan. */
@@ -190,6 +208,12 @@ export async function loadPaidCheckoutSnapshots(
       startDate: true,
       endDate: true,
       organizerId: true,
+      venue: { select: { seatPlan: true } },
+      saleDiscountPercent: true,
+      saleDiscountTicketTypeIds: true,
+      saleDiscountActive: true,
+      saleDiscountEndsAt: true,
+      saleCampaignType: true,
       organizer: {
         select: {
           status: true,
@@ -213,13 +237,11 @@ export async function loadPaidCheckoutSnapshots(
   return new Map(rows.map((r) => [r.id, r as PaidCheckoutEventSnapshot]));
 }
 
-/**
- * Ücretli ödeme başlangıç kuralı — tekli ve sepet ödemesi aynı fonksiyonu
- * kullanır. Herhangi bir sipariş, koltuk tutma veya fatura yazımından önce çağrılır.
- */
-export async function assertPaidCheckoutReady(items: PaidCheckoutEventInput[]): Promise<void> {
-  const snapshots = await loadPaidCheckoutSnapshots(items);
-  const now = new Date();
+function assertReadinessFromSnapshots(
+  items: PaidCheckoutEventInput[],
+  snapshots: Map<string, PaidCheckoutEventSnapshot>,
+  now: Date
+): void {
   const rejected: Array<{ eventId: string; reasons: string[] }> = [];
   for (const item of items) {
     const reasons = evaluatePaidEventReadiness(snapshots.get(item.eventId), item.lines, now);
@@ -229,5 +251,74 @@ export async function assertPaidCheckoutReady(items: PaidCheckoutEventInput[]): 
     // Gerekçeler organizatör durumunu anlatır, sır/IBAN içermez; yalnız sunucu kaydı.
     console.warn('[paid-checkout] hazırlık reddi', JSON.stringify(rejected));
     throw new PaidCheckoutNotReadyError(rejected.flatMap((r) => r.reasons));
+  }
+}
+
+/** Yalnız hazırlık kuralı (pilotsuz). Ödeme akışı `assertPaidCheckoutAllowed` kullanır. */
+export async function assertPaidCheckoutReady(items: PaidCheckoutEventInput[]): Promise<void> {
+  assertReadinessFromSnapshots(items, await loadPaidCheckoutSnapshots(items), new Date());
+}
+
+/**
+ * Ücretli ödeme başlangıç kuralı (tekli + sepet aynı fonksiyon):
+ * 1) organizatör/etkinlik/bilet hazırlığı (`evaluatePaidEventReadiness`);
+ * 2) pilot politikası (`lib/payments/paid-pilot-policy.ts`), pilot açıkken.
+ * Tek taze DB okuması; yazma yok. Sipariş/koltuk/fatura yazımından önce çağrılır.
+ */
+export async function assertPaidCheckoutAllowed(input: {
+  kind: 'single' | 'cart';
+  authenticated: boolean;
+  couponCode?: string | null;
+  provider?: PaymentProviderName;
+  events: PaidCheckoutEventInput[];
+}): Promise<void> {
+  const provider = input.provider ?? getPaymentProviderName();
+  const snapshots = await loadPaidCheckoutSnapshots(input.events);
+  assertReadinessFromSnapshots(input.events, snapshots, new Date());
+
+  const config = readPaidPilotConfig();
+  if (!paidPilotApplies(provider, config)) return;
+
+  const rejections = evaluatePaidPilot(
+    {
+      kind: input.kind,
+      provider,
+      authenticated: input.authenticated,
+      couponCode: input.couponCode,
+      isProduction: process.env.NODE_ENV === 'production' || isProductionDeployment(),
+      events: input.events.map((item) => {
+        const snap = snapshots.get(item.eventId)!;
+        return {
+          eventId: item.eventId,
+          organizerId: snap.organizerId,
+          seatPlanRequiresSeats: requiresSeatAssignment(asSeatPlan(snap.venue?.seatPlan)),
+          campaignPricing: item.lines.some((l) =>
+            ticketTypeHasSaleCampaign(
+              {
+                isFree: snap.isFree,
+                saleDiscountPercent: snap.saleDiscountPercent ?? null,
+                saleDiscountTicketTypeIds: snap.saleDiscountTicketTypeIds ?? [],
+                saleDiscountActive: snap.saleDiscountActive ?? false,
+                saleDiscountEndsAt: snap.saleDiscountEndsAt ?? null,
+                saleCampaignType: snap.saleCampaignType ?? 'percent'
+              },
+              l.ticketTypeId
+            )
+          ),
+          lines: item.lines,
+          ticketTypes: snap.ticketTypes.map((t) => ({
+            id: t.id,
+            name: t.name,
+            type: t.type,
+            seatsPerUnit: t.seatsPerUnit
+          }))
+        };
+      })
+    },
+    config
+  );
+  if (rejections.length > 0) {
+    console.warn('[paid-checkout] pilot reddi', JSON.stringify(rejections));
+    throw new PaidPilotRejectedError(rejections, config);
   }
 }

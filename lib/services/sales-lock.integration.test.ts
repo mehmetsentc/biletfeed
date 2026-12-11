@@ -47,7 +47,7 @@ const BILLING = {
 suite('ücretli satış kilidi (gerçek PostgreSQL)', () => {
   let admin: PrismaClient;
   const tag = `lock${Date.now()}`;
-  let ids: { user: string; uid: string; paidSlug: string; freeSlug: string; paidType: string; freeType: string };
+  let ids: { user: string; uid: string; paidId: string; paidSlug: string; freeSlug: string; paidType: string; freeType: string };
 
   async function counts() {
     return {
@@ -117,7 +117,7 @@ suite('ücretli satış kilidi (gerçek PostgreSQL)', () => {
       });
     const paidType = await tt(paid.id, 250);
     const freeType = await tt(free.id, 0);
-    ids = { user: user.id, uid, paidSlug: paid.slug, freeSlug: free.slug, paidType: paidType.id, freeType: freeType.id };
+    ids = { user: user.id, uid, paidId: paid.id, paidSlug: paid.slug, freeSlug: free.slug, paidType: paidType.id, freeType: freeType.id };
   });
 
   afterEach(() => {
@@ -139,6 +139,8 @@ suite('ücretli satış kilidi (gerçek PostgreSQL)', () => {
     vi.stubEnv('IYZICO_BASE_URL', 'https://sandbox-api.iyzipay.com');
     vi.stubEnv('IYZICO_API_KEY', 'sandbox-test-key');
     vi.stubEnv('IYZICO_SECRET_KEY', 'sandbox-test-secret');
+    // Pilot politikası: yalnız bu sentetik ücretli etkinlik listede.
+    vi.stubEnv('PAID_PILOT_EVENT_IDS', ids.paidId);
   }
 
   function lockClosed() {
