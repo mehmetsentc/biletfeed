@@ -58,6 +58,11 @@ export interface PaymentVerifyResult {
   orderId: string;
   providerPaymentId: string;
   status: 'paid' | 'failed' | 'cancelled';
+  /**
+   * PSP ödeme oturumu (iyzico checkout token, Tosla ThreeDSessionId). Verilirse
+   * siparişin `paymentSessionId` değeriyle eşleşmesi zorunludur.
+   */
+  sessionId?: string;
   /** Provider doğrulamasından gelen tutar (callback'te siparişle karşılaştırılır) */
   amount?: number;
   currency?: string;

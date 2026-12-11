@@ -2,6 +2,13 @@
 
 Kalıcı teknik ve ürün kararları. Yeni karar en üste eklenir. Çelişkide en güncel, kullanıcı onaylı karar geçerlidir.
 
+## 2026-12-12 — Ödeme yakalama korumaları (rc/payments-capture-guards)
+- **Callback siparişin kendi ödeme oturumuna bağlıdır** (sağlayıcı, oturum, para birimi, sepet grubu, ödeme kimliği). Uyuşmazlık = tahsilat `manual_review`, bilet yok, sipariş alanı ezilmez.
+- **İptal edilmiş etkinliğe ödeme bilet üretmez**; tahsilat `refund_required` (otomatik kart iadesi yok).
+- **Belirsiz PSP durumu asla "başarısız" sayılmaz.** 48 saat sonra sipariş iptal edilmez; `unverified:` manual_review işaretiyle admin kararına bırakılır. Bilinçli bedel: sorgu desteklemeyen sağlayıcıda (Tosla) ve belirsiz yanıtta stok 48 saat bekler.
+- **Ödeme bekleyen sipariş stok ve kupon kullanımını atomik ayırır** (`sold + held <= capacity`, `used_count < max_uses`); onay ve bırakma tam bir kez. Geç ödemede stok yoksa `refund_required`; kupon limiti dolmuşsa indirimli fiyat tahsil edildiği için kullanım sayılır ve işaretlenir.
+- **Oturumsuz bekleyen siparişe otomatik yeni PSP oturumu açılmaz (R12).**
+
 ## 2026-12-09 — LAUNCH EXECUTION 01
 - **Auth release yolu: Alternatif B.** Gerçek sağlayıcı testleri (S1–S8) erişim nedeniyle beklediği için güvenlik düzeltmeleri (çıkış temizliği, session no-store) performans optimizasyonundan (lazy SDK, i18n, font) ayrıldı ve main tabanlı `fix/launch-01-security` dalına alındı. 08.2 performans adayı S1–S8 sonrasına kaldı.
 - **GÖREV 02 ↔ production iade hotfix birleşimi:** GÖREV 02 defter modeli esas alındı. Production'daki güvenli varsayılanlar korundu: kart iadesi `IYZICO_V1_REFUND_ENABLED=true` olmadan gönderilmez (`IYZICO_CARD_REFUND_DISABLED` acil anahtarı da duruyor). Sağlayıcıda (panel dahil) iade/iptal geçmişi kanıtlanmadan istek gönderilmez ve bu durumda banka iadesine otomatik düşülmez. Sonuç: ikinci kısmi kart iadesi sandbox doğrulamasına kadar manuel incelemeye düşer (bilinçli tutuculuk).

@@ -263,7 +263,7 @@ Not: Kısmi iadede sipariş `paid` kalır; `refunded` yalnız tüm aktif biletle
 - `expireStalePendingOrders` (`orders.ts:1442-1468`): (1) süresi dolmuş **tüm** SeatHold'ları sil, (2) süresi dolmuş en fazla 100 `pending` siparişi `failPendingOrder` ile `cancelled` yap. PSP'ye durum sorgusu **yapılmaz**.
 - Ek: `createSeatHoldsForOrder` süresi dolmuş aynı koltuk kilitlerini anında temizler (`seat-hold.ts:42-48`); `assertSeatFreeInTx` süresi dolmuş kilidi yok sayar (:151-159). Böylece cron gecikse de koltuk serbest kalır.
 - Pratikte sipariş 15–30 dk arası `pending` kalabilir; iyzico ödeme sayfası `expiresAt` geçince `denied` döner (`payment-page.ts:157-159`). Geç gelen başarılı callback `cancelled` (biletsiz) siparişi kurtarır (`orders.ts:1128-1133`).
-- Stok (non-seat) pending'de **rezerve edilmez**; yalnız fulfil anında `sold` artar (`orders.ts:882-891`). Kapasite kontrolü checkout'ta sadece okuma (`orders.ts:642-649`).
+- ~~Stok (non-seat) pending'de rezerve edilmez~~ → **2026-12-12'den beri rezerve edilir** (`ticket_types.held` + `ticket_holds`, bkz. "Ödeme yakalama korumaları").
 
 ---
 
@@ -397,7 +397,7 @@ unknown | manual_review ──(admin PSP panelinden doğrular + not)──► su
 - `failed` → sahiplenilen biletler `VALID`'e döner (veya banka/EFT iadesine devredilir: `bank_refund_requests.metadata.paymentRefundId`).
 
 ### Mutabakat cron'u (`runPaymentReconciliation`)
-1. Süresi dolan `pending` siparişler: iptalden önce PSP'ye sorulur (`retrieveCheckoutStatus`, çalıştırma başına en çok 20). Ödenmişse `handleVerifiedPayment` → asla iptal edilmez. PSP sorgusu hata verirse 48 saate kadar iptal edilmez.
+1. Süresi dolan `pending` siparişler: iptalden önce PSP'ye sorulur (`retrieveCheckoutStatus`, çalıştırma başına en çok 20). Ödenmişse `handleVerifiedPayment` → asla iptal edilmez. Yalnızca PSP'nin **açık** "ödenmedi" sonucu (valid + failed/cancelled) iptal nedenidir; belirsiz durum (hata/zaman aşımı, null, valid=false, farklı sipariş, sağlayıcı yok/sorgulanamıyor) iptal ettirmez. 48 saat sonra hâlâ belirsizse `unverified:<orderId>` manual_review işareti yazılır (bkz. aşağı).
 2. 2 dakikadan eski `captured` tahsilatlar yeniden denenir (deneme < 5).
 3. Takılı iadeler: `processing` > 10 dk → `unknown`; `pending` > 10 dk → `failed`.
 4. Otomatik iade: yalnızca `isAutoRefundEnabled()` (production + `AUTO_REFUND_ENABLED=true`), çalıştırma başına en çok 5, yalnızca `refund_required`. **Varsayılan kapalı.**
@@ -419,7 +419,27 @@ unknown | manual_review ──(admin PSP panelinden doğrular + not)──► su
 Tüm işlemler `orders.refund` izni gerektirir ve `accounting_audit_logs`'a yazılır.
 
 ### Testler
-`lib/payments/financial.integration.test.ts` (25 senaryo, gerçek PostgreSQL + sahte PSP; `npm run test:integration`), `lib/payments/providers/iyzico-refund.test.ts` (7 birim testi).
+`lib/payments/financial.integration.test.ts` (gerçek PostgreSQL + sahte PSP; `npm run test:integration`), `lib/services/checkout-reservations.integration.test.ts` (stok/kupon rezervasyonu, R12), `lib/payments/providers/iyzico-refund.test.ts` (7 birim testi).
+
+## Ödeme yakalama korumaları (2026-12-12, `rc/payments-capture-guards`)
+
+### Callback ↔ sipariş bağı (`checkPaymentBinding`, `captures.ts`)
+Bilet üretmeden önce: callback sağlayıcısı = `order.paymentProvider`; PSP oturumu (iyzico token / Tosla ThreeDSessionId, varsa) = `paymentSessionId`; para birimi TRY (tutar gönderilmese bile); sepet grubundaki tüm kardeşler aynı sağlayıcı+oturum; PSP ödeme kimliği sepet dışı başka bir ödenmiş siparişe bağlı değil. Uyuşmazlıkta tahsilat `manual_review` (`binding:<neden>`), bilet yok, sipariş alanları değişmez. `fulfillPaidOrder` `paymentProvider`'ı artık ezmez; uyuşmazlıkta `provider_mismatch` / `payment_id_conflict` (inceleme) fırlatır.
+
+### İptal edilmiş etkinlik
+`fulfillPaidOrder` siparişin (ve sepet kardeşlerinin) etkinlik satırlarını `FOR SHARE` kilitler; iptal/silinmişse `event_cancelled` → tahsilat `refund_required`, GEÇERLİ bilet yok, başka siparişe iliştirilmez. Eşzamanlı iptal ya önce görünür (bilet yok) ya da bilet üretimi bitene kadar bekler (iptal akışı kapsar). Ertelenen etkinlik normal biletlenir.
+
+### Stok rezervasyonu (`lib/tickets/stock-hold.ts`)
+Değişmez `sold + held <= capacity`, `held >= 0` (DB CHECK). Ücretli checkout ve sepet her kalem için `held += q` (koşullu UPDATE) + `ticket_holds` satırı; yer yoksa sipariş oluşmaz. Ödeme: `held→confirmed` (tam bir kez; `sold += q, held -= q`). İptal/süre dolumu/`refund_required`: `held→released` (tam bir kez). Bırakılmış rezervasyona geç ödeme serbest kapasiteden yeniden ayırır, yoksa `insufficient_stock` → `refund_required`. Belirsiz PSP durumunda sipariş bekledikçe rezervasyon korunur; admin tahsilatı/işareti kapatınca bekleyen sipariş iptal edilir ve bırakılır. Mutabakat iptal/iade edilmiş siparişte kalanları süpürür. Birim = `order_items.quantity` (issueTickets'in `sold` birimi) → standart, masa/loca, kombine/seans ve koltuklu türlerde aynı kural; koltuklarda `SeatHold` ayrıca sürer. Ücretsiz sipariş, baskı bileti ve davetiye de `sold + held` kuralına uyar. Not: süresi dolan `SeatHold`'lar (koltuk) G02'deki gibi cron'da silinir; belirsiz durumdaki siparişin koltuğu bu yüzden korunmaz (stok sayacı korunur).
+
+### Kupon limiti (R10, `coupons.ts`)
+Sipariş oluşturulurken `used_count < max_uses` koşullu artış + `coupon_redemptions` (sipariş başına tek satır). Callback sayacı artırmaz (`reserved→confirmed`); iptal/süre dolumu/`refund_required` `reserved→released` ile tam bir kez azaltır. `after()` bağımlılığı yok. Bırakılmış kullanıma geç ödeme yeniden alır; limit dolmuşsa (indirimli fiyat zaten tahsil edildi) sayılır, `over_limit` + tahsilat bayrağı `coupon_over_limit`.
+
+### Belirsiz PSP durumu (48 saat)
+Sipariş iptal edilmez; `payment_captures`'a `providerPaymentId = unverified:<orderId>`, `reason = psp_status_unknown`, tutarsız `manual_review` işaret satırı yazılır (admin "Manuel inceleme" kuyruğunda görünür) ve sipariş otomatik taramadan çıkar. İşaret **gerçek tahsilat değildir**: iade edilemez (`capture_unverified`, PSP'ye gitmez). "Not ile kapat" → bekleyen sipariş iptal, rezervasyonlar bırakılır. Geç gelen gerçek ödeme normal işlenir ve işareti kapatır. Not: Tosla `retrieveCheckoutStatus` sunmadığı için süresi dolan Tosla siparişleri artık 48 saat bekler ve sonra incelemeye düşer (eskiden sessizce iptal ediliyordu). iyzico'nun terk edilmiş checkout token'ı için `FAILURE` mı yoksa belirsiz yanıt mı döndürdüğü sandbox'ta doğrulanmadı; belirsiz dönerse bu siparişler de 48 saat stok tutup incelemeye düşer.
+
+### R12 — PSP oturumu olmayan bekleyen sipariş
+`paymentSessionId = null` (initialize hata verdi / yanıt kaydedilemedi): iyzico initialize otomatik yeniden denenmez; ödeme sayfaları (`payment-page.ts`) oturumsuz siparişi açmaz; `findReusablePendingCheckout` yalnızca oturumlu siparişi yeniden kullanır (yeni deneme = yeni sipariş + kendi oturumu); mutabakat sorgulayacak oturum olmadığından PSP'yi sorgulamadan iptal eder ve rezervasyonları bırakır. Hiçbir yol bu siparişe otomatik yeni PSP oturumu açmaz. PSP tarafında oturum yine de oluşmuş ve ödenmişse geç callback iptal edilmiş sipariş kurtarma yoluyla işlenir.
 
 ## 11. Ücretli ödeme başlangıç korumaları ve pilot politikası (2026-12-11)
 

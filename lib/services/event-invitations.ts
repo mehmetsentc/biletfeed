@@ -444,16 +444,16 @@ export async function createEventInvitation(params: {
 
   const { invitation } = await prisma.$transaction(async (tx) => {
     // Atomik rezervasyon — her oluşturmada full count yapmak timeout üretir
-    const reserved = await tx.ticketType.updateMany({
-      where: {
-        id: params.ticketTypeId,
-        deletedAt: null,
-        status: 'active',
-        sold: { lt: ticketType.capacity }
-      },
-      data: { sold: { increment: 1 } }
-    });
-    if (reserved.count === 0) {
+    // Ödeme bekleyen rezervasyonlar (held) da kapasiteden düşer
+    const reserved = await tx.$executeRaw`
+      UPDATE ticket_types
+      SET sold = sold + 1
+      WHERE id = ${params.ticketTypeId}::uuid
+        AND deleted_at IS NULL
+        AND status = 'active'
+        AND sold + held + 1 <= ${ticketType.capacity}
+    `;
+    if (reserved === 0) {
       throw new Error('Bu bilet türü için kontenjan kalmadı');
     }
 

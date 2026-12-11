@@ -610,6 +610,8 @@ model TicketType {
   currency      Currency       @default(TRY)
   quantity      Int
   sold          Int            @default(0)
+  /// Ödeme bekleyen siparişlerin ayırdığı adet (ticket_holds.status=held toplamı); sold + held <= capacity
+  held          Int            @default(0)
   capacity      Int
   /** Tek satın alımda üretilecek QR / kişi sayısı (masa/loca paketi) */
   seatsPerUnit  Int            @default(1) @map("seats_per_unit")
@@ -627,6 +629,7 @@ model TicketType {
   purchasedTickets PurchasedTicket[]
   orderItems       OrderItem[]
   invitations      EventInvitation[]
+  ticketHolds      TicketHold[]
 
   @@index([eventId])
   @@index([status])
@@ -676,6 +679,8 @@ model Order {
   bankRefundRequests BankRefundRequest[]
   refundRequests     OrderRefundRequest[]
   seatHolds          SeatHold[]
+  ticketHolds        TicketHold[]
+  couponRedemption   CouponRedemption?
   paymentCaptures    PaymentCapture[]
   paymentRefunds     PaymentRefund[]
 
@@ -714,9 +719,41 @@ model OrderItem {
 
   order      Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
   ticketType TicketType @relation(fields: [ticketTypeId], references: [id])
+  ticketHold TicketHold?
 
   @@index([orderId])
   @@map("order_items")
+}
+
+/// Ödeme bekleyen sipariş kaleminin stok rezervasyonu. Geçişler tek yönlü ve
+/// koşullu (held → confirmed | released) olduğundan onay/bırakma tam bir kez olur.
+enum TicketHoldStatus {
+  held
+  confirmed
+  released
+}
+
+model TicketHold {
+  id            String           @id @default(uuid()) @db.Uuid
+  orderId       String           @map("order_id") @db.Uuid
+  orderItemId   String           @unique @map("order_item_id") @db.Uuid
+  ticketTypeId  String           @map("ticket_type_id") @db.Uuid
+  /// Bilet türü sayaç birimi (order_items.quantity; masa/loca paketinde paket adedi)
+  quantity      Int
+  status        TicketHoldStatus @default(held)
+  releaseReason String?          @map("release_reason")
+  confirmedAt   DateTime?        @map("confirmed_at")
+  releasedAt    DateTime?        @map("released_at")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  order      Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderItem  OrderItem  @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  ticketType TicketType @relation(fields: [ticketTypeId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([ticketTypeId, status])
+  @@map("ticket_holds")
 }
 
 model PurchasedTicket {
@@ -846,14 +883,43 @@ model Coupon {
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
 
-  event     Event?    @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  event       Event?             @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  organizer   Organizer          @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  redemptions CouponRedemption[]
 
   @@unique([code, eventId])
   @@index([code])
   @@index([organizerId])
   @@index([deletedAt])
   @@map("coupons")
+}
+
+/// Kupon kullanım rezervasyonu: sipariş başına tek satır (idempotency). used_count
+/// rezervasyonda koşullu artar (max_uses), bırakmada tam bir kez azalır.
+enum CouponRedemptionStatus {
+  reserved
+  confirmed
+  released
+}
+
+model CouponRedemption {
+  id            String                 @id @default(uuid()) @db.Uuid
+  couponId      String                 @map("coupon_id") @db.Uuid
+  orderId       String                 @unique @map("order_id") @db.Uuid
+  status        CouponRedemptionStatus @default(reserved)
+  /// Bırakılmış kullanıma geç ödeme geldi ve limit dolmuştu: indirimli fiyat zaten tahsil edildiği için kullanım sayıldı (inceleme işareti)
+  overLimit     Boolean                @default(false) @map("over_limit")
+  releaseReason String?                @map("release_reason")
+  confirmedAt   DateTime?              @map("confirmed_at")
+  releasedAt    DateTime?              @map("released_at")
+  createdAt     DateTime               @default(now()) @map("created_at")
+  updatedAt     DateTime               @updatedAt @map("updated_at")
+
+  coupon Coupon @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  order  Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([couponId, status])
+  @@map("coupon_redemptions")
 }
 
 model WalletPass {

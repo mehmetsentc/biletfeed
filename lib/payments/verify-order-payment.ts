@@ -12,6 +12,19 @@ export async function verifyOrderPaymentAmount(params: {
   currency?: string;
   provider: string;
 }): Promise<{ ok: true } | { ok: false; reason: string }> {
+  // Para birimi tutardan bağımsız doğrulanır: tutar göndermeyen bir callback
+  // (Tosla vb.) TRY dışı para birimiyle bilet üretemez.
+  if (params.currency && params.currency !== 'TRY') {
+    logPaymentAudit('callback_amount_mismatch', {
+      orderId: params.orderId,
+      provider: params.provider,
+      reason: 'currency',
+      expected: 'TRY',
+      received: params.currency
+    });
+    return { ok: false, reason: 'Para birimi uyuşmazlığı' };
+  }
+
   if (params.amount === undefined) {
     // Bazı sağlayıcılar (Tosla vb.) callback'te Amount göndermez.
     // Hash doğrulaması güvenliği zaten sağlar; amount yoksa geç.
@@ -26,17 +39,6 @@ export async function verifyOrderPaymentAmount(params: {
 
   if (!order) {
     return { ok: false, reason: 'Sipariş bulunamadı' };
-  }
-
-  if (params.currency && params.currency !== 'TRY') {
-    logPaymentAudit('callback_amount_mismatch', {
-      orderId: params.orderId,
-      provider: params.provider,
-      reason: 'currency',
-      expected: 'TRY',
-      received: params.currency
-    });
-    return { ok: false, reason: 'Para birimi uyuşmazlığı' };
   }
 
   let expectedMinor = toMinor(order.total) ?? 0;

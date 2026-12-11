@@ -426,6 +426,9 @@ export function mapIyzicoRetrieveToVerify(
     orderId: conversationId,
     providerPaymentId: paymentId || `iyzico:${conversationId}`,
     status: paid ? 'paid' : 'failed',
+    ...(typeof result.token === 'string' && result.token.trim()
+      ? { sessionId: result.token.trim() }
+      : {}),
     amount,
     currency:
       typeof result.currency === 'string' ? result.currency : 'TRY',

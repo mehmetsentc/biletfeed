@@ -21,14 +21,22 @@ export type FulfillmentErrorCode =
   | 'ticket_type_missing'
   | 'order_not_found'
   | 'order_not_eligible'
-  | 'duplicate_capture_for_order';
+  | 'duplicate_capture_for_order'
+  /** Callback sağlayıcısı siparişin ödeme sağlayıcısı değil (ör. iyzico siparişine Tosla callback'i) */
+  | 'provider_mismatch'
+  /** PSP ödeme kimliği başka bir siparişe (ve sepet grubuna) bağlı */
+  | 'payment_id_conflict'
+  /** Etkinlik (veya seans) ödeme gelmeden iptal edilmiş — bilet üretilmez */
+  | 'event_cancelled';
 
 const RETRYABLE: ReadonlySet<FulfillmentErrorCode> = new Set(['seat_held']);
 
 /** İnsan kararı gerektiren durumlar — otomatik iade önerilmez */
 const NEEDS_REVIEW: ReadonlySet<FulfillmentErrorCode> = new Set([
   'order_not_found',
-  'duplicate_capture_for_order'
+  'duplicate_capture_for_order',
+  'provider_mismatch',
+  'payment_id_conflict'
 ]);
 
 export class FulfillmentError extends Error {
