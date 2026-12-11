@@ -69,7 +69,9 @@ export async function getFinanceOverview(now = new Date()) {
     prisma.accountingJob.findMany({
       where: { status: { in: ['pending', 'processing', 'failed', 'manual_review'] } },
       include: { order: { select: { id: true, total: true, status: true, event: { select: { title: true } } } } },
-      orderBy: { createdAt: 'asc' },
+      // Enum sırası pending < processing < succeeded < failed < manual_review:
+      // desc → önce manuel inceleme ve hatalar; çok sayıda bekleyen iş sorunları gizlemesin
+      orderBy: [{ status: 'desc' }, { createdAt: 'asc' }],
       take: 100
     }),
     prisma.accountingJob.groupBy({
