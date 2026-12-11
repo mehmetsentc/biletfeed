@@ -114,7 +114,7 @@ export async function createScannerGateCode(params: {
   uid: string;
   email: string;
   role: UserRole;
-}): Promise<{ pin: string; redeemCode: string; expiresAt: Date; eventId: string }> {
+}): Promise<{ id: string; pin: string; redeemCode: string; expiresAt: Date; eventId: string }> {
   await ensureDbConnection();
 
   const now = new Date();
@@ -147,7 +147,8 @@ export async function createScannerGateCode(params: {
     }
   }
 
-  await prisma.scannerGateCode.create({
+  const row = await prisma.scannerGateCode.create({
+    select: { id: true },
     data: {
       code,
       organizerId: params.organizerId,
@@ -159,7 +160,7 @@ export async function createScannerGateCode(params: {
     }
   });
 
-  return { pin: code, redeemCode: code, expiresAt, eventId: params.eventId };
+  return { id: row.id, pin: code, redeemCode: code, expiresAt, eventId: params.eventId };
 }
 
 export async function listScannerGateCodes(organizerId: string): Promise<

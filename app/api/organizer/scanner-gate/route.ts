@@ -86,6 +86,7 @@ export async function POST(request: NextRequest) {
     });
 
     return NextResponse.json({
+      id: created.id,
       pin: created.pin,
       redeemCode: created.redeemCode,
       code: created.redeemCode,
