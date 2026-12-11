@@ -15,6 +15,13 @@ vi.mock('@/lib/services/orders', () => ({
   failPendingOrder: (...a: unknown[]) => failPending(...a)
 }));
 vi.mock('@/lib/payments/payment-audit', () => ({ logPaymentAudit: () => {} }));
+// RC (GÖREV 02): doğrulanmış ödeme capture defteri üzerinden biletlenir.
+vi.mock('@/lib/payments/captures', () => ({
+  handleVerifiedPayment: async (p: { verified: { orderId: string } }) => {
+    const r = await fulfill(p.verified);
+    return { outcome: 'fulfilled', captureId: 'c1', ...r };
+  }
+}));
 
 import { GET, POST } from './route';
 

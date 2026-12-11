@@ -96,7 +96,23 @@ suite('sipariş fatura snapshot (gerçek PostgreSQL)', () => {
       data: { firebaseUid: `${tag}-owner`, email: `${tag}-owner@example.test`, displayName: 'Org' }
     });
     const organizer = await admin.organizer.create({
-      data: { slug: `${tag}-org`, name: 'Snapshot Org', description: 'x', ownerId: owner.id }
+      data: {
+        slug: `${tag}-org`,
+        name: 'Snapshot Org',
+        description: 'x',
+        ownerId: owner.id,
+        status: 'approved',
+        verified: true,
+        billingProfiles: {
+          create: {
+            iban: 'TR330006100519786457841326',
+            companyLegalName: 'Test Ltd.',
+            taxOffice: 'Kadıköy',
+            taxNumber: '1234567890',
+            invoiceAddress: 'Test Mah. 1, Kadıköy / İstanbul'
+          }
+        }
+      }
     });
     const city = await admin.city.create({ data: { slug: `${tag}-city`, name: 'Snapshot City' } });
     const category = await admin.category.create({ data: { slug: `${tag}-cat`, name: 'Snapshot Cat' } });
@@ -150,6 +166,13 @@ suite('sipariş fatura snapshot (gerçek PostgreSQL)', () => {
   function lockOpen() {
     vi.stubEnv('PAYMENT_PROVIDER', 'iyzico');
     vi.stubEnv('PAID_CHECKOUT_ENABLED', 'true');
+    // Sağlayıcı koruması (R13): production dışında yalnız sandbox (sahte değerler).
+    vi.stubEnv('IYZICO_BASE_URL', 'https://sandbox-api.iyzipay.com');
+    vi.stubEnv('IYZICO_API_KEY', 'sandbox-test-key');
+    vi.stubEnv('IYZICO_SECRET_KEY', 'sandbox-test-secret');
+    // Bu dosya pilotu değil fatura/hesap izolasyonunu ölçer: misafir ve sepet
+    // davranışı pilot kapalıyken (PAID_PILOT_MODE=off) de güvenli olmalı.
+    vi.stubEnv('PAID_PILOT_MODE', 'off');
   }
 
   it('aynı e-postayla iki misafir siparişi: her fatura kendi verisini kullanır (önceki sipariş sonra ödense de)', async () => {
