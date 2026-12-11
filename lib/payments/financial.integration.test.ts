@@ -359,6 +359,114 @@ suite('GÖREV 02 finansal bütünlük (gerçek PostgreSQL)', () => {
     expect(await admin.purchasedTicket.count({ where: { orderId: { in: [a.id, b.id] } } })).toBe(0);
   }, 30_000);
 
+  // ── Ödeme anında iptal edilmiş etkinlik ──────────────────────────
+
+  async function separateEvent(label: string) {
+    const ev = await admin.event.findUniqueOrThrow({ where: { id: base.event } });
+    const start = new Date(Date.now() + 9 * 864e5);
+    const event = await admin.event.create({
+      data: {
+        slug: `${tag}-${label}-${++seq}`, title: `FIN ${label}`, description: 'x',
+        organizerId: base.organizer, cityId: ev.cityId, categoryId: ev.categoryId,
+        coverImage: 'https://example.test/c.jpg', startDate: start,
+        endDate: new Date(start.getTime() + 3 * 36e5), status: 'published'
+      }
+    });
+    const tt = await admin.ticketType.create({
+      data: {
+        eventId: event.id, name: `Genel ${++seq}`, price: 100, quantity: 10, capacity: 10,
+        saleStartDate: new Date(Date.now() - 864e5), saleEndDate: new Date(Date.now() + 6 * 864e5)
+      }
+    });
+    const order = await admin.order.create({
+      data: {
+        userId: base.user, eventId: event.id, organizerId: base.organizer, subtotal: 100, total: 100,
+        paymentProvider: 'iyzico', status: 'pending', paymentSessionId: `tok-${++seq}`,
+        expiresAt: new Date(Date.now() + 15 * 60e3),
+        items: { create: { ticketTypeId: tt.id, quantity: 1, unitPrice: 100 } }
+      }
+    });
+    await admin.transaction.create({
+      data: { orderId: order.id, organizerId: base.organizer, amount: 100, status: 'pending', provider: 'iyzico' }
+    });
+    return { event, tt, order };
+  }
+
+  it('iptal edilmiş etkinliğe başarılı ödeme: tahsilat refund_required, GEÇERLİ bilet yok, başka siparişe bağlanmaz', async () => {
+    const { event, tt, order } = await separateEvent('cancelled');
+    // Aynı kullanıcının aynı etkinlikte ödenmiş başka siparişi olsa bile ona iliştirilmez
+    await admin.event.update({ where: { id: event.id }, data: { status: 'cancelled' } });
+    const r = await pay(order.id, `${tag}-evcancel`);
+    expect(r).toMatchObject({ outcome: 'refund_required', reason: 'event_cancelled' });
+    const cap = await admin.paymentCapture.findFirstOrThrow({ where: { providerPaymentId: `${tag}-evcancel` } });
+    expect(cap).toMatchObject({ orderId: order.id, status: 'refund_required', reason: 'event_cancelled' });
+    expect(await admin.purchasedTicket.count({ where: { orderId: order.id } })).toBe(0);
+    expect(await admin.purchasedTicket.count({ where: { eventId: event.id, status: 'VALID' } })).toBe(0);
+    expect((await admin.order.findUniqueOrThrow({ where: { id: order.id } })).status).not.toBe('paid');
+    expect((await admin.ticketType.findUniqueOrThrow({ where: { id: tt.id } })).sold).toBe(0);
+    // Tekrar gelen callback de bilet üretmez
+    expect((await pay(order.id, `${tag}-evcancel`)).outcome).toBe('refund_required');
+    expect(await admin.purchasedTicket.count({ where: { orderId: order.id } })).toBe(0);
+  }, 30_000);
+
+  it('ertelenen etkinlik (tarih değişti) normal biletlenir', async () => {
+    const { event, order } = await separateEvent('postponed');
+    const later = new Date(event.startDate.getTime() + 30 * 864e5);
+    await admin.event.update({ where: { id: event.id }, data: { startDate: later, endDate: new Date(later.getTime() + 36e5) } });
+    const r = await pay(order.id, `${tag}-postponed`);
+    expect(r.outcome).toBe('fulfilled');
+    expect(await admin.purchasedTicket.count({ where: { orderId: order.id, status: 'VALID' } })).toBe(1);
+  }, 30_000);
+
+  it('eşzamanlı iptal + callback: iptal kilidi tutarken gelen ödeme iptali bekler ve bilet üretmez', async () => {
+    const { event, order } = await separateEvent('race-lock');
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let locked!: () => void;
+    const isLocked = new Promise<void>((r) => (locked = r));
+    // İptal işlemi: etkinlik satırını güncelledi ama henüz commit etmedi
+    const cancelTx = admin.$transaction(async (tx) => {
+      await tx.event.update({ where: { id: event.id }, data: { status: 'cancelled' } });
+      locked();
+      await held;
+    }, { timeout: 20_000 });
+    await isLocked;
+    const pending = pay(order.id, `${tag}-race-lock`);
+    await new Promise((r) => setTimeout(r, 400));
+    release();
+    await cancelTx;
+    const r = await pending;
+    expect(r).toMatchObject({ outcome: 'refund_required', reason: 'event_cancelled' });
+    expect(await admin.purchasedTicket.count({ where: { orderId: order.id } })).toBe(0);
+  }, 30_000);
+
+  it('eşzamanlı iptal + callback (yarış): sonuç her zaman tutarlı', async () => {
+    for (let i = 0; i < 6; i++) {
+      const { event, order } = await separateEvent(`race-${i}`);
+      const pid = `${tag}-race-${i}`;
+      const [r] = await Promise.all([
+        pay(order.id, pid),
+        admin.event.update({ where: { id: event.id }, data: { status: 'cancelled' } })
+      ]);
+      const cap = await admin.paymentCapture.findFirstOrThrow({ where: { providerPaymentId: pid } });
+      const valid = await admin.purchasedTicket.count({ where: { orderId: order.id, status: 'VALID' } });
+      const o = await admin.order.findUniqueOrThrow({ where: { id: order.id } });
+      expect(cap.orderId).toBe(order.id);
+      if (r.outcome === 'fulfilled') {
+        // Ödeme iptalden önce işlendi: bilet var, sipariş paid (iptal akışı kapsar)
+        expect(cap.status).toBe('fulfilled');
+        expect(valid).toBe(1);
+        expect(o.status).toBe('paid');
+      } else {
+        expect(r).toMatchObject({ outcome: 'refund_required', reason: 'event_cancelled' });
+        expect(cap.status).toBe('refund_required');
+        expect(valid).toBe(0);
+        expect(o.status).not.toBe('paid');
+      }
+      expect((await admin.event.findUniqueOrThrow({ where: { id: event.id } })).status).toBe('cancelled');
+    }
+  }, 60_000);
+
   // ── İade ─────────────────────────────────────────────────────────
 
   it('başarılı iade: sipariş refunded, biletler REFUNDED, stok geri, denetim logu', async () => {

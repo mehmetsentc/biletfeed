@@ -878,6 +878,26 @@ export async function fulfillFreeOrder(params: {
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
+/**
+ * Ödeme anında etkinlik iptal edilmiş mi? Satırlar FOR SHARE kilitlenir:
+ * eşzamanlı iptal (UPDATE) bu işlem bitene kadar bekler, bu işlem de
+ * devam eden iptalin commit'ini bekleyip güncel durumu okur.
+ */
+async function assertEventsSellableForPaymentInTx(tx: Tx, eventIds: string[]): Promise<void> {
+  if (eventIds.length === 0) return;
+  const rows = await tx.$queryRaw<Array<{ id: string; status: string; deleted: boolean }>>`
+    SELECT id::text AS id, status::text AS status, (deleted_at IS NOT NULL) AS deleted
+    FROM events
+    WHERE id = ANY(${eventIds}::uuid[])
+    ORDER BY id
+    FOR SHARE
+  `;
+  const blocked = rows.find((r) => r.status === 'cancelled' || r.deleted);
+  if (blocked || rows.length < eventIds.length) {
+    throw new FulfillmentError('event_cancelled', 'Etkinlik iptal edildi; bilet oluşturulmadı');
+  }
+}
+
 async function issueTickets(
   tx: Tx,
   params: {
@@ -1207,6 +1227,21 @@ export async function fulfillPaidOrder(params: {
     if (!recoverable) {
       throw new FulfillmentError('order_not_eligible', 'Sipariş ödeme için uygun değil');
     }
+
+    // İptal edilmiş etkinliğe (seans dahil) gelen başarılı ödeme: bilet YOK.
+    // Etkinlik satırları FOR SHARE ile kilitlenir; eşzamanlı bir iptal ya bu
+    // işlemden önce görünür (bilet yok, tahsilat refund_required) ya da bu işlem
+    // bitene kadar bekler (biletler iptal akışının kapsamına girer). Ertelenen
+    // etkinlik (yalnızca tarih değişikliği) normal biletlenir.
+    const groupEventIds = order.cartGroupId
+      ? (
+          await tx.order.findMany({
+            where: { cartGroupId: order.cartGroupId, deletedAt: null },
+            select: { eventId: true }
+          })
+        ).map((o) => o.eventId)
+      : [order.eventId];
+    await assertEventsSellableForPaymentInTx(tx, [...new Set([order.eventId, ...groupEventIds])]);
 
     // GÖREV 02: İptal edilmiş siparişe gelen geç tahsilat. Eskiden aynı
     // kullanıcının aynı etkinlikte başka bir ödenmiş siparişi varsa bu ödeme
