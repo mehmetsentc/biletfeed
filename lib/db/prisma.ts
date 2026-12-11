@@ -10,8 +10,11 @@ import {
 } from '@/lib/db/connection-policy';
 import {
   DatabaseWriteBlockedError,
+  evaluatePreviewDatabaseTarget,
   isAllowedInReadOnlyMode,
-  isDatabaseWriteBlocked
+  isDatabaseWriteBlocked,
+  needsPreviewDatabaseTargetCheck,
+  type PreviewTargetVerdict
 } from '@/lib/runtime/deployment-env';
 
 export function createPrismaClient(
@@ -49,6 +52,30 @@ export function createPrismaClient(
     }
   });
 
+  // Preview hedef doğrulaması (FAZ 7.1): PREVIEW_DB_ISOLATED=true yalnızca beyandır.
+  // İlk yazmadan önce bağlı veritabanının Neon timeline kimliği okunur; production
+  // ise veya okunamıyorsa yazma yok. Olumlu sonuç instance boyunca önbelleğe alınır;
+  // sonda başarısız olursa önbelleğe alınmaz (sonraki yazmada yeniden okunur).
+  let targetVerdict: Promise<PreviewTargetVerdict> | null = null;
+  const verifyPreviewTarget = (): Promise<PreviewTargetVerdict> => {
+    if (!targetVerdict) {
+      targetVerdict = base
+        .$queryRaw<{ timeline: string | null }[]>`SELECT current_setting('neon.timeline_id', true) AS timeline`
+        .then((rows) => {
+          const verdict = evaluatePreviewDatabaseTarget(rows[0]?.timeline, env);
+          if (!verdict.allowed) {
+            console.error('[db] preview_target_blocked', JSON.stringify({ reason: verdict.reason }));
+          }
+          return verdict;
+        })
+        .catch(() => {
+          targetVerdict = null;
+          return { allowed: false, reason: 'probe_failed' };
+        });
+    }
+    return targetVerdict;
+  };
+
   // Preview salt okunur koruması (GÖREV 01.2): Preview production veritabanına
   // bağlıyken hiçbir yazma (model işlemi veya $executeRaw) çalışmaz.
   // Production'da ve yerelde bu uzantı hiç eklenmez.
@@ -64,7 +91,20 @@ export function createPrismaClient(
           }
         }
       })
-    : policy;
+    : needsPreviewDatabaseTargetCheck(env)
+      ? policy.$extends({
+          name: 'preview-target-guard',
+          query: {
+            async $allOperations({ model, operation, args, query }) {
+              if (!isAllowedInReadOnlyMode(operation, isReadOperation)) {
+                const verdict = await verifyPreviewTarget();
+                if (!verdict.allowed) throw new DatabaseWriteBlockedError(model, operation, verdict.reason);
+              }
+              return query(args);
+            }
+          }
+        })
+      : policy;
 
   // `$transaction` başlangıcı (BEGIN) model işlemi değildir; ölü bağlantıda
   // kancaya girmeden düşer. Transaction (ödeme/sipariş/bilet yazması) ASLA
