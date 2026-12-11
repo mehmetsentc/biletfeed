@@ -278,6 +278,87 @@ suite('GÖREV 02 finansal bütünlük (gerçek PostgreSQL)', () => {
     expect(caps.every((c) => c.status === 'fulfilled')).toBe(true);
   }, 30_000);
 
+  // ── Sağlayıcı / sipariş bağı ─────────────────────────────────────
+
+  async function payWith(
+    orderId: string,
+    paymentId: string,
+    over: { provider?: 'iyzico' | 'tosla'; sessionId?: string; currency?: string; amount?: number | null }
+  ) {
+    const { handleVerifiedPayment } = await import('./captures');
+    const order = await admin.order.findUniqueOrThrow({ where: { id: orderId } });
+    return handleVerifiedPayment({
+      provider: over.provider ?? 'iyzico',
+      verified: {
+        orderId,
+        providerPaymentId: paymentId,
+        amount: over.amount === null ? undefined : (over.amount ?? order.total),
+        currency: over.currency ?? 'TRY',
+        ...(over.sessionId ? { sessionId: over.sessionId } : {})
+      }
+    });
+  }
+
+  it('bağ: iyzico siparişine geçerli Tosla callback’i → manual_review, bilet yok, sağlayıcı ezilmez', async () => {
+    const tt = await ticketType(5);
+    const o = await pendingOrder({ ticketTypeId: tt.id, quantity: 1 });
+    const r = await payWith(o.id, `${tag}-tosla-x`, { provider: 'tosla', amount: null });
+    expect(r).toMatchObject({ outcome: 'manual_review', reason: 'binding:provider_mismatch' });
+    const after = await admin.order.findUniqueOrThrow({ where: { id: o.id } });
+    expect(after.paymentProvider).toBe('iyzico');
+    expect(after.status).toBe('pending');
+    expect(after.paymentId).toBeNull();
+    expect(await admin.purchasedTicket.count({ where: { orderId: o.id } })).toBe(0);
+    const cap = await admin.paymentCapture.findFirstOrThrow({ where: { orderId: o.id } });
+    expect(cap).toMatchObject({ provider: 'tosla', status: 'manual_review', reason: 'binding:provider_mismatch' });
+    // Doğrudan fulfillPaidOrder çağrısı da reddedilir (savunma hattı)
+    const { fulfillPaidOrder } = await import('@/lib/services/orders');
+    await expect(
+      fulfillPaidOrder({ orderId: o.id, provider: 'tosla', providerPaymentId: `${tag}-tosla-y` })
+    ).rejects.toMatchObject({ code: 'provider_mismatch' });
+    expect((await admin.order.findUniqueOrThrow({ where: { id: o.id } })).paymentProvider).toBe('iyzico');
+    expect((await admin.ticketType.findUniqueOrThrow({ where: { id: tt.id } })).sold).toBe(0);
+  }, 30_000);
+
+  it('bağ: başka ödeme oturumunun callback’i → manual_review, bilet yok', async () => {
+    const tt = await ticketType(5);
+    const o = await pendingOrder({ ticketTypeId: tt.id, quantity: 1 });
+    const r = await payWith(o.id, `${tag}-sess-x`, { sessionId: 'tok-baska-oturum' });
+    expect(r).toMatchObject({ outcome: 'manual_review', reason: 'binding:session_mismatch' });
+    expect(await admin.purchasedTicket.count({ where: { orderId: o.id } })).toBe(0);
+    expect((await admin.order.findUniqueOrThrow({ where: { id: o.id } })).status).toBe('pending');
+    // Doğru oturum → normal biletlenir
+    const ok = await payWith(o.id, `${tag}-sess-ok`, { sessionId: o.paymentSessionId! });
+    expect(ok.outcome).toBe('fulfilled');
+  }, 30_000);
+
+  it('bağ: yanlış para birimi (tutar olmasa bile) → manual_review, bilet yok', async () => {
+    const tt = await ticketType(5);
+    const a = await pendingOrder({ ticketTypeId: tt.id, quantity: 1 });
+    const b = await pendingOrder({ ticketTypeId: tt.id, quantity: 1 });
+    const ra = await payWith(a.id, `${tag}-usd-a`, { currency: 'USD' });
+    const rb = await payWith(b.id, `${tag}-usd-b`, { currency: 'USD', amount: null });
+    for (const [r, o] of [[ra, a], [rb, b]] as const) {
+      expect(r).toMatchObject({ outcome: 'manual_review', reason: 'binding:currency_mismatch' });
+      expect(await admin.purchasedTicket.count({ where: { orderId: o.id } })).toBe(0);
+      expect((await admin.paymentCapture.findFirstOrThrow({ where: { orderId: o.id } })).status).toBe('manual_review');
+    }
+    const { verifyOrderPaymentAmount } = await import('./verify-order-payment');
+    expect(await verifyOrderPaymentAmount({ orderId: b.id, currency: 'USD', provider: 'iyzico' })).toMatchObject({ ok: false });
+  }, 30_000);
+
+  it('bağ: sepet grubunda farklı oturuma ait kardeş → manual_review, hiçbir kardeş biletlenmez', async () => {
+    const tt = await ticketType(5);
+    const a = await pendingOrder({ ticketTypeId: tt.id, quantity: 1 });
+    const b = await pendingOrder({ ticketTypeId: tt.id, quantity: 1 });
+    const group = crypto.randomUUID();
+    await admin.order.update({ where: { id: a.id }, data: { cartGroupId: group } });
+    await admin.order.update({ where: { id: b.id }, data: { cartGroupId: group } });
+    const r = await payWith(a.id, `${tag}-cart-x`, { amount: 200 });
+    expect(r).toMatchObject({ outcome: 'manual_review', reason: 'binding:cart_group_mismatch' });
+    expect(await admin.purchasedTicket.count({ where: { orderId: { in: [a.id, b.id] } } })).toBe(0);
+  }, 30_000);
+
   // ── İade ─────────────────────────────────────────────────────────
 
   it('başarılı iade: sipariş refunded, biletler REFUNDED, stok geri, denetim logu', async () => {

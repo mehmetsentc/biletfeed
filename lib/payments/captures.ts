@@ -160,6 +160,89 @@ async function transitionCapture(
   return res.count > 0;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Tosla 20 karakterli kısaltılmış sipariş kimliği gönderebilir (echo yoksa).
+ * Tam UUID'ye çözülür; çözülemezse olduğu gibi döner (çağıran UUID kontrolü yapar).
+ */
+async function resolvePaymentOrderId(orderId: string): Promise<string> {
+  if (UUID_RE.test(orderId) || orderId.length > 32) return orderId;
+  const prefix = orderId.toLowerCase().replace(/[^0-9a-f]/g, '').slice(0, 32);
+  if (!prefix) return orderId;
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT id FROM orders
+    WHERE REPLACE(id::text, '-', '') ILIKE ${prefix + '%'}
+      AND deleted_at IS NULL
+    LIMIT 2
+  `;
+  // Belirsiz önek (birden fazla eşleşme) çözülmez
+  return rows.length === 1 ? rows[0]!.id : orderId;
+}
+
+export type PaymentBindingFailure =
+  | 'order_not_found'
+  | 'provider_mismatch'
+  | 'session_mismatch'
+  | 'currency_mismatch'
+  | 'cart_group_mismatch'
+  | 'payment_id_conflict';
+
+/**
+ * Callback ↔ sipariş bağı: tahsilat yalnızca siparişin kendi ödeme oturumuna
+ * aitse biletlenir. Geçerli imzalı bir Tosla callback'i bir iyzico siparişini
+ * tamamlayamaz; başka oturumun / para biriminin / sepet grubunun ödemesi kabul
+ * edilmez; PSP ödeme kimliği başka bir siparişe bağlıysa ikinci sipariş biletlenmez.
+ */
+export async function checkPaymentBinding(params: {
+  provider: PaymentProviderName;
+  orderId: string;
+  providerPaymentId: string;
+  sessionId?: string;
+  currency?: string;
+}): Promise<{ ok: true } | { ok: false; reason: PaymentBindingFailure }> {
+  if (!UUID_RE.test(params.orderId)) return { ok: false, reason: 'order_not_found' };
+  const order = await prisma.order.findFirst({
+    where: { id: params.orderId, deletedAt: null },
+    select: { id: true, paymentProvider: true, paymentSessionId: true, cartGroupId: true }
+  });
+  if (!order) return { ok: false, reason: 'order_not_found' };
+  if (order.paymentProvider !== params.provider) return { ok: false, reason: 'provider_mismatch' };
+  if (params.currency && params.currency !== 'TRY') return { ok: false, reason: 'currency_mismatch' };
+  if (params.sessionId && order.paymentSessionId && params.sessionId !== order.paymentSessionId) {
+    return { ok: false, reason: 'session_mismatch' };
+  }
+  if (order.cartGroupId) {
+    // Sepet grubu tek ödemedir: tüm kardeşler aynı sağlayıcı ve aynı oturumda olmalı
+    const siblings = await prisma.order.findMany({
+      where: { cartGroupId: order.cartGroupId, deletedAt: null },
+      select: { paymentProvider: true, paymentSessionId: true }
+    });
+    const mismatch = siblings.some(
+      (s) =>
+        s.paymentProvider !== order.paymentProvider ||
+        (s.paymentSessionId ?? null) !== (order.paymentSessionId ?? null)
+    );
+    if (mismatch) return { ok: false, reason: 'cart_group_mismatch' };
+  }
+  if (params.providerPaymentId) {
+    const other = await prisma.order.findFirst({
+      where: {
+        paymentId: params.providerPaymentId,
+        paymentProvider: params.provider,
+        id: { not: order.id },
+        status: { in: ['paid', 'refunded'] },
+        deletedAt: null
+      },
+      select: { id: true, cartGroupId: true }
+    });
+    if (other && !(order.cartGroupId && other.cartGroupId === order.cartGroupId)) {
+      return { ok: false, reason: 'payment_id_conflict' };
+    }
+  }
+  return { ok: true };
+}
+
 /**
  * PSP tarafından doğrulanmış "paid" sonucunu işler. Hata fırlatmaz; sonucu döner.
  * (DB tamamen erişilemezse recordCapture hatası yukarı çıkar — çağıran 5xx/yönlendirme
@@ -170,13 +253,49 @@ export async function handleVerifiedPayment(params: {
   verified: Pick<
     PaymentVerifyResult,
     'orderId' | 'providerPaymentId' | 'amount' | 'currency'
-  > & Partial<Pick<PaymentVerifyResult, 'items' | 'fraudStatus' | 'signatureValid'>>;
+  > & Partial<Pick<PaymentVerifyResult, 'items' | 'fraudStatus' | 'signatureValid' | 'sessionId'>>;
   source?: 'callback' | 'reconciliation';
 }): Promise<CaptureOutcome> {
   await ensureDbConnection();
-  const { provider, verified } = params;
+  const { provider } = params;
+  const verified = { ...params.verified, orderId: await resolvePaymentOrderId(params.verified.orderId) };
   const source = params.source ?? 'callback';
   const meta = captureMetadata(verified);
+
+  /**
+   * İnceleme kaydı: sipariş varsa tahsilat manual_review olarak saklanır (para
+   * sahipsiz kalmaz), bilet üretilmez, sipariş alanları (sağlayıcı, ödeme
+   * kimliği, durum) değiştirilmez. Var olan açık (captured) satır da incelemeye alınır.
+   */
+  async function recordForReview(reason: string): Promise<CaptureOutcome> {
+    const exists = UUID_RE.test(verified.orderId)
+      ? await prisma.order.count({ where: { id: verified.orderId } })
+      : 0;
+    let captureId: string | null = null;
+    if (exists > 0) {
+      const cap = await recordCapture({
+        orderId: verified.orderId,
+        provider,
+        providerPaymentId: verified.providerPaymentId,
+        amount: verified.amount,
+        currency: verified.currency,
+        items: verified.items,
+        metadata: meta,
+        source,
+        status: 'manual_review',
+        reason
+      });
+      captureId = cap.id;
+      if (cap.orderId !== verified.orderId) {
+        await flagPaymentIdConflict(cap.id, verified.orderId, provider);
+        captureId = null;
+      } else if (cap.status === 'captured') {
+        await transitionCapture(cap.id, 'manual_review', { reason });
+      }
+    }
+    logPaymentAudit('capture_manual_review', { provider, orderId: verified.orderId, reason });
+    return { outcome: 'manual_review', orderId: verified.orderId, captureId, reason };
+  }
 
   // İmza `enforce` modunda tutmuyorsa: tahsilat saklanır, bilet üretilmez.
   if (verified.signatureValid === false && iyzicoSignatureMode() === 'enforce') {
@@ -199,6 +318,17 @@ export async function handleVerifiedPayment(params: {
     }
     logPaymentAudit('capture_manual_review', { provider, orderId: verified.orderId, reason: 'signature_mismatch' });
     return { outcome: 'manual_review', orderId: verified.orderId, captureId, reason: 'signature_mismatch' };
+  }
+
+  const binding = await checkPaymentBinding({
+    provider,
+    orderId: verified.orderId,
+    providerPaymentId: verified.providerPaymentId,
+    sessionId: verified.sessionId,
+    currency: verified.currency
+  });
+  if (!binding.ok) {
+    return recordForReview(`binding:${binding.reason}`);
   }
 
   const amountCheck = await verifyOrderPaymentAmount({

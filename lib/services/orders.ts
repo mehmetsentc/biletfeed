@@ -1020,6 +1020,12 @@ async function fulfillCartGroupSiblingsInTx(
       sibling.status === 'pending' ||
       (sibling.status === 'cancelled' && sibling.purchasedTickets.length === 0);
     if (!recoverable) continue;
+    if (sibling.paymentProvider !== params.provider) {
+      throw new FulfillmentError(
+        'provider_mismatch',
+        'Sepet siparişinin ödeme sağlayıcısı uyuşmuyor'
+      );
+    }
 
     let ticketCount = sibling.purchasedTickets.length;
     if (ticketCount === 0) {
@@ -1054,7 +1060,7 @@ async function fulfillCartGroupSiblingsInTx(
       where: { id: sibling.id },
       data: {
         status: 'paid',
-        paymentProvider: params.provider,
+        // paymentProvider ezilmez: siparişin ödeme sağlayıcısı checkout'ta belirlenir
         paymentId: params.providerPaymentId,
         paidAt: new Date(),
         expiresAt: null
@@ -1127,6 +1133,21 @@ export async function fulfillPaidOrder(params: {
         },
         include: { purchasedTickets: true }
       });
+      if (byPayment && byPayment.id !== resolvedOrderId) {
+        // Ödeme kimliği başka bir siparişe bağlı: yalnızca aynı sepet grubundaysa
+        // (tek ödeme, çok sipariş) aynı tahsilat sayılır; aksi hâlde bu tahsilat
+        // o siparişe iliştirilmez, incelemeye düşer.
+        const self = await tx.order.findFirst({
+          where: { id: resolvedOrderId, deletedAt: null },
+          select: { cartGroupId: true }
+        });
+        if (!self?.cartGroupId || self.cartGroupId !== byPayment.cartGroupId) {
+          throw new FulfillmentError(
+            'payment_id_conflict',
+            'Ödeme kimliği başka bir siparişe bağlı'
+          );
+        }
+      }
       if (byPayment) {
         if (byPayment.cartGroupId) {
           await fulfillCartGroupSiblingsInTx(tx, {
@@ -1149,6 +1170,15 @@ export async function fulfillPaidOrder(params: {
       include: { items: true, purchasedTickets: true }
     });
     if (!order) throw new FulfillmentError('order_not_found', 'Sipariş bulunamadı');
+
+    // Callback sağlayıcısı siparişin ödeme sağlayıcısı olmalı: geçerli bir Tosla
+    // callback'i iyzico siparişini tamamlayamaz (sağlayıcı alanı da ezilmez).
+    if (order.paymentProvider !== params.provider) {
+      throw new FulfillmentError(
+        'provider_mismatch',
+        'Ödeme sağlayıcısı siparişle uyuşmuyor'
+      );
+    }
 
     if (order.status === 'paid') {
       // Aynı sipariş farklı bir ödeme kimliğiyle ikinci kez tahsil edildiyse bu
@@ -1232,7 +1262,7 @@ export async function fulfillPaidOrder(params: {
       where: { id: order.id },
       data: {
         status: 'paid',
-        paymentProvider: params.provider,
+        // paymentProvider ezilmez (yukarıda callback sağlayıcısıyla eşleştiği doğrulandı)
         paymentId: params.providerPaymentId,
         paidAt: new Date(),
         // Callback gelene kadar süre dolmuş olabilir — ödeme alındıysa iptal etme
