@@ -17,7 +17,11 @@ export type PayoutReviewReason =
   | 'legacy_tosla'
   | 'test_amount'
   | 'no_active_invoice'
-  | 'paid_without_reference';
+  | 'paid_without_reference'
+  /** Kısmi/tam iade sonrası hakediş düzeltmesi inceleme bekliyor (otomatik düşülmez) */
+  | 'refund_adjustment_pending'
+  /** Ödenmiş hakedişe iade düştü: otomatik geri alma / tahsilat YOK, admin kararı */
+  | 'paid_payout_refund_adjustment';
 
 export interface PayoutReviewInput {
   payoutStatus: string;
@@ -26,6 +30,8 @@ export interface PayoutReviewInput {
   grossAmount: number;
   paymentRef: string | null | undefined;
   invoices: ReadonlyArray<{ status: string; type: string }>;
+  /** Hakedişte incelenmemiş iade düzeltmesi var (metadata.refundAdjustments) */
+  refundAdjustmentPending?: boolean;
 }
 
 export interface PayoutReview {
@@ -43,6 +49,11 @@ export function classifyPayout(input: PayoutReviewInput): PayoutReview {
   const reasons: PayoutReviewReason[] = [];
 
   if (input.payoutStatus === 'paid') {
+    if (input.refundAdjustmentPending) {
+      const r: PayoutReviewReason[] = ['paid_payout_refund_adjustment'];
+      if (!input.paymentRef?.trim()) r.unshift('paid_without_reference');
+      return { category: 'needs_review', reasons: r };
+    }
     if (input.paymentRef?.trim()) return { category: 'verified_paid', reasons };
     return { category: 'needs_review', reasons: ['paid_without_reference'] };
   }
@@ -59,6 +70,7 @@ export function classifyPayout(input: PayoutReviewInput): PayoutReview {
     (i) => i.status === 'issued' && i.type !== 'credit_note'
   );
   if (!hasActiveInvoice) reasons.push('no_active_invoice');
+  if (input.refundAdjustmentPending) reasons.push('refund_adjustment_pending');
 
   return { category: reasons.length > 0 ? 'needs_review' : 'payable', reasons };
 }
@@ -75,8 +87,20 @@ export const PAYOUT_REVIEW_REASON_LABELS: Record<PayoutReviewReason, string> = {
   legacy_tosla: 'Eski Tosla tahsilatı',
   test_amount: '1 TL test şüphesi',
   no_active_invoice: 'Aktif fatura yok',
-  paid_without_reference: 'Ödendi ama banka referansı yok'
+  paid_without_reference: 'Ödendi ama banka referansı yok',
+  refund_adjustment_pending: 'İade sonrası hakediş düzeltmesi bekliyor',
+  paid_payout_refund_adjustment: 'Ödenmiş hakedişe iade düştü (otomatik geri alma yok)'
 };
+
+/** Hakediş metadata'sında incelenmemiş iade düzeltmesi var mı? */
+export function hasPendingRefundAdjustment(metadata: unknown): boolean {
+  if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) return false;
+  const list = (metadata as Record<string, unknown>).refundAdjustments;
+  return (
+    Array.isArray(list) &&
+    list.some((a) => a && typeof a === 'object' && (a as Record<string, unknown>).status === 'pending_review')
+  );
+}
 
 export interface PayoutReviewTotals {
   count: number;
@@ -123,7 +147,9 @@ export function summarizePayoutReasons(
     'legacy_tosla',
     'test_amount',
     'no_active_invoice',
-    'paid_without_reference'
+    'paid_without_reference',
+    'refund_adjustment_pending',
+    'paid_payout_refund_adjustment'
   ];
   const cents = Object.fromEntries(keys.map((k) => [k, 0])) as Record<PayoutReviewReason, number>;
   const out = Object.fromEntries(keys.map((k) => [k, { count: 0, net: 0 }])) as Record<

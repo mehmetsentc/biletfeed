@@ -222,7 +222,7 @@ suite('LAUNCH 01 ticari kabul (gerçek PostgreSQL)', () => {
     const second = await paidOrder(`${tag}-pay-2`);
     expect((await admin.ticketType.findUniqueOrThrow({ where: { id: ids.ticketType } })).sold).toBe(2);
     const { processOrderRefund } = await import('./order-refund');
-    const r = await processOrderRefund({ orderId: second.order.id, cancelOnly: true, reason: 'kabul testi' });
+    const r = await processOrderRefund({ orderId: second.order.id, cancelOnly: true, reason: 'kabul testi', actorRole: 'admin' });
     expect(r.ok).toBe(true);
     const t = await admin.purchasedTicket.findUniqueOrThrow({ where: { id: second.ticket.id } });
     expect(['CANCELLED', 'REFUNDED']).toContain(t.status);

@@ -17,6 +17,7 @@ import {
 import { logAccountingAudit } from '@/lib/accounting/audit';
 import {
   classifyPayout,
+  hasPendingRefundAdjustment,
   summarizePayoutReasons,
   summarizePayoutReviews
 } from '@/lib/accounting/payout-review';
@@ -271,6 +272,7 @@ function classifyPayoutRow(p: {
   status: string;
   grossAmount: number;
   paymentRef: string | null;
+  metadata?: unknown;
   order: { status: string; paymentProvider: string; invoices: { status: string; type: string }[] };
 }) {
   return classifyPayout({
@@ -279,7 +281,8 @@ function classifyPayoutRow(p: {
     paymentProvider: p.order.paymentProvider,
     grossAmount: p.grossAmount,
     paymentRef: p.paymentRef,
-    invoices: p.order.invoices
+    invoices: p.order.invoices,
+    refundAdjustmentPending: hasPendingRefundAdjustment(p.metadata)
   });
 }
 
@@ -296,6 +299,7 @@ export async function getPayoutReviewSummary() {
       grossAmount: true,
       netAmount: true,
       paymentRef: true,
+      metadata: true,
       order: {
         select: {
           status: true,

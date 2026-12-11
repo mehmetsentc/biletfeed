@@ -555,6 +555,34 @@ export const iyzicoPaymentProvider: PaymentProvider = {
    * yalnızca istek/yanıt eşleştirmesidir; idempotency garantisi belgelenmemiştir.
    * v2 sandbox doğrulamasına kadar kapalıdır (IYZICO_REFUND_V2_VERIFIED).
    */
+  /**
+   * Salt okunur: iyzico raporlamada ödemenin iade/iptal geçmişi temiz mi?
+   * Kart iadesi bayrağından bağımsızdır (banka iadesi öncesi zorunlu kontrol).
+   * Sorgu yapılamazsa / yanıt beklenen yapıda değilse ok=false (fail-closed).
+   */
+  async verifyRefundHistory(input) {
+    if (!this.isConfigured()) {
+      return { ok: false as const, error: 'iyzico yapılandırılmamış; iade geçmişi doğrulanamadı' };
+    }
+    const paymentId = input.paymentId.replace(/^iyzico:/, '').trim();
+    if (!paymentId || !/^\d+$/.test(paymentId)) {
+      return { ok: false as const, error: 'iyzico paymentId geçersiz; iade geçmişi doğrulanamadı' };
+    }
+    try {
+      const client = createClient();
+      const details = await promisifyPaymentDetails(client, {
+        locale: Iyzipay.LOCALE.TR,
+        paymentConversationId: input.orderId
+      });
+      return checkIyzicoProviderRefundHistory(details, {
+        paymentId,
+        paymentTransactionId: input.paymentTransactionId
+      });
+    } catch {
+      return { ok: false as const, error: 'iyzico iade geçmişi sorgulanamadı' };
+    }
+  },
+
   async refundPayment(input) {
     if (!this.isConfigured()) {
       throw new PaymentNotConfiguredError('iyzico');
