@@ -741,13 +741,16 @@ async function checkUnknownRefunds(ctx: Ctx, where: Prisma.PaymentRefundWhereInp
 
 // ── Kilit ──────────────────────────────────────────────────────────
 
+// Kolonlar `timestamp` (saat dilimsiz) ve Prisma onlara UTC yazar (heartbeat).
+// Ham SQL'de `now()` oturum saat dilimine çevrilir; UTC dışı oturumda kilit
+// yanlış "bayat" görünür ve iki çalışma eşzamanlı başlayabilirdi → hep UTC.
 async function acquireLock(provider: string, runId: string): Promise<boolean> {
   const rows = await prisma.$queryRaw<Array<{ run_id: string; prev: string | null }>>`
     INSERT INTO provider_recon_locks (provider, run_id, acquired_at, heartbeat_at)
-    VALUES (${provider}, ${runId}::uuid, now(), now())
+    VALUES (${provider}, ${runId}::uuid, (now() AT TIME ZONE 'UTC'), (now() AT TIME ZONE 'UTC'))
     ON CONFLICT (provider) DO UPDATE
-      SET run_id = EXCLUDED.run_id, acquired_at = now(), heartbeat_at = now()
-      WHERE provider_recon_locks.heartbeat_at < now() - make_interval(secs => ${LOCK_STALE_MS / 1000})
+      SET run_id = EXCLUDED.run_id, acquired_at = (now() AT TIME ZONE 'UTC'), heartbeat_at = (now() AT TIME ZONE 'UTC')
+      WHERE provider_recon_locks.heartbeat_at < (now() AT TIME ZONE 'UTC') - make_interval(secs => ${LOCK_STALE_MS / 1000})
     RETURNING run_id::text AS run_id, NULL::text AS prev`;
   return rows.length === 1 && rows[0].run_id === runId;
 }

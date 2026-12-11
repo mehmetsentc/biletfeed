@@ -486,7 +486,9 @@ suite('GÖREV 02 finansal bütünlük (gerçek PostgreSQL)', () => {
     const rb = await openTicketRefund({ orderId: b.order.id, ticketIds: [tb.id] });
     await admin.paymentRefund.update({ where: { id: ra.id }, data: { status: 'processing' } });
     const old = new Date(Date.now() - 60 * 60e3);
-    await admin.$executeRaw`UPDATE payment_refunds SET updated_at = ${old} WHERE id IN (${ra.id}::uuid, ${rb.id}::uuid)`;
+    // updated_at saat dilimsiz `timestamp`; Prisma UTC yazar. JS Date parametresi
+    // timestamptz gider ve oturum saat dilimine çevrilirdi → açıkça UTC'ye çevir.
+    await admin.$executeRaw`UPDATE payment_refunds SET updated_at = (${old}::timestamptz AT TIME ZONE 'UTC') WHERE id IN (${ra.id}::uuid, ${rb.id}::uuid)`;
     const res = await markStaleRefunds();
     expect(res.unknown).toBeGreaterThanOrEqual(1);
     expect((await admin.paymentRefund.findUniqueOrThrow({ where: { id: ra.id } })).status).toBe('unknown');
