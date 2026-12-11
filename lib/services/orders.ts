@@ -1594,7 +1594,14 @@ export async function expireStalePendingOrders(opts?: {
     where: {
       status: 'pending',
       expiresAt: { lt: now },
-      deletedAt: null
+      deletedAt: null,
+      // PSP durumu belirsiz kalıp admin incelemesine alınmış siparişler otomatik
+      // taranmaz/iptal edilmez (kararı admin verir; bkz. reconciliation.ts)
+      NOT: {
+        paymentCaptures: {
+          some: { providerPaymentId: { startsWith: 'unverified:' }, status: 'manual_review' }
+        }
+      }
     },
     select: { id: true, paymentProvider: true, paymentSessionId: true, expiresAt: true },
     orderBy: { expiresAt: 'asc' },

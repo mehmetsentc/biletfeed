@@ -930,4 +930,114 @@ suite('GÖREV 02 finansal bütünlük (gerçek PostgreSQL)', () => {
     expect((await admin.order.findUniqueOrThrow({ where: { id: o.id } })).status).toBe('pending');
     expect(fake.refundCalls).toHaveLength(0);
   }, 30_000);
+
+  // ── Belirsiz PSP durumu ──────────────────────────────────────────
+
+  /** Test dışı bekleyen siparişler için açık "başarısız" (önceki çalıştırmalardan kalanları temizler) */
+  function retrieveFor(
+    target: string,
+    impl: () => Promise<PaymentVerifyResult | null>,
+    calls: string[] = []
+  ) {
+    return async (order: { id: string; paymentSessionId: string | null }) => {
+      calls.push(order.id);
+      if (order.id === target) return impl();
+      return { valid: true, orderId: order.id, providerPaymentId: '', status: 'failed' as const };
+    };
+  }
+
+  it('belirsiz PSP durumu (null / sonuçlanmamış / farklı sipariş) başarısız sayılmaz: sipariş iptal edilmez', async () => {
+    const { __setReconciliationProviderResolverForTests, runPaymentReconciliation } = await import('./reconciliation');
+    const tt = await ticketType(5);
+    const o = await pendingOrder({ ticketTypeId: tt.id, quantity: 1 });
+    await admin.order.update({ where: { id: o.id }, data: { expiresAt: new Date(Date.now() - 60e3) } });
+    const answers: Array<() => Promise<PaymentVerifyResult | null>> = [
+      async () => null,
+      async () => ({ valid: false, orderId: o.id, providerPaymentId: '', status: 'failed' }),
+      async () => ({ valid: true, orderId: crypto.randomUUID(), providerPaymentId: `${tag}-other`, status: 'paid', amount: 100, currency: 'TRY' })
+    ];
+    for (const answer of answers) {
+      const fake = fakeProvider({ retrieve: retrieveFor(o.id, answer) });
+      __setReconciliationProviderResolverForTests(() => fake.provider);
+      const report = await runPaymentReconciliation();
+      expect(report.unknownStatus).toBeGreaterThanOrEqual(1);
+      expect(report.unknownEscalated).toBe(0);
+      expect((await admin.order.findUniqueOrThrow({ where: { id: o.id } })).status).toBe('pending');
+      expect(await admin.paymentCapture.count({ where: { orderId: o.id } })).toBe(0);
+    }
+    // Sorgulama yeteneği olmayan / çözümlenemeyen sağlayıcı da belirsizdir
+    __setReconciliationProviderResolverForTests(() => fakeProvider({}).provider);
+    await runPaymentReconciliation();
+    __setReconciliationProviderResolverForTests(() => { throw new Error('not configured'); });
+    await runPaymentReconciliation();
+    expect((await admin.order.findUniqueOrThrow({ where: { id: o.id } })).status).toBe('pending');
+    // PSP'nin AÇIK başarısız sonucu → iptal
+    const fake = fakeProvider({
+      retrieve: retrieveFor(o.id, async () => ({ valid: true, orderId: o.id, providerPaymentId: '', status: 'failed' }))
+    });
+    __setReconciliationProviderResolverForTests(() => fake.provider);
+    await runPaymentReconciliation();
+    expect((await admin.order.findUniqueOrThrow({ where: { id: o.id } })).status).toBe('cancelled');
+  }, 30_000);
+
+  it('48 saat sonra hâlâ belirsiz: manual_review işareti, sipariş iptal edilmez, görünür kalır; geç ödeme işareti kapatır', async () => {
+    const { __setReconciliationProviderResolverForTests, runPaymentReconciliation } = await import('./reconciliation');
+    const tt = await ticketType(5);
+    const o = await pendingOrder({ ticketTypeId: tt.id, quantity: 1 });
+    await admin.order.update({ where: { id: o.id }, data: { expiresAt: new Date(Date.now() - 49 * 3600e3) } });
+    const calls: string[] = [];
+    const fake = fakeProvider({ retrieve: retrieveFor(o.id, async () => { throw new Error('ETIMEDOUT'); }, calls) });
+    __setReconciliationProviderResolverForTests(() => fake.provider);
+
+    const r1 = await runPaymentReconciliation();
+    expect(r1.unknownEscalated).toBeGreaterThanOrEqual(1);
+    const order1 = await admin.order.findUniqueOrThrow({ where: { id: o.id } });
+    expect(order1.status).toBe('pending');
+    const marker = await admin.paymentCapture.findFirstOrThrow({ where: { orderId: o.id } });
+    expect(marker).toMatchObject({
+      providerPaymentId: `unverified:${o.id}`,
+      status: 'manual_review',
+      reason: 'psp_status_unknown',
+      source: 'reconciliation',
+      amountMinor: null
+    });
+    expect((marker.metadata as Record<string, unknown>).unverifiedPayment).toBe(true);
+    // Admin kuyruğunda görünür (manual_review)
+    expect(await admin.paymentCapture.count({ where: { status: 'manual_review', orderId: o.id } })).toBe(1);
+
+    // Sonraki tur: tekrar sorgulanmaz, ikinci işaret yazılmaz, sipariş hâlâ bekler
+    const before = calls.filter((id) => id === o.id).length;
+    await runPaymentReconciliation();
+    expect(calls.filter((id) => id === o.id).length).toBe(before);
+    expect(await admin.paymentCapture.count({ where: { orderId: o.id } })).toBe(1);
+    expect((await admin.order.findUniqueOrThrow({ where: { id: o.id } })).status).toBe('pending');
+    expect(fake.refundCalls).toHaveLength(0);
+
+    // Geç gelen gerçek ödeme normal işlenir, işaret kendiliğinden kapanır
+    const r = await pay(o.id, `${tag}-late-real`);
+    expect(r.outcome).toBe('fulfilled');
+    expect((await admin.paymentCapture.findUniqueOrThrow({ where: { id: marker.id } })).status).toBe('resolved');
+  }, 30_000);
+
+  it('belirsiz durum işareti iade edilemez (PSP çağrılmaz); admin kapatınca sipariş iptal edilir', async () => {
+    const { __setReconciliationProviderResolverForTests, runPaymentReconciliation } = await import('./reconciliation');
+    const { __setRefundProviderResolverForTests, refundCapture } = await import('./refunds');
+    const { resolveCaptureManually } = await import('@/lib/services/admin-finance');
+    const tt = await ticketType(5);
+    const o = await pendingOrder({ ticketTypeId: tt.id, quantity: 1 });
+    await admin.order.update({ where: { id: o.id }, data: { expiresAt: new Date(Date.now() - 49 * 3600e3) } });
+    const fake = fakeProvider({ retrieve: retrieveFor(o.id, async () => null) });
+    __setReconciliationProviderResolverForTests(() => fake.provider);
+    __setRefundProviderResolverForTests(() => fake.provider);
+    await runPaymentReconciliation();
+    const marker = await admin.paymentCapture.findFirstOrThrow({ where: { orderId: o.id } });
+    vi.stubEnv('CAPTURE_REFUND_ENABLED', 'true');
+    await expect(
+      refundCapture({ captureId: marker.id, actorId: base.user, actorRole: 'admin', allowManualReview: true })
+    ).rejects.toMatchObject({ code: 'capture_unverified' });
+    expect(fake.refundCalls).toHaveLength(0);
+    await resolveCaptureManually({ captureId: marker.id, note: 'PSP panelinde ödeme yok', actorId: base.user });
+    expect((await admin.order.findUniqueOrThrow({ where: { id: o.id } })).status).toBe('cancelled');
+    expect((await admin.paymentCapture.findUniqueOrThrow({ where: { id: marker.id } })).status).toBe('resolved');
+  }, 30_000);
 });

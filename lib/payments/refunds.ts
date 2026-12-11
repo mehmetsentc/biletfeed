@@ -788,6 +788,10 @@ export async function openCaptureRefund(params: {
     if (!allowed) {
       throw new RefundRejectedError('capture_not_refundable', `Tahsilat durumu: ${capture.status}`);
     }
+    if (capture.providerPaymentId.startsWith('unverified:')) {
+      // Mutabakatın belirsiz-durum işareti: PSP'de doğrulanmış ödeme yok, iade gönderilmez
+      throw new RefundRejectedError('capture_unverified', 'Doğrulanmamış ödeme işareti iade edilemez');
+    }
     if (capture.currency !== 'TRY') {
       throw new RefundRejectedError('currency_unsupported', `Para birimi ${capture.currency}`);
     }

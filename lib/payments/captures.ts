@@ -32,6 +32,17 @@ import type { PaymentCaptureStatus, Prisma } from '@prisma/client';
 /** Geçici hatada otomatik yeniden deneme sınırı (sonra refund_required) */
 export const MAX_FULFILLMENT_ATTEMPTS = 5;
 
+/**
+ * Belirsiz PSP durumu için admin incelemesi işaret satırı (mutabakat, 48 sa).
+ * Gerçek bir tahsilat DEĞİLDİR: iade edilemez (refunds.ts), bilet üretmez.
+ */
+export const UNVERIFIED_PAYMENT_PREFIX = 'unverified:';
+export const UNKNOWN_STATUS_REVIEW_REASON = 'psp_status_unknown';
+
+export function isUnverifiedPaymentMarker(providerPaymentId: string): boolean {
+  return providerPaymentId.startsWith(UNVERIFIED_PAYMENT_PREFIX);
+}
+
 export type CaptureOutcome =
   | { outcome: 'fulfilled'; orderId: string; ticketCount: number; alreadyFulfilled: boolean; captureId: string }
   | { outcome: 'refund_required'; orderId: string; captureId: string; reason: string }
@@ -297,6 +308,11 @@ export async function handleVerifiedPayment(params: {
     return { outcome: 'manual_review', orderId: verified.orderId, captureId, reason };
   }
 
+  // İşaret satırı kimliği gerçek PSP ödeme kimliği olarak kabul edilmez
+  if (isUnverifiedPaymentMarker(verified.providerPaymentId)) {
+    return { outcome: 'manual_review', orderId: verified.orderId, captureId: null, reason: 'unverified_marker' };
+  }
+
   // İmza `enforce` modunda tutmuyorsa: tahsilat saklanır, bilet üretilmez.
   if (verified.signatureValid === false && iyzicoSignatureMode() === 'enforce') {
     const exists = await prisma.order.count({ where: { id: verified.orderId } });
@@ -421,6 +437,22 @@ export async function handleVerifiedPayment(params: {
           }
         : {})
     });
+    // Belirsiz durum işareti (varsa) gerçek tahsilatla kapanır
+    await prisma.paymentCapture
+      .updateMany({
+        where: {
+          orderId: verified.orderId,
+          providerPaymentId: { startsWith: UNVERIFIED_PAYMENT_PREFIX },
+          status: 'manual_review'
+        },
+        data: {
+          status: 'resolved',
+          resolvedAt: new Date(),
+          resolvedBy: 'system',
+          resolutionNote: `PSP ödemesi doğrulandı ve biletlendi (tahsilat ${capture.id})`
+        }
+      })
+      .catch(() => {});
     logPaymentAudit('callback_fulfilled', {
       provider,
       orderId: result.orderId,

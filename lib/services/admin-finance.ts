@@ -172,6 +172,20 @@ export async function resolveCaptureManually(params: {
     }
   });
   if (res.count === 0) throw new RefundRejectedError('capture_not_resolvable', 'Tahsilat bu durumda kapatılamaz');
+  // Belirsiz PSP durumu işareti admin kararıyla kapatıldı: bekleyen sipariş iptal
+  // edilir, stok/kupon rezervasyonu bırakılır (para hareketi yok). Geç gelen gerçek
+  // ödeme yine tahsilat akışıyla işlenir (iptal edilmiş sipariş kurtarma yolu).
+  const marker = await prisma.paymentCapture.findUnique({
+    where: { id: params.captureId },
+    select: { orderId: true, provider: true, providerPaymentId: true }
+  });
+  if (marker?.providerPaymentId.startsWith('unverified:')) {
+    const { failPendingOrder } = await import('@/lib/services/orders');
+    await failPendingOrder({
+      orderId: marker.orderId,
+      provider: marker.provider as PaymentProviderName
+    });
+  }
   const { logAccountingAudit } = await import('@/lib/accounting/audit');
   await logAccountingAudit({
     action: 'capture.manual_resolved',
