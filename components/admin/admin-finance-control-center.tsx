@@ -6,6 +6,7 @@
  * yanıtından gelir. Yalnızca gerçek veri; kişisel veri yok.
  */
 import { useState } from 'react';
+import { SAFE_FORM_PROPS } from '@/lib/forms/safe-form';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 
@@ -217,6 +218,7 @@ export function FinanceControlCenter(props: {
       </div>
 
       <form
+        {...SAFE_FORM_PROPS}
         className="grid grid-cols-2 gap-2 md:grid-cols-5"
         onSubmit={(e) => {
           e.preventDefault();

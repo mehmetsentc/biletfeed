@@ -252,7 +252,7 @@ suite('misafir checkout hesap izolasyonu (gerçek PostgreSQL)', () => {
     expect(createCheckoutSession).not.toHaveBeenCalled();
   }, 30_000);
 
-  it('gerçek yeni misafir: ücretli checkout başarılı, misafir gölge kullanıcı ve kendi profili oluşur', async () => {
+  it('gerçek yeni misafir: ücretli checkout başarılı, misafir gölge kullanıcı oluşur, fatura bilgisi siparişte (profil yazılmaz)', async () => {
     lockOpen();
     const { createCheckout } = await import('./orders');
     const guestEmail = `${tag}-misafir@example.test`;
@@ -277,7 +277,11 @@ suite('misafir checkout hesap izolasyonu (gerçek PostgreSQL)', () => {
     expect(order.user.email).toBe(guestEmail);
     expect(order.user.firebaseUid.startsWith('guest-')).toBe(true);
     expect(order.userId).not.toBe(ids.registered);
-    expect(order.user.billingProfile?.billingAddress).toBe(OWN_BILLING.billingAddress);
+    // Sipariş bazlı snapshot (rc/order-billing-snapshot): fatura bilgisi siparişte;
+    // misafir gölge kullanıcının profili yazılmaz.
+    const fresh = await admin.order.findUniqueOrThrow({ where: { id: result.orderId }, select: { billingSnapshot: true } });
+    expect((fresh.billingSnapshot as { billingAddress?: string } | null)?.billingAddress).toBe(OWN_BILLING.billingAddress);
+    expect(order.user.billingProfile).toBeNull();
     expect(await snapshot(ids.registered)).toEqual(registeredBefore);
   }, 30_000);
 

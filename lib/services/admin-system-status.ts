@@ -64,7 +64,8 @@ export const CRON_JOBS: Array<{ path: string; schedule: string; label: string }>
   { path: '/api/cron/expire-orders', schedule: '*/15 * * * *', label: 'Süresi dolan siparişler' },
   { path: '/api/cron/event-reminders-2h', schedule: '5 * * * *', label: '2 saat kala hatırlatma' },
   { path: '/api/cron/gate-open-reminders', schedule: '*/10 * * * *', label: 'Kapı açılış hatırlatma' },
-  { path: '/api/cron/feed-discovery', schedule: '0 4 * * *', label: 'Feed keşfi' }
+  { path: '/api/cron/feed-discovery', schedule: '0 4 * * *', label: 'Feed keşfi' },
+  { path: '/api/cron/provider-reconciliation', schedule: '40 3 * * *', label: 'Sağlayıcı mutabakatı (varsayılan kapalı)' }
 ];
 
 function iyzicoMode(env: Env): 'sandbox' | 'live' | 'unknown' {
