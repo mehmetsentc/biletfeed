@@ -11,7 +11,7 @@
 - **Satıcı her zaman platformdur**: tüm bilet bedeli (`order.total`, KDV dahil) BiletFeed'in tüzel kişiliği **KSD ORGANİZASYON SAN. VE TİC. LTD. ŞTİ. (VKN 5901381024)** adına alıcıya faturalanır (`lib/config/company.ts:4-21`, `lib/accounting/invoice.ts:191-198`). Organizatöre ayrıca **komisyon faturası kesilmez**, organizatörden de platforma fatura alınmaz; organizatör yalnızca bir `OrganizerPayout` (hakediş) kaydı ile netini alır.
 - Ödeme sonrası tek giriş noktası: `processOrderAccounting(orderId)` (`lib/accounting/fulfillment.ts:17`). Sıra: iç fatura → e-belge gönderimi → mutabakat → hakediş → gelir erteleme → e-posta.
 - Belge tipi: 10 haneli VKN → `e_fatura`, diğer her şey → `e_arsiv` (nihai tüketici, GİB'e `11111111111`) (`lib/accounting/invoice.ts:39-44`, `lib/accounting/einvoice/nihai-tuketici.ts:12,34-40`).
-- e-belge kanalı `EINVOICE_PROVIDER` ile seçilir: `parasut` (önerilen canlı), `gib` (GİB e-Arşiv Portal, SMS imzalı), `gib-efatura` / BiletFeed e-Fatura iskeleti, `http`, `mock` (**varsayılan!**), `none` (`lib/accounting/einvoice/config.ts:80-115`). Production'da tanımsız → mock; mock belgeler UI/e-postada "Mali belge değil (test)" olarak gösterilir (§0.1.1–0.1.2).
+- e-belge kanalı `EINVOICE_PROVIDER` ile seçilir: `parasut` (önerilen canlı), `gib` (GİB e-Arşiv Portal, SMS imzalı), `gib-efatura` / BiletFeed e-Fatura iskeleti, `http`, `mock`, `none` (`lib/accounting/einvoice/config.ts`). Config varsayılanı `mock`tur ama **`NODE_ENV=production`'da mock yalnızca açıkça `EINVOICE_PROVIDER=mock` ise kullanılır**; tanımsız/geçersiz değerde sağlayıcı `null` döner ve e-belge gönderilmez (`provider.ts` `selectEInvoiceProvider`). Mock belgeler UI/e-postada "Mali belge değil (test)" olarak gösterilir (§0.1.1–0.1.2).
 - **RC (2026-12):** muhasebe kalıcı iş olarak izlenir ve cron yeniden dener; çift kayıt DB'de engellenir; fatura numarası kilitli sayaçla verilir (§0.1).
 - Admin paneli: `/admin/muhasebe` (6 sekme), API'ler `app/api/admin/accounting/**`, izin anahtarı `accounting.manage` / sayfa için `accounting.view` (`lib/auth/admin-permissions.ts:28,159,239`).
 - Para alanları her yerde `Float` (Prisma) — kuruş hassasiyeti `Math.round(x*100)/100` ile sağlanmaya çalışılıyor.
@@ -29,7 +29,8 @@ Kaynak: `lib/accounting/einvoice/config.ts` (`getEInvoiceConfig`), `lib/accounti
 
 | Ayar | Sonuç |
 |---|---|
-| `EINVOICE_PROVIDER` **tanımsız / boş / tanınmayan** | Kod varsayılanı **`mock`** (yerel simülasyon; GİB/Paraşüt'e hiçbir şey gitmez, sonuç `accepted`, `providerRef='mock-…'`, `metadata.einvoice.mock=true`). |
+| `EINVOICE_PROVIDER` **tanımsız / boş / tanınmayan** | `getEInvoiceConfig` değeri `mock`a çevirir, ancak `selectEInvoiceProvider`: **`NODE_ENV=production` ise mock KULLANILMAZ → `null`** (hata logu "production'da mock yok, fatura atlandı"); e-belge `skipped`, fatura yalnızca iç kayıt ("Mali belge değil (iç kayıt)"). `NODE_ENV≠production` (yerel/test) ise mock. |
+| `EINVOICE_PROVIDER=mock` (açıkça) | Her ortamda mock: yerel simülasyon, GİB/Paraşüt'e hiçbir şey gitmez; sonuç `accepted`, `providerRef='mock-…'`, `metadata.einvoice.mock=true` → "Mali belge değil (test)". |
 | `EINVOICE_ENABLED='false'` | Kanal kapalı → `provider='none'`; e-belge `skipped`, fatura yalnızca iç kayıt. |
 | `EINVOICE_ENABLED='true'` veya tanımsız | `provider≠none` ise açık. |
 | `parasut` + eksik `PARASUT_*` | development: mock; `NODE_ENV=production`: `null` → `skipped` (sessiz mock yok). |
@@ -37,7 +38,7 @@ Kaynak: `lib/accounting/einvoice/config.ts` (`getEInvoiceConfig`), `lib/accounti
 | Gerçek kanal (parasut/gib/http) ve `VERCEL_ENV≠production` | `guardLiveInvoicing` → `null` (Preview/yerel ortam gerçek fatura kesmez). Mock bu korumadan etkilenmez. |
 | `EINVOICE_FAIL_SOFT` | Varsayılan `true`: kanal hatası fırlatılmaz, `metadata.einvoice.status='failed'` yazılır. |
 
-**Production durumu (görev özetine göre, bu çalışmada env okunmadı):** production'da `EINVOICE_PROVIDER` tanımlı değil → kanal **`mock`**. Yani production'daki faturalar yasal e-Arşiv/e-Fatura **değildir**; admin ve müşteri bunu aşağıdaki "mali belge niteliği" etiketiyle görür. Gerçek faturalamaya geçmek için `EINVOICE_PROVIDER=parasut` + `PARASUT_*` (Vercel dashboard'dan, kullanıcı onayıyla) gerekir.
+**Production durumu (bu çalışmada env okunmadı):** production'da `EINVOICE_PROVIDER` tanımlı değilse **mock kullanılmaz**: sağlayıcı `null`, e-belge gönderilmez (`skipped`), fatura yalnızca iç kayıttır ve "Mali belge değil (iç kayıt)" olarak gösterilir. Mock yalnızca `EINVOICE_PROVIDER=mock` açıkça ayarlanırsa çalışır (o zaman "Mali belge değil (test)"). Not: `NODE_ENV` Preview'da da `production`dır; gerçek kanallar ayrıca `guardLiveInvoicing` ile yalnızca `VERCEL_ENV=production`'da döner. Her iki durumda da production faturaları yasal e-Arşiv/e-Fatura **değildir**; gerçek faturalama için `EINVOICE_PROVIDER=parasut` + `PARASUT_*` (Vercel dashboard'dan, kullanıcı onayıyla) gerekir.
 
 ### 0.1.2 Mali belge niteliği (mock dürüstlüğü)
 
@@ -52,7 +53,7 @@ Kaynak: `lib/accounting/einvoice/config.ts` (`getEInvoiceConfig`), `lib/accounti
 
 ### 0.1.3 Kalıcı muhasebe işleri (`accounting_jobs`, `lib/accounting/jobs.ts`)
 
-- Ödeme (`fulfillPaidOrder`, `fulfillFreeOrder`; sepet kardeşleri dahil) ve iade (`finalizeSucceeded`, banka iadesine devir) **aynı DB transaction'ı içinde** bir iş satırı açar: `dedupe_key = 'sale:<orderId>' | 'refund:<refundId>'` (tekil). Tahsilat başarısı (`payment_captures`) ile muhasebe başarısı (`accounting_jobs.status`) ayrı ayrı görünür.
+- Ödeme (`fulfillPaidOrder`, `fulfillFreeOrder`; sepet kardeşleri dahil) ve kart iadesi (`finalizeSucceeded`) **aynı DB transaction'ı içinde** bir iş satırı açar. Banka (EFT) iadesine devirde iş **açılmaz**; para gerçekten iade edildiğinde — admin EFT'yi `completed` yaptığında (`bank-refund.ts` → `runRefundAccounting`, iade satırına `resolutionNote='bank_completed:…'`) — açılır ve çalıştırılır. İade satırı olmayan bağımsız EFT talebinde iş yoktur: iade tutarı kadar iade faturası (DB) ve tam iadede ters kayıtlar doğrudan yapılır, e-belgesi admin'den gönderilir. Hakediş düzeltmesi `recordPayoutRefundAdjustment` ile inceleme kuyruğuna yazılır: `dedupe_key = 'sale:<orderId>' | 'refund:<refundId>'` (tekil). Tahsilat başarısı (`payment_captures`) ile muhasebe başarısı (`accounting_jobs.status`) ayrı ayrı görünür.
 - `after()` işi hemen çalıştırmayı dener (`runSaleAccountingNow` / `runRefundAccountingNow`); başarısız olursa iş `failed` + üstel geri çekilme (5 dk·2^(n-1), en fazla 6 sa), 8 denemeden sonra `manual_review`.
 - Adımlar `steps` JSON'unda tek tek işaretlenir (satış: invoice → einvoice → reconciliation → payout → revenue → email; iade: creditNote → creditNoteEinvoice → [tam iadede] cancelOriginal → payoutCancel → revenueReverse → reconciliationRefund). Yeniden denemede tamamlanan adımlar atlanır; iç adımlar DB düzeyinde idempotenttir.
 - **Dış sağlayıcı kuralı:** e-belge gönderimi/iptali öncesi adım `started` yazılır. Sonuç bilinmiyorsa (istisna, zaman aşımı, süreç çökmesi → `started` kalmış) sağlayıcı **asla yeniden çağrılmaz**; iş `manual_review` (`einvoice_unknown…`, `einvoice_result_unknown`). Açık `failed` sonucu da otomatik tekrar gönderilmez (manual_review); admin mevcut "Tekrar gönder" akışını bilinçli kullanır.
@@ -156,7 +157,7 @@ Uygulama kodu ayrıca `SELECT … FROM orders … FOR UPDATE` kilidi + tekil ihl
 ### 1.5 Provider seçim mantığı (karar tablosu)
 
 `getEInvoiceConfig()` (`config.ts:80-115`):
-1. `EINVOICE_PROVIDER` küçük harfe çevrilir; tanınmayan/boş değer → **`mock`** (`:81-90`).
+1. `EINVOICE_PROVIDER` küçük harfe çevrilir; tanınmayan/boş değer → config'te **`mock`** (`:81-90`). **Ancak** `selectEInvoiceProvider` `NODE_ENV=production`'da açıkça `mock` yazılmadıkça mock döndürmez → `null` (§0.1.1).
 2. `enabled = EINVOICE_ENABLED==='true' || (EINVOICE_ENABLED!=='false' && provider!=='none')` (`:92-95`). Kapalıysa `provider='none'`.
 3. `sandbox`: `EINVOICE_SANDBOX` verilmişse `!=='false'`; verilmemişse `provider!=='gib'` (yani `gib` varsayılanı **canlı portal**) (`:105-108`).
 4. `failSoft = EINVOICE_FAIL_SOFT!=='false'` (vars. true) (`:109`).
@@ -168,10 +169,11 @@ Uygulama kodu ayrıca `SELECT … FROM orders … FOR UPDATE` kilidi + tekil ihl
 | `parasut` + tüm PARASUT_* | Paraşüt | Paraşüt (inbox yoksa e-Arşiv'e düşer) |
 | `parasut`, eksik PARASUT_* | dev: mock / **prod: null → skipped** (`:24-33`) | aynı |
 | `gib` / `gib-efatura` + kullanıcı/şifre | GİB e-Arşiv portal | `getEFaturaProvider` → gib-efatura iskeleti (enabled/mock ise) yoksa null |
-| `gib` kullanıcı/şifre yok | **mock (prod dahil!)** (`:40-46`) | aynı mantık |
+| `gib` kullanıcı/şifre yok | dev: mock / **prod: null → skipped** | aynı mantık |
 | `http` + base URL | http köprüsü | http köprüsü |
 | `http` base URL yok | sandbox ise mock, değilse null (`:51-55`) | — |
-| `mock` / tanınmayan / boş | mock | mock |
+| açıkça `mock` | mock | mock |
+| tanınmayan / boş | dev: mock / **prod: null → skipped** | dev: mock / prod: null |
 | `none` veya `EINVOICE_ENABLED=false` | null → `skipped` | null → `failed` "kanal yapılandırılmadı" |
 
 Güvenlik bariyeri: Paraşüt dışında e_fatura asla e-Arşiv portalına gitmez (`submit.ts:150-163`, `providers/gib-earsiv.ts:311-318`).
@@ -454,7 +456,7 @@ Giriş: `lib/services/order-refund.ts:260-283` (`after()` içinde).
 | ACCOUNTING "ERP köprüsü — Metadata + REST API hazır", "Çoklu para birimi altyapısı hazır" | Kodda ERP entegrasyonu yok; fatura/hakediş TRY varsayımlı | Abartılı |
 | ACCOUNTING "Delivery Status Tracker … ileride webhook" | Doğru (webhook yok) | Güncel |
 | INVOICING "e-Arşiv canlı: GİB portal" | Kod var; admin UI artık `providerMode="parasut"` sabit, legacy GİB kayıtları arşivleniyor | Yönelim değişmiş |
-| ACCOUNTING `EINVOICE_PROVIDER` varsayılanı belirtilmemiş | Kod varsayılanı **mock** (`config.ts:81`) | Eksik (kritik) |
+| ACCOUNTING `EINVOICE_PROVIDER` varsayılanı belirtilmemiş | Config varsayılanı mock (`config.ts:81`); production'da açıkça `mock` yazılmadıkça sağlayıcı `null` (`provider.ts`) — §0.1.1 | Eksik |
 
 ---
 
@@ -462,7 +464,7 @@ Giriş: `lib/services/order-refund.ts:260-283` (`after()` içinde).
 
 | # | Risk | Kanıt | Etki |
 |---|---|---|---|
-| R1 | **[RC: kısmen — §0.1.2: mock belgeler "Mali belge değil (test)" olarak etiketlenir; varsayılan hâlâ mock]** **Varsayılan provider `mock`**: env boş/yanlışsa prod'da faturalar "accepted" (mock) görünür; `gib` kullanıcı/şifresi yoksa da prod'da mock döner | `config.ts:81-90`, `provider.ts:37-47,59`, `providers/mock.ts:24-32` | GİB'e hiç gitmemiş fatura "kabul" sanılabilir (Paraşüt dalında bu durum düzeltilmiş: `provider.ts:31-32`). |
+| R1 | **[Giderildi: production'da tanımsız/geçersiz değer mock'a düşmez (`provider.ts`); açık mock belgeler "Mali belge değil (test)" etiketli — §0.1.1–0.1.2]** **Varsayılan provider `mock`** (eski durum): env boş/yanlışsa prod'da faturalar "accepted" (mock) görünür; `gib` kullanıcı/şifresi yoksa da prod'da mock döner | `config.ts:81-90`, `provider.ts:37-47,59`, `providers/mock.ts:24-32` | GİB'e hiç gitmemiş fatura "kabul" sanılabilir (Paraşüt dalında bu durum düzeltilmiş: `provider.ts:31-32`). |
 | R2 | **[RC: giderildi — kısmi iade tutarı kadar, iade başına tek belge]** **Kısmi iade tam tutarlı kredi notu** üretir; ikinci kısmi iade ikinci tam kredi notu | `order-refund.ts:268-273`, `invoice.ts:229-269` (tutar parametresi yok) | Fazla iade faturası / KDV hatası. |
 | R3 | **GET'te yan etki**: Faturalar sekmesi her açılışta `archiveLegacyGibInvoices` en fazla 500 faturayı `status='cancelled'` yapar (mock, failed/rejected, GİB kanalı, hata regex'i) — kanalda iptal yapmadan | `page.tsx:250`, `accounting-admin.ts:125-185`, `legacy-filter.ts:11-45` | Mock/başarısız ama gerçek satışlar KDV raporundan düşer; sessiz veri değişimi. |
 | R4 | **Tam iadede çift ters kayıt**: kredi notu (−tutar, issued) + orijinal `cancelled`. KDV CSV yalnızca `issued` alır → orijinal yok, negatif kredi notu var | `refund.ts:20-34`, `exports.ts:47-51,86-133` | NET KDV olması gerekenden düşük raporlanır; Paraşüt'te hem iade faturası hem e-arşiv iptali. |
