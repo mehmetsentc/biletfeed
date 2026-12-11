@@ -9,10 +9,16 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
 import type { PaymentProvider, PaymentRefundInput, PaymentRefundResult } from '@/lib/payments/types';
+import type { AdminAccessContext, AdminPermission } from '@/lib/auth/admin-permissions';
 
 vi.mock('next/server', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/server')>()),
   after: () => {}
+}));
+// Admin route testi: oturum çerezi yok
+vi.mock('next/headers', () => ({
+  cookies: async () => ({ get: () => undefined, getAll: () => [], has: () => false }),
+  headers: async () => new Headers()
 }));
 
 const url = process.env.DB_INTEGRATION_URL;
@@ -295,5 +301,128 @@ suite('iade bütünlüğü R4–R8 (gerçek PostgreSQL)', () => {
     expect(log.actorRole).toBe('admin');
     expect(log.actorId).toBe(base.user);
     expect(log.after).toMatchObject({ reason: 'Etkinlik alanı değişti, müşteri ile anlaşıldı', ticketIds: [tickets[0].id] });
+  }, 30_000);
+
+  // ── Banka (EFT) iade talebi: aşamalar, atomik geçiş, yetki ──────
+
+  function actor(permissions: AdminPermission[]): AdminAccessContext {
+    return { userId: base.user, role: 'ROLE_ADMIN', isSuperAdmin: false, permissions } as AdminAccessContext;
+  }
+  const FULL: AdminPermission[] = ['orders.refund', 'accounting.manage'];
+  const IBAN = { accountHolder: 'Test Kişi', iban: 'TR330006100519786457841326' };
+
+  /** Kart iadesi kapalı (istek gönderilmedi) → banka talebine devir */
+  async function bankHandoffOrder(quantity = 1, ticketCount?: number) {
+    const { processOrderRefund } = await import('@/lib/services/order-refund');
+    const fake = await useFake({
+      refund: async () => ({ ok: false, outcome: 'failed', errorCode: 'CARD_REFUND_DISABLED', error: 'kapalı' })
+    });
+    const paid = await paidOrder(quantity);
+    const ids = ticketCount ? paid.tickets.slice(0, ticketCount).map((t) => t.id) : undefined;
+    const r = await processOrderRefund({ orderId: paid.order.id, ticketIds: ids, bankDetails: IBAN, actorRole: 'admin', actorId: base.user });
+    return { ...paid, r, fake };
+  }
+
+  it('banka talebi açılması tamamlanmış iade değildir: biletler kapalı, sipariş paid, işlem refunded değil', async () => {
+    const { order, tt, r } = await bankHandoffOrder(2);
+    expect(r.ok).toBe(true);
+    expect(r.bankRefundRequestId).toBeTruthy();
+    const o = await admin.order.findUniqueOrThrow({ where: { id: order.id }, include: { transactions: true } });
+    expect(o.status).toBe('paid');
+    expect(o.transactions.every((t) => t.status !== 'refunded')).toBe(true);
+    expect(await admin.purchasedTicket.count({ where: { orderId: order.id, status: 'REFUNDED' } })).toBe(2);
+    expect(await sold(tt.id)).toBe(0);
+    const bank = await admin.bankRefundRequest.findUniqueOrThrow({ where: { id: r.bankRefundRequestId! } });
+    expect(bank.status).toBe('pending');
+    expect(bank.metadata).toMatchObject({ stage: 'approved', amountMinor: 20000 });
+    // Muhasebe tetiklenmedi
+    expect(await admin.accountingAuditLog.count({ where: { entityId: order.id, action: 'refund.processed' } })).toBe(0);
+  }, 30_000);
+
+  it('banka talebi geçişleri: izin haritası, yetki, EFT referansı; completed sonrası sipariş refunded + muhasebe', async () => {
+    const { transitionBankRefundRequest } = await import('@/lib/services/bank-refund');
+    const { order, r } = await bankHandoffOrder(1);
+    const id = r.bankRefundRequestId!;
+    const code = (p: Promise<unknown>) => p.then(() => null, (e: { code?: string }) => e.code ?? 'OTHER');
+    // approved → completed atlanamaz
+    expect(await code(transitionBankRefundRequest({ id, to: 'completed', actor: actor(FULL), paymentRef: 'EFT-1234' }))).toBe('invalid_transition');
+    // muhasebe yetkisi olmadan "gönderildi" işaretlenemez
+    expect(await code(transitionBankRefundRequest({ id, to: 'sent', actor: actor(['orders.refund']) }))).toBe('forbidden');
+    await transitionBankRefundRequest({ id, to: 'sent', actor: actor(FULL) });
+    // sent → completed EFT referansı ister
+    expect(await code(transitionBankRefundRequest({ id, to: 'completed', actor: actor(FULL) }))).toBe('evidence_required');
+    expect((await admin.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('paid');
+    const done = await transitionBankRefundRequest({ id, to: 'completed', actor: actor(FULL), paymentRef: 'EFT-1234' });
+    expect(done.accountingDone).toBe(true);
+    const bank = await admin.bankRefundRequest.findUniqueOrThrow({ where: { id } });
+    expect(bank.status).toBe('completed');
+    expect(bank.paymentRef).toBe('EFT-1234');
+    expect(bank.metadata).toMatchObject({ stage: 'accounting_done' });
+    const o = await admin.order.findUniqueOrThrow({ where: { id: order.id }, include: { transactions: true } });
+    expect(o.status).toBe('refunded');
+    expect(o.transactions.every((t) => t.status === 'refunded')).toBe(true);
+    expect(await admin.accountingAuditLog.count({ where: { entityId: order.id, action: 'refund.processed' } })).toBe(1);
+    // completed → pending (geri dönüş) yok; accounting_done yalnızca sistem
+    expect(await code(transitionBankRefundRequest({ id, to: 'bank_pending', actor: actor(FULL) }))).toBe('invalid_transition');
+    expect(await code(transitionBankRefundRequest({ id, to: 'accounting_done', actor: actor(FULL) }))).toBe('system_only');
+    expect((await admin.bankRefundRequest.findUniqueOrThrow({ where: { id } })).status).toBe('completed');
+  }, 30_000);
+
+  it('banka talebi eşzamanlı completed: tek geçiş, muhasebe bir kez', async () => {
+    const { transitionBankRefundRequest } = await import('@/lib/services/bank-refund');
+    const { order, r } = await bankHandoffOrder(1);
+    const id = r.bankRefundRequestId!;
+    await transitionBankRefundRequest({ id, to: 'sent', actor: actor(FULL) });
+    const results = await Promise.allSettled(
+      Array.from({ length: 4 }, () => transitionBankRefundRequest({ id, to: 'completed', actor: actor(FULL), paymentRef: 'EFT-9999' }))
+    );
+    expect(results.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+    expect(await admin.accountingAuditLog.count({ where: { entityId: id, action: 'bank_refund.completed' } })).toBe(1);
+    expect(await admin.accountingAuditLog.count({ where: { entityId: order.id, action: 'refund.processed' } })).toBe(1);
+  }, 30_000);
+
+  it('kısmi banka iadesi tamamlanınca sipariş paid kalır (aktif bilet var)', async () => {
+    const { transitionBankRefundRequest } = await import('@/lib/services/bank-refund');
+    const { order, r } = await bankHandoffOrder(2, 1);
+    const id = r.bankRefundRequestId!;
+    await transitionBankRefundRequest({ id, to: 'sent', actor: actor(FULL) });
+    await transitionBankRefundRequest({ id, to: 'completed', actor: actor(FULL), paymentRef: 'EFT-5555' });
+    expect((await admin.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('paid');
+    expect(await admin.purchasedTicket.count({ where: { orderId: order.id, status: 'VALID' } })).toBe(1);
+  }, 30_000);
+
+  it('organizatör iade talebi: yetkisiz inceleme reddedilir; eşzamanlı iki onay tek iade başlatır', async () => {
+    const { createOrganizerRefundRequest, reviewOrganizerRefundRequest } = await import('@/lib/services/bank-refund');
+    const fake = await useFake({
+      refund: async () => {
+        await new Promise((res) => setTimeout(res, 50));
+        return { ok: true, outcome: 'succeeded', providerRefundId: 'x' };
+      }
+    });
+    const { order } = await paidOrder(1);
+    const reqId = await createOrganizerRefundRequest({ orderId: order.id, organizerId: base.organizer, reason: 'müşteri talebi' });
+    await expect(reviewOrganizerRefundRequest({ id: reqId, approve: true, actor: actor(['orders.view']) })).rejects.toThrow(/yetki/);
+    expect((await admin.orderRefundRequest.findUniqueOrThrow({ where: { id: reqId } })).status).toBe('pending');
+    const results = await Promise.allSettled([
+      reviewOrganizerRefundRequest({ id: reqId, approve: true, actor: actor(['orders.refund']) }),
+      reviewOrganizerRefundRequest({ id: reqId, approve: true, actor: actor(['orders.refund']) })
+    ]);
+    expect(results.filter((x) => x.status === 'fulfilled')).toHaveLength(1);
+    expect(fake.refundCalls).toHaveLength(1);
+    expect((await admin.orderRefundRequest.findUniqueOrThrow({ where: { id: reqId } })).status).toBe('completed');
+  }, 30_000);
+
+  it('banka iade ucu: oturumsuz PATCH reddedilir (401/403), durum değişmez', async () => {
+    const { PATCH } = await import('@/app/api/admin/bank-refunds/route');
+    const { NextRequest } = await import('next/server');
+    const { r } = await bankHandoffOrder(1);
+    const req = new NextRequest('https://admin.biletfeed.com/api/admin/bank-refunds', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', origin: 'https://admin.biletfeed.com' },
+      body: JSON.stringify({ id: r.bankRefundRequestId, status: 'completed', paymentRef: 'EFT-1' })
+    });
+    const res = await PATCH(req);
+    expect([401, 403]).toContain(res!.status);
+    expect((await admin.bankRefundRequest.findUniqueOrThrow({ where: { id: r.bankRefundRequestId! } })).status).toBe('pending');
   }, 30_000);
 });

@@ -979,7 +979,8 @@ export async function markStaleRefunds(now = new Date()): Promise<{ unknown: num
  * PSP iadesi kesin başarısız ve İSTEK GÖNDERİLMEDİ/PSP reddetti (veya PSP iade
  * API'si yok) → banka EFT iadesine devret. Para borcu sürdüğü için satır tutarı
  * iade edilebilir tutardan düşülmeye devam eder (errorCode=bank_refund_requested).
- * Biletler iade edilmiş sayılır, stok geri eklenir (önceki banka iadesi davranışı).
+ * Biletler girişe kapanır, stok geri eklenir; sipariş/muhasebe EFT tamamlanana
+ * kadar "iade edildi" sayılmaz.
  */
 export async function handoffToBankRefund(params: {
   refundId: string;
@@ -1007,17 +1008,21 @@ export async function handoffToBankRefund(params: {
         reason: refund.reason,
         requestedBy: params.actorId ?? null,
         status: 'pending',
-        metadata: { provider: refund.provider, partial: params.partial, paymentRefundId: refund.id, amountMinor: refund.amountMinor }
+        // Yetkili admin iade akışından açılır → onaylı; EFT henüz gönderilmedi
+        metadata: {
+          provider: refund.provider,
+          partial: params.partial,
+          paymentRefundId: refund.id,
+          amountMinor: refund.amountMinor,
+          stage: 'approved',
+          history: [{ to: 'approved', at: new Date().toISOString(), by: params.actorId ?? null }]
+        }
       }
     });
+    // Biletler girişe kapalı kalır (REFUNDED) ve stok geri eklenir. Sipariş ve
+    // muhasebe para iadesi tamamlanmış gibi İŞARETLENMEZ: EFT yetkili admin
+    // tarafından `completed` yapılınca (bank-refund.ts) sipariş refunded olur.
     await restoreStock(tx, refund.ticketIds);
-    const remaining = await tx.purchasedTicket.count({
-      where: { orderId: refund.orderId, deletedAt: null, status: { in: ['VALID', 'USED'] } }
-    });
-    if (remaining === 0) {
-      await tx.order.update({ where: { id: refund.orderId }, data: { status: 'refunded' } });
-      await tx.transaction.updateMany({ where: { orderId: refund.orderId }, data: { status: 'refunded' } });
-    }
     return bank.id;
   });
 }

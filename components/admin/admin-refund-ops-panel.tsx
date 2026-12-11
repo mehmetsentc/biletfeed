@@ -10,6 +10,8 @@ type BankRow = {
   iban: string;
   accountHolder: string;
   status: string;
+  /** Ayrıntılı aşama (requested, approved, sent, completed, accounting_done…) */
+  stage?: string;
   reason: string | null;
   createdAt: string;
   order: {
@@ -18,6 +20,18 @@ type BankRow = {
     user: { displayName: string | null; email: string | null } | null;
     event: { title: string } | null;
   };
+};
+
+const BANK_STAGE_LABELS: Record<string, string> = {
+  requested: 'Talep alındı',
+  under_review: 'İnceleniyor',
+  approved: 'Onaylandı',
+  provider_unknown: 'Sağlayıcı sonucu belirsiz',
+  bank_pending: 'Bankada bekliyor',
+  sent: 'Banka gönderdi',
+  completed: 'Para iadesi doğrulandı',
+  accounting_done: 'Muhasebe tamamlandı',
+  cancelled: 'İptal'
 };
 
 type OrgReq = {
@@ -62,16 +76,21 @@ export function AdminRefundOpsPanel() {
     void load();
   }, [load]);
 
-  async function patchBank(id: string, status: string) {
-    const paymentRef =
-      status === 'completed'
-        ? window.prompt('EFT referans no (opsiyonel)') ?? undefined
-        : undefined;
+  async function patchBank(id: string, stage: string) {
+    let paymentRef: string | undefined;
+    if (stage === 'completed') {
+      const ref = window.prompt('EFT / banka işlem referansı (zorunlu — para iadesi doğrulandı)');
+      if (!ref || ref.trim().length < 4) {
+        setMsg('Para iadesini doğrulamak için EFT referansı zorunlu');
+        return;
+      }
+      paymentRef = ref.trim();
+    }
     const res = await fetch('/api/admin/bank-refunds', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
-      body: JSON.stringify({ id, status, paymentRef })
+      body: JSON.stringify({ id, stage, paymentRef })
     });
     if (!res.ok) {
       const data = (await res.json()) as { error?: string };
@@ -229,32 +248,43 @@ export function AdminRefundOpsPanel() {
                     ₺{r.amount.toLocaleString('tr-TR')}
                   </td>
                   <td className="p-3">
-                    <Badge variant="secondary">{r.status}</Badge>
+                    <Badge variant="secondary">
+                      {BANK_STAGE_LABELS[r.stage ?? ''] ?? r.status}
+                    </Badge>
                   </td>
                   <td className="p-3">
-                    {r.status === 'pending' || r.status === 'sent' ? (
-                      <div className="flex gap-1">
-                        {r.status === 'pending' && (
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-8 text-xs"
-                            onClick={() => void patchBank(r.id, 'sent')}
-                          >
-                            Gönderildi
-                          </Button>
-                        )}
+                    <div className="flex gap-1">
+                      {(r.stage === 'requested' || r.stage === 'under_review') && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-8 text-xs"
+                          onClick={() => void patchBank(r.id, 'approved')}
+                        >
+                          Onayla
+                        </Button>
+                      )}
+                      {(r.stage === 'approved' || r.stage === 'bank_pending') && (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          className="h-8 text-xs"
+                          onClick={() => void patchBank(r.id, 'sent')}
+                        >
+                          Gönderildi
+                        </Button>
+                      )}
+                      {r.stage === 'sent' && (
                         <Button
                           size="sm"
                           className="h-8 text-xs"
                           onClick={() => void patchBank(r.id, 'completed')}
                         >
-                          Tamamla
+                          Para iadesini doğrula
                         </Button>
-                      </div>
-                    ) : (
-                      '—'
-                    )}
+                      )}
+                      {!['requested', 'under_review', 'approved', 'bank_pending', 'sent'].includes(r.stage ?? '') && '—'}
+                    </div>
                   </td>
                 </tr>
               ))}

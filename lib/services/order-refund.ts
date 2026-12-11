@@ -129,6 +129,30 @@ export async function cancelTicketsWithoutRefund(params: {
 }
 
 /**
+ * Para iadesi KESİNLEŞTİKTEN sonra muhasebe ters kayıtları (tek yer):
+ *  - tam iade: credit note + e-belge iptali + bekleyen hakediş iptali + gelir ters kaydı
+ *  - kısmi iade: mevcut davranış (credit note denemesi)
+ * Kart iadesinde `succeeded` sonrası, banka iadesinde yalnızca EFT `completed`
+ * geçişinde çağrılır. Hata fırlatabilir; çağıran yakalar.
+ */
+export async function runRefundAccounting(params: {
+  orderId: string;
+  partial: boolean;
+  /** Tekillik anahtarı (refund:<id> | bank:<id>) — hakediş düzeltmesi için */
+  refundKey: string;
+  refundedMinor: number;
+}): Promise<void> {
+  if (!params.partial) {
+    const { processOrderRefundAccounting } = await import('@/lib/accounting/refund');
+    await processOrderRefundAccounting(params.orderId);
+  } else {
+    // Kısmi: credit note tutarı için metadata ile dene (tam zincir yerine fatura notu)
+    const { createCreditNoteForRefund } = await import('@/lib/accounting/invoice');
+    await createCreditNoteForRefund(params.orderId);
+  }
+}
+
+/**
  * Tam / kısmi iade veya parasız bilet iptali.
  * PSP (iyzico…) refund → bilet durumu → stok → muhasebe + e-posta.
  */
@@ -336,38 +360,36 @@ export async function processOrderRefund(
     providerRefundId = exec.providerRefundId;
   }
 
-  // Sipariş sonrası muhasebe/mail — `after()` ile HTTP cevabından sonra da
-  // fonksiyon bu iş bitene kadar canlı tutulur (bkz. lib/services/orders.ts).
-  after(async () => {
-    if (!partial) {
+  // Banka (EFT) talebi açıldıysa para iadesi henüz TAMAMLANMADI: biletler
+  // girişe kapalı, ancak muhasebe (credit note, hakediş iptali) ve iade
+  // e-postası EFT yetkili admin tarafından "completed" işaretlenince yapılır
+  // (lib/services/bank-refund.ts → transitionBankRefundRequest).
+  if (!bankRefundRequestId) {
+    const refundedMinor = refundRow.amountMinor;
+    // Sipariş sonrası muhasebe/mail — `after()` ile HTTP cevabından sonra da
+    // fonksiyon bu iş bitene kadar canlı tutulur (bkz. lib/services/orders.ts).
+    after(async () => {
       try {
-        const { processOrderRefundAccounting } = await import('@/lib/accounting/refund');
-        await processOrderRefundAccounting(order.id);
+        await runRefundAccounting({ orderId: order.id, partial, refundKey: `refund:${refundRow.id}`, refundedMinor });
       } catch (err) {
         console.error('[accounting] refund', order.id, err);
       }
-    } else {
-      // Kısmi: credit note tutarı için metadata ile dene (tam zincir yerine fatura notu)
-      try {
-        const { createCreditNoteForRefund } = await import('@/lib/accounting/invoice');
-        await createCreditNoteForRefund(order.id);
-      } catch (err) {
-        console.error('[accounting] partial credit note', order.id, err);
-      }
-    }
 
-    try {
-      const { sendRefundNotificationEmail } = await import('@/lib/email/send-refund-email');
-      await sendRefundNotificationEmail(order.id, params.reason);
-    } catch (err) {
-      console.error('[email] refund', order.id, err);
-    }
-  });
+      try {
+        const { sendRefundNotificationEmail } = await import('@/lib/email/send-refund-email');
+        await sendRefundNotificationEmail(order.id, params.reason);
+      } catch (err) {
+        console.error('[email] refund', order.id, err);
+      }
+    });
+  }
 
   const parts = [
     `${cancelTargets.length} bilet iade edildi`,
     providerRefundId ? `PSP: ${providerRefundId}` : null,
-    bankRefundRequestId ? 'Banka iade talebi oluşturuldu' : null
+    bankRefundRequestId
+      ? 'Banka iade talebi oluşturuldu (biletler girişe kapatıldı; para iadesi EFT tamamlanınca kesinleşir)'
+      : null
   ].filter(Boolean);
 
   return {
