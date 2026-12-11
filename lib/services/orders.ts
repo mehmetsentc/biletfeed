@@ -24,7 +24,7 @@ import {
   pickCouponForEvent
 } from '@/lib/services/coupons';
 import { notifyTicketPurchase } from '@/lib/services/notifications';
-import { findOrCreateGuestUser } from '@/lib/services/guest-user';
+import { findOrCreateCheckoutGuestUser } from '@/lib/services/guest-user';
 import {
   EMPTY_ORDER_BILLING_SNAPSHOT,
   normalizeBillingInput,
@@ -166,7 +166,9 @@ export async function resolveCheckoutUser(params: {
     if (user) return user;
   }
 
-  return findOrCreateGuestUser(params.attendeeName, params.attendeeEmail);
+  // Oturumsuz: kayıtlı hesaba ait e-posta reddedilir (hesap sahipliği doğrulanmamış
+  // e-postadan kurulmaz; o hesabın fatura profili / siparişleri değiştirilemez).
+  return findOrCreateCheckoutGuestUser(params.attendeeName, params.attendeeEmail);
 }
 
 /**
