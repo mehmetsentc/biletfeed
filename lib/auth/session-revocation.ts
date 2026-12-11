@@ -170,6 +170,61 @@ export async function isSessionRevoked(
   return byFirebase === true;
 }
 
+// ── Kapı kodu (scanner) oturumları ────────────────────────────────────────────
+
+export type ScannerGateSessionSubject = {
+  scannerOrganizerId?: string;
+  scannerEventId?: string;
+  scannerGateCodeId?: string;
+};
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Scanner oturumunu veren kapı kodu hâlâ aktif mi? (iptal = satır silinir)
+ *
+ * - `gid` taşıyan oturum: birincil anahtarla TEK sorgu; satır yoksa (iptal /
+ *   silme / süre temizliği), süresi dolmuşsa veya organizatör/etkinlik eşleşmiyorsa
+ *   oturum geçersiz.
+ * - Bu sürüm öncesi oturum (`gid` yok): en fazla 24 saatlik doğal ömrü boyunca,
+ *   yalnızca aynı organizatör + etkinlik için en az bir aktif kod varken kabul
+ *   edilir (`organizer_id, expires_at` indeksi). Etkinliğin tüm kodları iptal
+ *   edilirse eski oturumlar da hemen biter.
+ * Hata → istisna (çağıran fail-closed reddeder).
+ */
+export async function isScannerGateSessionActive(
+  subject: ScannerGateSessionSubject,
+  now: Date = new Date()
+): Promise<boolean> {
+  const organizerId = subject.scannerOrganizerId;
+  // Kimlikler uuid kolonlarıyla karşılaştırılır; biçimsiz değer → reddet (sorgu hatası değil)
+  if (!organizerId || !UUID_PATTERN.test(organizerId)) return false;
+  if (subject.scannerEventId && !UUID_PATTERN.test(subject.scannerEventId)) return false;
+
+  if (subject.scannerGateCodeId) {
+    if (!UUID_PATTERN.test(subject.scannerGateCodeId)) return false;
+    const row = await prisma.scannerGateCode.findUnique({
+      where: { id: subject.scannerGateCodeId },
+      select: { organizerId: true, eventId: true, expiresAt: true }
+    });
+    if (!row) return false;
+    if (row.expiresAt.getTime() <= now.getTime()) return false;
+    if (row.organizerId !== organizerId) return false;
+    if (subject.scannerEventId && row.eventId !== subject.scannerEventId) return false;
+    return true;
+  }
+
+  const legacy = await prisma.scannerGateCode.findFirst({
+    where: {
+      organizerId,
+      expiresAt: { gt: now },
+      ...(subject.scannerEventId ? { eventId: subject.scannerEventId } : {})
+    },
+    select: { id: true }
+  });
+  return Boolean(legacy);
+}
+
 // ── İptal işlemleri ───────────────────────────────────────────────────────────
 
 async function findUserIdForUid(uid: string, email?: string): Promise<string | null> {

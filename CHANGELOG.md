@@ -1,5 +1,12 @@
 # Değişiklik Günlüğü
 
+## 2026-12-11 — Kapı kodu iptali (dal `fix/scanner-code-revocation`, production'a ALINMADI, migration yok)
+
+- Organizatör panelde aktif kapı kodunu iptal edebilir (`DELETE /api/organizer/scanner-gate?id=<kod>`; yalnızca kodun sahibi organizatör, başkası 404). İptal = satır silinir.
+- Kapı kodu (scanner) oturumu artık kod satırının kimliğini (`gid`) taşır; `resolveSessionFromToken` her istekte birincil anahtarla tek sorgu yapar. Kod iptal edilmiş, silinmiş, süresi dolmuş veya organizatör/etkinlik eşleşmiyorsa oturum bir sonraki istekte reddedilir (aynı koddan giriş yapmış tüm cihazlar).
+- Eski (`gid` taşımayan) scanner oturumları: doğal ömürleri (≤24 saat) boyunca yalnızca aynı organizatör + etkinlik için en az bir aktif kod varken kabul edilir; etkinliğin tüm kodları iptal edilirse hemen biter.
+- QR gizli anahtarları / token'lar döndürülmedi. Testler: birim + gerçek PostgreSQL entegrasyon (`lib/auth/scanner-gate-revocation.integration.test.ts`).
+
 ## 2026-12-09 — LAUNCH EXECUTION 01 (production'a ALINMADI)
 
 - `fix/launch-01-security` (main tabanlı, migration yok):
