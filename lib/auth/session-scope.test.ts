@@ -34,6 +34,10 @@ const OTHER_GATE = '44444444-4444-4444-8444-444444444444';
 
 beforeAll(() => {
   process.env.NEXTAUTH_SECRET = 'test-secret-for-session-scope';
+  // Bu dosya kapı kodu kontrolünü ölçer. CI'daki sahte FIREBASE_ADMIN_* ile
+  // Firebase iptal kontrolü hata fırlatır ve production dışı catch oturumu kabul
+  // eder; sonuç ortama bağlı olmasın diye Firebase kontrolü kapatılır.
+  process.env.SESSION_REVOCATION_FIREBASE_CHECK = 'off';
 });
 
 const {
