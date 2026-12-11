@@ -47,7 +47,7 @@ const BILLING = {
 suite('ücretli satış kilidi (gerçek PostgreSQL)', () => {
   let admin: PrismaClient;
   const tag = `lock${Date.now()}`;
-  let ids: { user: string; uid: string; paidSlug: string; freeSlug: string; paidType: string; freeType: string };
+  let ids: { user: string; uid: string; paidId: string; paidSlug: string; freeSlug: string; paidType: string; freeType: string };
 
   async function counts() {
     return {
@@ -65,8 +65,26 @@ suite('ücretli satış kilidi (gerçek PostgreSQL)', () => {
     const user = await admin.user.create({
       data: { firebaseUid: uid, email: `${tag}@example.test`, displayName: 'Kilit' }
     });
+    // Kilit açık senaryosunda ödeme hazırlık kontrolünden geçebilmek için
+    // onaylı, doğrulanmış ve fatura profili tam (sentetik) organizatör.
     const organizer = await admin.organizer.create({
-      data: { slug: `${tag}-org`, name: 'Kilit Org', description: 'x', ownerId: user.id }
+      data: {
+        slug: `${tag}-org`,
+        name: 'Kilit Org',
+        description: 'x',
+        ownerId: user.id,
+        status: 'approved',
+        verified: true,
+        billingProfiles: {
+          create: {
+            iban: 'TR330006100519786457841326',
+            companyLegalName: 'Kilit Test Ltd.',
+            taxOffice: 'Kadıköy',
+            taxNumber: '1234567890',
+            invoiceAddress: 'Test Mah. 1, Kadıköy / İstanbul'
+          }
+        }
+      }
     });
     const city = await admin.city.create({ data: { slug: `${tag}-city`, name: 'Kilit City' } });
     const category = await admin.category.create({ data: { slug: `${tag}-cat`, name: 'Kilit Cat' } });
@@ -99,7 +117,7 @@ suite('ücretli satış kilidi (gerçek PostgreSQL)', () => {
       });
     const paidType = await tt(paid.id, 250);
     const freeType = await tt(free.id, 0);
-    ids = { user: user.id, uid, paidSlug: paid.slug, freeSlug: free.slug, paidType: paidType.id, freeType: freeType.id };
+    ids = { user: user.id, uid, paidId: paid.id, paidSlug: paid.slug, freeSlug: free.slug, paidType: paidType.id, freeType: freeType.id };
   });
 
   afterEach(() => {
@@ -110,6 +128,20 @@ suite('ücretli satış kilidi (gerçek PostgreSQL)', () => {
   afterAll(async () => {
     await admin?.$disconnect();
   });
+
+  /**
+   * Kilit açık: iyzico yerelde yalnız sandbox adresi + `sandbox-` önekli
+   * anahtarla kabul edilir (sağlayıcı modülü taklit; gerçek istek gitmez).
+   */
+  function lockOpen() {
+    vi.stubEnv('PAYMENT_PROVIDER', 'iyzico');
+    vi.stubEnv('PAID_CHECKOUT_ENABLED', 'true');
+    vi.stubEnv('IYZICO_BASE_URL', 'https://sandbox-api.iyzipay.com');
+    vi.stubEnv('IYZICO_API_KEY', 'sandbox-test-key');
+    vi.stubEnv('IYZICO_SECRET_KEY', 'sandbox-test-secret');
+    // Pilot politikası: yalnız bu sentetik ücretli etkinlik listede.
+    vi.stubEnv('PAID_PILOT_EVENT_IDS', ids.paidId);
+  }
 
   function lockClosed() {
     vi.stubEnv('PAYMENT_PROVIDER', 'iyzico');
@@ -180,8 +212,7 @@ suite('ücretli satış kilidi (gerçek PostgreSQL)', () => {
   }, 30_000);
 
   it('kilit açık (PAID_CHECKOUT_ENABLED=true): ücretli ödeme sağlayıcıya ulaşır', async () => {
-    vi.stubEnv('PAYMENT_PROVIDER', 'iyzico');
-    vi.stubEnv('PAID_CHECKOUT_ENABLED', 'true');
+    lockOpen();
     const { createCheckout } = await import('./orders');
     const result = await createCheckout({
       firebaseUid: ids.uid,
@@ -221,8 +252,7 @@ suite('ücretli satış kilidi (gerçek PostgreSQL)', () => {
 
   it('kilit kapalı: kilit öncesi açılmış bekleyen sipariş tekrar denemede yeniden kullanılmaz', async () => {
     // Kilit açıkken bekleyen sipariş oluşur (önceki testte de bir tane var).
-    vi.stubEnv('PAYMENT_PROVIDER', 'iyzico');
-    vi.stubEnv('PAID_CHECKOUT_ENABLED', 'true');
+    lockOpen();
     const { createCheckout } = await import('./orders');
     const input = {
       firebaseUid: ids.uid,

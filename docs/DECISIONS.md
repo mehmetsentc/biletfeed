@@ -2,6 +2,13 @@
 
 Kalıcı teknik ve ürün kararları. Yeni karar en üste eklenir. Çelişkide en güncel, kullanıcı onaylı karar geçerlidir.
 
+## 2026-12-12 — Ödeme yakalama korumaları (rc/payments-capture-guards)
+- **Callback siparişin kendi ödeme oturumuna bağlıdır** (sağlayıcı, oturum, para birimi, sepet grubu, ödeme kimliği). Uyuşmazlık = tahsilat `manual_review`, bilet yok, sipariş alanı ezilmez.
+- **İptal edilmiş etkinliğe ödeme bilet üretmez**; tahsilat `refund_required` (otomatik kart iadesi yok).
+- **Belirsiz PSP durumu asla "başarısız" sayılmaz.** 48 saat sonra sipariş iptal edilmez; `unverified:` manual_review işaretiyle admin kararına bırakılır. Bilinçli bedel: sorgu desteklemeyen sağlayıcıda (Tosla) ve belirsiz yanıtta stok 48 saat bekler.
+- **Ödeme bekleyen sipariş stok ve kupon kullanımını atomik ayırır** (`sold + held <= capacity`, `used_count < max_uses`); onay ve bırakma tam bir kez. Geç ödemede stok yoksa `refund_required`; kupon limiti dolmuşsa indirimli fiyat tahsil edildiği için kullanım sayılır ve işaretlenir.
+- **Oturumsuz bekleyen siparişe otomatik yeni PSP oturumu açılmaz (R12).**
+
 ## 2026-12-09 — LAUNCH EXECUTION 01
 - **Auth release yolu: Alternatif B.** Gerçek sağlayıcı testleri (S1–S8) erişim nedeniyle beklediği için güvenlik düzeltmeleri (çıkış temizliği, session no-store) performans optimizasyonundan (lazy SDK, i18n, font) ayrıldı ve main tabanlı `fix/launch-01-security` dalına alındı. 08.2 performans adayı S1–S8 sonrasına kaldı.
 - **GÖREV 02 ↔ production iade hotfix birleşimi:** GÖREV 02 defter modeli esas alındı. Production'daki güvenli varsayılanlar korundu: kart iadesi `IYZICO_V1_REFUND_ENABLED=true` olmadan gönderilmez (`IYZICO_CARD_REFUND_DISABLED` acil anahtarı da duruyor). Sağlayıcıda (panel dahil) iade/iptal geçmişi kanıtlanmadan istek gönderilmez ve bu durumda banka iadesine otomatik düşülmez. Sonuç: ikinci kısmi kart iadesi sandbox doğrulamasına kadar manuel incelemeye düşer (bilinçli tutuculuk).
@@ -37,12 +44,21 @@ Kalıcı teknik ve ürün kararları. Yeni karar en üste eklenir. Çelişkide e
 - **Görsel:** izinsiz kaynağın görseli indirilmez/kopyalanmaz; BiletFeed marka kapağı kullanılır. Video yalnızca izinli platform gömmesi.
 - **Maliyet:** AI çağrıları günlük/aylık bütçeyle sınırlı, defter `platform_settings`'te; bütçe okunamazsa AI çağrısı yapılmaz.
 - **Migration yok:** tüm yeni durum mevcut tablolarda (JSON meta, `platform_settings`, `feed_discovery_sources`).
+## 2026-12-07 — GÖREV 02: finansal bütünlük
+- **Tahsilat defteri esastır.** PSP'nin doğruladığı her ödeme, bilet üretiminden ÖNCE `payment_captures`'a yazılır. Bilet üretilemezse ödeme bu kayıtta görünür kalır; sessizce kaybolamaz. Durumlar: `captured → fulfilled | refund_required | manual_review → refunded | resolved`.
+- **İade defteri.** Her iade girişimi `payment_refunds`'ta tekil bir kayıttır (`pending → processing → succeeded | failed | unknown`, `manual_review`). Tutar, kayıt aşamasında sipariş satır kilidi altında hesaplanır (yakalanan tutar − başarılı/açık iadeler); kilit PSP çağrısından önce bırakılır.
+- **Zaman aşımı başarısızlık değildir.** PSP yanıtı alınamazsa sonuç `unknown`; aynı iade otomatik yeniden gönderilmez, biletler `REFUNDED` olarak bekletilir, admin PSP panelinden doğrulayıp notla kapatır.
+- **iyzico idempotency doğrulanmadı.** `conversationId` = iade kaydı id'si yalnızca eşleştirme referansıdır; tekrar gönderimin güvenli olduğu varsayılmaz. v1 iade (`paymentTransactionId`) yalnızca tek kalemli ödemede; v2 (`paymentId`) sandbox doğrulamasına kadar kapalı.
+- **Çoklu alım meşrudur.** Aynı kullanıcının aynı etkinlik için başka ödenmiş siparişi olması tek başına iade nedeni değildir; yalnızca işaretlenir (`possible_duplicate_purchase`).
+- **Otomatik iade varsayılan PASİF.** Yalnızca production + `AUTO_REFUND_ENABLED=true` ile, ayrı kullanıcı onayından sonra açılır. Mutabakat, belirsiz durumları asla otomatik iade etmez.
+- **Kuyruk PostgreSQL'de.** Outbox/iş tabloları + mevcut Vercel cron; Redis/Kafka gibi ek servis yok.
+- **Banka (EFT) iadesine devredilen tutar** ledger'da `failed + bank_refund_requested` olarak rezerve kalır (EFT iptal edilse bile; muhafazakâr, çift iadeyi önler).
 
 ## 2026-12-07 — GÖREV 01.2: ortam izolasyonu, feed sayacı, bağımlılık politikası
 - **Ortam = `VERCEL_ENV`.** `NODE_ENV` Preview'da da `production` olduğundan ortam ayrımında kullanılmaz. `VERCEL_ENV` yoksa ortam `development` sayılır (fail-closed). Merkezi modül: `lib/runtime/deployment-env.ts`.
 - **Canlı finansal işlem yalnızca production'da.** Ödeme, iade, e-Fatura/e-Arşiv/Paraşüt çağrıları `VERCEL_ENV=production` dışında yapılmaz; Preview/yerelde yalnızca iyzico sandbox (`sandbox-api.iyzipay.com`) ve mock. Yanlış yapılandırmada istek reddedilir.
 - **Preview production verisine yazmaz.** Preview izole bir veritabanına bağlanıp `PREVIEW_DB_ISOLATED=true` verilene kadar Prisma salt okunurdur; e-posta/push gönderilmez (`PREVIEW_OUTBOUND_MESSAGES`). Production değişkenleri ve davranışı değişmez. Preview'a gerçek müşteri verisi kopyalanmaz (schema-only branch + sentetik veri önerilir).
-- **Feed görüntülenme metriği (kullanıcı onaylı):** "tarayıcı sekmesi başına, haber başına bir görüntülenme". **Benzersiz ziyaretçi değildir** ve öyle adlandırılmaz. Aynı sekmede yenileme (reload) ve aynı sekmede tekrar ziyaret sayılmaz (`sessionStorage`); yeni sekme, yeni pencere, gizli pencere ve başka cihaz yeniden sayılır; JS çalıştırmayan botlar sayılmaz. Yeniden render ve React StrictMode çift çalıştırması sayacı artırmaz (anahtar istekten önce yazılır). Yayında olmayan/silinmiş habere sayım yok; artış atomik (`increment`, eşzamanlı 100 istekte kayıp yok). Korumalar: aynı köken kontrolü, UUID doğrulama, IP başına 120/dk (instance bazlı). Eski sayaç değerleri silinmez. **Yöntem değişikliği tarihi:** bu dalın production'a alındığı gün (öncesi: yalnızca ISR yeniden üretiminde artan sayaç, fiilen eksik sayım). Production deploy'unda tarih CHANGELOG'a yazılır.
+- **Feed görüntülenme metriği (kullanıcı onaylı):** "tarayıcı sekmesi başına, haber başına bir görüntülenme". **Benzersiz ziyaretçi değildir** ve öyle adlandırılmaz. Aynı sekmede yenileme (reload) ve aynı sekmede tekrar ziyaret sayılmaz (`sessionStorage`); yeni sekme, yeni pencere, gizli pencere ve başka cihaz yeniden sayılır; JS çalıştırmayan botlar sayılmaz. Yeniden render ve React StrictMode çift çalıştırması sayacı artırmaz (anahtar istekten önce yazılır). Yayında olmayan/silinmiş habere sayım yok; artış atomik (`increment`, eşzamanlı 100 istekte kayıp yok). Korumalar: aynı köken kontrolü, UUID doğrulama, IP başına 120/dk (instance bazlı). Eski sayaç değerleri silinmez. **Yöntem değişikliği tarihi:** bu dalın production'a alındığı gün (öncesi: yalnızca ISR yeniden üretiminde artan sayaç, fiilen eksik sayım). Yöntem değişikliği production'a **2026-12-07 ~23:36 UTC**'de alındı (`83f6044`).
 - **Bağımlılık güvenliği:** `npm audit fix --force` kullanılmaz. Yalnızca aynı ana sürüm içi yamalar doğrudan uygulanır; framework/React/Prisma/auth/ödeme paketlerinde ana sürüm değişikliği kullanıcı onayıyla. Açık, production'da istek yoluyla erişilebilirliğine göre önceliklendirilir; yalnızca geliştirme araçlarını etkileyen açık production açığı sayılmaz. Vercel kurulumu `npm ci` (kilit dosyası dışı çözüm yok).
 
 ## 2026-12-07 — GÖREV 01.1 ekleri

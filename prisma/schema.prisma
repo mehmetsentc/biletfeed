@@ -169,6 +169,41 @@ enum OrderRefundRequestStatus {
   cancelled
 }
 
+/// GÖREV 02 — PSP tarafından doğrulanmış tahsilatın sipariş karşılığı (durum makinesi: docs/kb/02-odeme-sistemi.md)
+enum PaymentCaptureStatus {
+  captured
+  fulfilled
+  refund_required
+  manual_review
+  refunded
+  resolved
+}
+
+/// GÖREV 02 — iade defteri: istek gönderilmesi iadenin tamamlandığı anlamına gelmez
+enum PaymentRefundStatus {
+  pending
+  processing
+  succeeded
+  failed
+  unknown
+  manual_review
+}
+
+/// RC muhasebe — ödeme/iade sonrası muhasebe işi türü
+enum AccountingJobKind {
+  sale
+  refund
+}
+
+/// RC muhasebe — pending → processing → succeeded | failed (yeniden denenir) | manual_review (yeniden denenmez)
+enum AccountingJobStatus {
+  pending
+  processing
+  succeeded
+  failed
+  manual_review
+}
+
 enum ReconciliationStatus {
   pending
   reconciled
@@ -590,6 +625,8 @@ model TicketType {
   currency      Currency       @default(TRY)
   quantity      Int
   sold          Int            @default(0)
+  /// Ödeme bekleyen siparişlerin ayırdığı adet (ticket_holds.status=held toplamı); sold + held <= capacity
+  held          Int            @default(0)
   capacity      Int
   /** Tek satın alımda üretilecek QR / kişi sayısı (masa/loca paketi) */
   seatsPerUnit  Int            @default(1) @map("seats_per_unit")
@@ -607,6 +644,7 @@ model TicketType {
   purchasedTickets PurchasedTicket[]
   orderItems       OrderItem[]
   invitations      EventInvitation[]
+  ticketHolds      TicketHold[]
 
   @@index([eventId])
   @@index([status])
@@ -636,6 +674,9 @@ model Order {
   attendeeEmail   String?     @map("attendee_email")
   attendeePhone   String?     @map("attendee_phone")
   attendeeTcKimlik String?    @map("attendee_tc_kimlik")
+  /// Checkout anında alıcının girdiği, doğrulanmış fatura bilgisi (OrderBillingSnapshot v1).
+  /// Fatura önce buradan kesilir; NULL yalnız bu kolondan önceki (legacy) siparişlerde.
+  billingSnapshot Json?       @map("billing_snapshot")
   deletedAt       DateTime?   @map("deleted_at")
   createdAt       DateTime    @default(now()) @map("created_at")
   updatedAt       DateTime    @updatedAt @map("updated_at")
@@ -653,6 +694,11 @@ model Order {
   bankRefundRequests BankRefundRequest[]
   refundRequests     OrderRefundRequest[]
   seatHolds          SeatHold[]
+  ticketHolds        TicketHold[]
+  couponRedemption   CouponRedemption?
+  paymentCaptures    PaymentCapture[]
+  paymentRefunds     PaymentRefund[]
+  accountingJobs     AccountingJob[]
 
   @@index([userId])
   @@index([eventId])
@@ -689,9 +735,41 @@ model OrderItem {
 
   order      Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
   ticketType TicketType @relation(fields: [ticketTypeId], references: [id])
+  ticketHold TicketHold?
 
   @@index([orderId])
   @@map("order_items")
+}
+
+/// Ödeme bekleyen sipariş kaleminin stok rezervasyonu. Geçişler tek yönlü ve
+/// koşullu (held → confirmed | released) olduğundan onay/bırakma tam bir kez olur.
+enum TicketHoldStatus {
+  held
+  confirmed
+  released
+}
+
+model TicketHold {
+  id            String           @id @default(uuid()) @db.Uuid
+  orderId       String           @map("order_id") @db.Uuid
+  orderItemId   String           @unique @map("order_item_id") @db.Uuid
+  ticketTypeId  String           @map("ticket_type_id") @db.Uuid
+  /// Bilet türü sayaç birimi (order_items.quantity; masa/loca paketinde paket adedi)
+  quantity      Int
+  status        TicketHoldStatus @default(held)
+  releaseReason String?          @map("release_reason")
+  confirmedAt   DateTime?        @map("confirmed_at")
+  releasedAt    DateTime?        @map("released_at")
+  createdAt     DateTime         @default(now()) @map("created_at")
+  updatedAt     DateTime         @updatedAt @map("updated_at")
+
+  order      Order      @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderItem  OrderItem  @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  ticketType TicketType @relation(fields: [ticketTypeId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+  @@index([ticketTypeId, status])
+  @@map("ticket_holds")
 }
 
 model PurchasedTicket {
@@ -821,14 +899,43 @@ model Coupon {
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
 
-  event     Event?    @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  event       Event?             @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  organizer   Organizer          @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  redemptions CouponRedemption[]
 
   @@unique([code, eventId])
   @@index([code])
   @@index([organizerId])
   @@index([deletedAt])
   @@map("coupons")
+}
+
+/// Kupon kullanım rezervasyonu: sipariş başına tek satır (idempotency). used_count
+/// rezervasyonda koşullu artar (max_uses), bırakmada tam bir kez azalır.
+enum CouponRedemptionStatus {
+  reserved
+  confirmed
+  released
+}
+
+model CouponRedemption {
+  id            String                 @id @default(uuid()) @db.Uuid
+  couponId      String                 @map("coupon_id") @db.Uuid
+  orderId       String                 @unique @map("order_id") @db.Uuid
+  status        CouponRedemptionStatus @default(reserved)
+  /// Bırakılmış kullanıma geç ödeme geldi ve limit dolmuştu: indirimli fiyat zaten tahsil edildiği için kullanım sayıldı (inceleme işareti)
+  overLimit     Boolean                @default(false) @map("over_limit")
+  releaseReason String?                @map("release_reason")
+  confirmedAt   DateTime?              @map("confirmed_at")
+  releasedAt    DateTime?              @map("released_at")
+  createdAt     DateTime               @default(now()) @map("created_at")
+  updatedAt     DateTime               @updatedAt @map("updated_at")
+
+  coupon Coupon @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  order  Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([couponId, status])
+  @@map("coupon_redemptions")
 }
 
 model WalletPass {
@@ -924,11 +1031,19 @@ model Invoice {
   metadata        Json          @default("{}")
   createdAt       DateTime      @default(now()) @map("created_at")
   updatedAt       DateTime      @updatedAt @map("updated_at")
+  /// RC muhasebe: e-belge sonucunu kaydeden sağlayıcı (mock | parasut | gib | gib-efatura | http | none).
+  /// Yalnızca bu sürümden sonra gönderilen belgelerde dolar; NULL = eski kayıt ("doğrulanmadı").
+  einvoiceProvider String?      @map("einvoice_provider")
+  /// RC muhasebe: iade faturasının (credit_note) ait olduğu iade kaydı. İade başına tek belge.
+  refundId        String?       @unique @map("refund_id") @db.Uuid
 
   order  Order         @relation(fields: [orderId], references: [id])
   user   User          @relation(fields: [userId], references: [id])
+  refund PaymentRefund? @relation(fields: [refundId], references: [id])
   lines  InvoiceLine[]
 
+  /// Kısmi tekil indeks (Prisma şemasında ifade edilemez; migration 20261212000200):
+  /// invoices_one_active_sale_per_order ON (order_id) WHERE type <> 'credit_note' AND status <> 'cancelled'
   @@index([orderId])
   @@index([userId])
   @@index([status])
@@ -970,6 +1085,7 @@ model PaymentReconciliation {
 
   order Order @relation(fields: [orderId], references: [id])
 
+  /// Kısmi tekil indeks (migration 20261212000200): payment_reconciliations_one_per_order ON (order_id)
   @@index([orderId])
   @@index([provider])
   @@index([status])
@@ -1023,6 +1139,8 @@ model OrganizerPayout {
   event     Event     @relation(fields: [eventId], references: [id])
   order     Order     @relation(fields: [orderId], references: [id])
 
+  /// Kısmi tekil indeks (migration 20261212000200): organizer_payouts_one_active_per_order
+  /// ON (order_id) WHERE status <> 'cancelled'
   @@index([organizerId])
   @@index([eventId])
   @@index([orderId])
@@ -1081,6 +1199,102 @@ model OrderRefundRequest {
   @@map("order_refund_requests")
 }
 
+/// GÖREV 02 — Doğrulanmış her tahsilat, bilet oluşturma denenmeden ÖNCE kalıcı kaydedilir.
+/// Bilet oluşturulamazsa (stok, koltuk, DB kesintisi) ödeme sahipsiz kalmaz.
+model PaymentCapture {
+  id                String               @id @default(uuid()) @db.Uuid
+  orderId           String               @map("order_id") @db.Uuid
+  provider          String
+  providerPaymentId String               @map("provider_payment_id")
+  /// PSP'nin bildirdiği tahsil tutarı, kuruş (sepet grubunda grup toplamı); bildirilmediyse null
+  amountMinor       Int?                 @map("amount_minor")
+  currency          String               @default("TRY")
+  status            PaymentCaptureStatus @default(captured)
+  /// Bilet oluşturulamama / inceleme nedeni (insufficient_stock, amount_mismatch…)
+  reason            String?
+  attempts          Int                  @default(0)
+  lastError         String?              @map("last_error")
+  source            String               @default("callback")
+  resolvedAt        DateTime?            @map("resolved_at")
+  resolvedBy        String?              @map("resolved_by")
+  resolutionNote    String?              @map("resolution_note")
+  metadata          Json                 @default("{}")
+  /// PSP ödeme kırılımları: [{ paymentTransactionId, itemId, paidPriceMinor }]
+  items             Json                 @default("[]")
+  createdAt         DateTime             @default(now()) @map("created_at")
+  updatedAt         DateTime             @updatedAt @map("updated_at")
+
+  order   Order           @relation(fields: [orderId], references: [id])
+  refunds PaymentRefund[]
+
+  @@unique([provider, providerPaymentId])
+  @@index([orderId])
+  @@index([status])
+  @@map("payment_captures")
+}
+
+/// GÖREV 02 — Her iade denemesinin benzersiz kaydı. PSP çağrısı DB kilidi dışında yapılır;
+/// belirsiz sonuç (timeout) 'unknown' olur ve otomatik yeniden gönderilmez.
+model PaymentRefund {
+  id                String              @id @default(uuid()) @db.Uuid
+  orderId           String              @map("order_id") @db.Uuid
+  captureId         String?             @map("capture_id") @db.Uuid
+  provider          String
+  providerPaymentId String?             @map("provider_payment_id")
+  /// İade tutarı, kuruş
+  amountMinor       Int                 @map("amount_minor")
+  currency          String              @default("TRY")
+  status            PaymentRefundStatus @default(pending)
+  ticketIds         String[]            @default([]) @map("ticket_ids")
+  reason            String?
+  requestedBy       String?             @map("requested_by")
+  requestedByRole   String?             @map("requested_by_role")
+  providerRefundId  String?             @map("provider_refund_id")
+  errorCode         String?             @map("error_code")
+  errorMessage      String?             @map("error_message")
+  providerResponse  Json?               @map("provider_response")
+  attempts          Int                 @default(0)
+  lastCheckedAt     DateTime?           @map("last_checked_at")
+  resolvedAt        DateTime?           @map("resolved_at")
+  resolvedBy        String?             @map("resolved_by")
+  resolutionNote    String?             @map("resolution_note")
+  createdAt         DateTime            @default(now()) @map("created_at")
+  updatedAt         DateTime            @updatedAt @map("updated_at")
+
+  order   Order               @relation(fields: [orderId], references: [id])
+  capture PaymentCapture?     @relation(fields: [captureId], references: [id])
+  items   PaymentRefundItem[]
+  creditNote     Invoice?
+  accountingJobs AccountingJob[]
+
+  @@index([orderId])
+  @@index([status])
+  @@index([captureId])
+  @@map("payment_refunds")
+}
+
+/// GÖREV 02.1 — İadenin PSP ödeme kırılımı bazındaki parçası. Her kırılım ayrı
+/// istek/sonuçtur; kırılım başına iade edilen tutar buradan izlenir.
+model PaymentRefundItem {
+  id                   String              @id @default(uuid()) @db.Uuid
+  refundId             String              @map("refund_id") @db.Uuid
+  /// iyzico paymentTransactionId (v2'de `payment:<paymentId>`)
+  paymentTransactionId String              @map("payment_transaction_id")
+  amountMinor          Int                 @map("amount_minor")
+  status               PaymentRefundStatus @default(pending)
+  providerRefundRef    String?             @map("provider_refund_ref")
+  errorCode            String?             @map("error_code")
+  errorMessage         String?             @map("error_message")
+  createdAt            DateTime            @default(now()) @map("created_at")
+  updatedAt            DateTime            @updatedAt @map("updated_at")
+
+  refund PaymentRefund @relation(fields: [refundId], references: [id])
+
+  @@unique([refundId, paymentTransactionId])
+  @@index([paymentTransactionId])
+  @@map("payment_refund_items")
+}
+
 model RevenueRecognition {
   id            String                   @id @default(uuid()) @db.Uuid
   orderId       String                   @map("order_id") @db.Uuid
@@ -1094,10 +1308,57 @@ model RevenueRecognition {
 
   order Order @relation(fields: [orderId], references: [id])
 
+  /// Kısmi tekil indeks (migration 20261212000200): revenue_recognitions_one_active_per_order
+  /// ON (order_id) WHERE status <> 'reversed'
   @@index([orderId])
   @@index([status])
   @@index([eventDate])
   @@map("revenue_recognitions")
+}
+
+/// RC muhasebe — ödeme/iade sonrası muhasebe işinin kalıcı takibi (outbox).
+/// Tahsilat başarısı (payment_captures) ile fatura başarısı (bu tablo) ayrı görünür.
+/// Dış sağlayıcı (e-belge) sonucu bilinmiyorsa iş otomatik yeniden denenmez: manual_review.
+model AccountingJob {
+  id                 String              @id @default(uuid()) @db.Uuid
+  /// 'sale:<orderId>' | 'refund:<refundId>' — iş başına tek satır
+  dedupeKey          String              @unique @map("dedupe_key")
+  kind               AccountingJobKind
+  orderId            String              @map("order_id") @db.Uuid
+  refundId           String?             @map("refund_id") @db.Uuid
+  status             AccountingJobStatus @default(pending)
+  attempts           Int                 @default(0)
+  nextAttemptAt      DateTime            @default(now()) @map("next_attempt_at")
+  lockedAt           DateTime?           @map("locked_at")
+  lastError          String?             @map("last_error")
+  manualReviewReason String?             @map("manual_review_reason")
+  /// Adım durumları: { invoice, einvoice, reconciliation, payout, revenue, email, ... }
+  steps              Json                @default("{}")
+  invoiceId          String?             @map("invoice_id") @db.Uuid
+  source             String              @default("fulfillment")
+  resolvedAt         DateTime?           @map("resolved_at")
+  resolvedBy         String?             @map("resolved_by")
+  resolutionNote     String?             @map("resolution_note")
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+
+  order  Order          @relation(fields: [orderId], references: [id])
+  refund PaymentRefund? @relation(fields: [refundId], references: [id])
+
+  @@index([status, nextAttemptAt])
+  @@index([orderId])
+  @@index([refundId])
+  @@map("accounting_jobs")
+}
+
+/// RC muhasebe — yarışsız fatura numarası sayacı (önek başına satır kilidi).
+/// İlk kullanımda mevcut en büyük numaradan devam eder; mevcut numaralar değişmez.
+model InvoiceNumberCounter {
+  prefix     String   @id
+  lastNumber Int      @map("last_number")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@map("invoice_number_counters")
 }
 
 model AccountingAuditLog {
@@ -1854,3 +2115,175 @@ model NotFoundLog {
   @@index([createdAt])
   @@map("not_found_logs")
 }
+
+// GÖREV 03 — sağlayıcı (iyzico) mutabakatı
+
+/// GÖREV 03 — Sağlayıcı (iyzico) mutabakatı. Mevcut `payment_reconciliations`
+/// (fulfillment anındaki tahmini komisyon kaydı) ile KARIŞTIRMAYIN: bu tablolar
+/// yerel defteri sağlayıcının raporlama API'si ile karşılaştırır.
+/// Mevcut tablolara FK yoktur (DDL kilidi almaz; bulgu, tutarsız referansta da saklanır).
+enum ProviderReconMode {
+  dry_run
+  reconciliation
+  repair
+}
+
+enum ProviderReconRunStatus {
+  running
+  succeeded
+  partial
+  failed
+  aborted
+}
+
+enum ProviderReconCheckpointStatus {
+  pending
+  done
+  failed
+}
+
+enum ProviderReconFindingStatus {
+  open
+  acknowledged
+  resolved
+  ignored
+}
+
+enum ProviderReconSeverity {
+  info
+  warning
+  critical
+}
+
+model ProviderReconRun {
+  id               String                 @id @default(uuid()) @db.Uuid
+  provider         String
+  mode             ProviderReconMode
+  /// daily | range | order | payment | refund
+  scopeType        String                 @map("scope_type")
+  /// Aynı kapsamın kesintiden sonra devamı için anahtar (ör. range:2026-12-01..2026-12-07)
+  scopeKey         String                 @map("scope_key")
+  scope            Json                   @default("{}")
+  status           ProviderReconRunStatus @default(running)
+  trigger          String                 @default("manual") // cron | manual
+  startedBy        String?                @map("started_by") @db.Uuid
+  startedAt        DateTime               @default(now()) @map("started_at")
+  heartbeatAt      DateTime               @default(now()) @map("heartbeat_at")
+  finishedAt       DateTime?              @map("finished_at")
+  pagesFetched     Int                    @default(0) @map("pages_fetched")
+  transactionsSeen Int                    @default(0) @map("transactions_seen")
+  findingsCount    Int                    @default(0) @map("findings_count")
+  errorCode        String?                @map("error_code")
+  errorMessage     String?                @map("error_message")
+  /// Sayısal özet; kişisel veri ve ham sağlayıcı yanıtı içermez
+  summary          Json                   @default("{}")
+
+  checkpoints ProviderReconCheckpoint[]
+
+  @@index([provider, status])
+  @@index([scopeKey, status])
+  @@index([startedAt])
+  @@map("provider_recon_runs")
+}
+
+model ProviderReconCheckpoint {
+  id           String                        @id @default(uuid()) @db.Uuid
+  runId        String                        @map("run_id") @db.Uuid
+  /// Sağlayıcı iş günü (YYYY-MM-DD, Europe/Istanbul)
+  businessDate String                        @map("business_date")
+  /// Son başarıyla işlenen sayfa (0 = hiç)
+  lastPage     Int                           @default(0) @map("last_page")
+  totalPages   Int?                          @map("total_pages")
+  status       ProviderReconCheckpointStatus @default(pending)
+  attempts     Int                           @default(0)
+  lastError    String?                       @map("last_error")
+  updatedAt    DateTime                      @updatedAt @map("updated_at")
+
+  run ProviderReconRun @relation(fields: [runId], references: [id], onDelete: Restrict)
+
+  @@unique([runId, businessDate])
+  @@map("provider_recon_checkpoints")
+}
+
+/// Sağlayıcı raporlamasında görülen işlem (gözlem önbelleği; para hareketi değildir).
+/// Kart, IP, kişi bilgisi SAKLANMAZ.
+model ProviderTransaction {
+  id              String   @id @default(uuid()) @db.Uuid
+  provider        String
+  /// PAYMENT | REFUND | CANCEL | (bilinmeyen tür aynen)
+  transactionType String   @map("transaction_type")
+  transactionId   String   @map("transaction_id")
+  paymentId       String?  @map("payment_id")
+  paymentTxId     String?  @map("payment_tx_id")
+  conversationId  String?  @map("conversation_id")
+  basketId        String?  @map("basket_id")
+  /// PAYMENT: kırılımın ödenen tutarı (paidPrice); REFUND/CANCEL: iade tutarı (price)
+  amountMinor     Int?     @map("amount_minor")
+  currency        String?
+  /// Sağlayıcının ham durum kodu (anlamı resmi dokümanda tanımlı değil; yorumlanmaz)
+  providerStatus  String?  @map("provider_status")
+  afterSettlement Boolean? @map("after_settlement")
+  /// Sağlayıcının verdiği yerel zaman metni ("YYYY-MM-DD HH:mm:ss")
+  transactionDate String?  @map("transaction_date")
+  businessDate    String   @map("business_date")
+  firstSeenRunId  String?  @map("first_seen_run_id") @db.Uuid
+  lastSeenRunId   String?  @map("last_seen_run_id") @db.Uuid
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  @@unique([provider, transactionType, transactionId])
+  @@index([provider, paymentId])
+  @@index([provider, conversationId])
+  @@index([businessDate])
+  @@map("provider_transactions")
+}
+
+model ProviderReconFinding {
+  id                String                     @id @default(uuid()) @db.Uuid
+  provider          String
+  type              String
+  severity          ProviderReconSeverity
+  status            ProviderReconFindingStatus @default(open)
+  /// Aynı bulgu tekrar çalıştırmada çoğaltılmaz (type + anahtar)
+  fingerprint       String                     @unique
+  orderId           String?                    @map("order_id") @db.Uuid
+  captureId         String?                    @map("capture_id") @db.Uuid
+  refundId          String?                    @map("refund_id") @db.Uuid
+  providerPaymentId String?                    @map("provider_payment_id")
+  providerTxId      String?                    @map("provider_tx_id")
+  businessDate      String?                    @map("business_date")
+  expectedMinor     Int?                       @map("expected_minor")
+  actualMinor       Int?                       @map("actual_minor")
+  currency          String?
+  /// Kısa, kişisel veri içermeyen açıklama alanları
+  details           Json                       @default("{}")
+  firstRunId        String?                    @map("first_run_id") @db.Uuid
+  lastRunId         String?                    @map("last_run_id") @db.Uuid
+  occurrences       Int                        @default(1)
+  firstSeenAt       DateTime                   @default(now()) @map("first_seen_at")
+  lastSeenAt        DateTime                   @default(now()) @map("last_seen_at")
+  resolvedBy        String?                    @map("resolved_by") @db.Uuid
+  resolvedAt        DateTime?                  @map("resolved_at")
+  resolutionNote    String?                    @map("resolution_note")
+  evidenceRef       String?                    @map("evidence_ref")
+
+  @@index([status, severity])
+  @@index([type, status])
+  @@index([orderId])
+  @@index([providerPaymentId])
+  @@index([lastSeenAt])
+  @@map("provider_recon_findings")
+}
+
+/// GÖREV 03 — eşzamanlı mutabakat kilidi (sağlayıcı başına tek satır).
+/// PgBouncer işlem havuzunda oturum advisory lock güvenilmez olduğundan satır kilidi.
+/// Kalp atışı eskiyen kilit (çöken çalıştırma) devralınabilir.
+model ProviderReconLock {
+  provider    String   @id
+  runId       String   @map("run_id") @db.Uuid
+  acquiredAt  DateTime @default(now()) @map("acquired_at")
+  heartbeatAt DateTime @default(now()) @map("heartbeat_at")
+
+  @@map("provider_recon_locks")
+}
+

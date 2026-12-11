@@ -4,6 +4,7 @@ import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { extractSeatUnitId } from '@/lib/tickets/seat-label';
 import { isComboTicketName } from '@/lib/tickets/purchase-types';
 import { loadSeriesSessionTargets } from '@/lib/tickets/combo-sessions';
+import { FulfillmentError } from '@/lib/payments/fulfillment-errors';
 
 export function normalizeSeatUnitId(id: string): string {
   return id.trim().toUpperCase();
@@ -145,7 +146,7 @@ export async function assertSeatFreeInTx(
     select: { id: true }
   });
   if (clash) {
-    throw new Error(`Koltuk ${seatUnitId} az önce satıldı`);
+    throw new FulfillmentError('seat_sold', `Koltuk ${seatUnitId} az önce satıldı`);
   }
 
   const hold = await tx.seatHold.findFirst({
@@ -158,6 +159,9 @@ export async function assertSeatFreeInTx(
     select: { id: true }
   });
   if (hold) {
-    throw new Error(`Koltuk ${seatUnitId} şu an başka bir siparişte rezerve`);
+    throw new FulfillmentError(
+      'seat_held',
+      `Koltuk ${seatUnitId} şu an başka bir siparişte rezerve`
+    );
   }
 }

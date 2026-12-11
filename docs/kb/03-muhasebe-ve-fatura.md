@@ -11,10 +11,78 @@
 - **Satıcı her zaman platformdur**: tüm bilet bedeli (`order.total`, KDV dahil) BiletFeed'in tüzel kişiliği **KSD ORGANİZASYON SAN. VE TİC. LTD. ŞTİ. (VKN 5901381024)** adına alıcıya faturalanır (`lib/config/company.ts:4-21`, `lib/accounting/invoice.ts:191-198`). Organizatöre ayrıca **komisyon faturası kesilmez**, organizatörden de platforma fatura alınmaz; organizatör yalnızca bir `OrganizerPayout` (hakediş) kaydı ile netini alır.
 - Ödeme sonrası tek giriş noktası: `processOrderAccounting(orderId)` (`lib/accounting/fulfillment.ts:17`). Sıra: iç fatura → e-belge gönderimi → mutabakat → hakediş → gelir erteleme → e-posta.
 - Belge tipi: 10 haneli VKN → `e_fatura`, diğer her şey → `e_arsiv` (nihai tüketici, GİB'e `11111111111`) (`lib/accounting/invoice.ts:39-44`, `lib/accounting/einvoice/nihai-tuketici.ts:12,34-40`).
-- e-belge kanalı `EINVOICE_PROVIDER` ile seçilir: `parasut` (önerilen canlı), `gib` (GİB e-Arşiv Portal, SMS imzalı), `gib-efatura` / BiletFeed e-Fatura iskeleti, `http`, `mock` (**varsayılan!**), `none` (`lib/accounting/einvoice/config.ts:80-115`).
+- e-belge kanalı `EINVOICE_PROVIDER` ile seçilir: `parasut` (önerilen canlı), `gib` (GİB e-Arşiv Portal, SMS imzalı), `gib-efatura` / BiletFeed e-Fatura iskeleti, `http`, `mock`, `none` (`lib/accounting/einvoice/config.ts`). Config varsayılanı `mock`tur ama **`NODE_ENV=production`'da mock yalnızca açıkça `EINVOICE_PROVIDER=mock` ise kullanılır**; tanımsız/geçersiz değerde sağlayıcı `null` döner ve e-belge gönderilmez (`provider.ts` `selectEInvoiceProvider`). Mock belgeler UI/e-postada "Mali belge değil (test)" olarak gösterilir (§0.1.1–0.1.2).
+- **RC (2026-12):** muhasebe kalıcı iş olarak izlenir ve cron yeniden dener; çift kayıt DB'de engellenir; fatura numarası kilitli sayaçla verilir (§0.1).
 - Admin paneli: `/admin/muhasebe` (6 sekme), API'ler `app/api/admin/accounting/**`, izin anahtarı `accounting.manage` / sayfa için `accounting.view` (`lib/auth/admin-permissions.ts:28,159,239`).
 - Para alanları her yerde `Float` (Prisma) — kuruş hassasiyeti `Math.round(x*100)/100` ile sağlanmaya çalışılıyor.
 - Testler yalnızca `lib/accounting/einvoice/**` için var: 8 dosya / 44 test, hepsi geçiyor. Fulfillment, komisyon, iade, export, KDV için test **yok**.
+
+---
+
+## 0.1 RC muhasebe dayanıklılığı (2026-12, `rc/accounting-durability`)
+
+Bu bölüm aşağıdaki eski açıklamaların (§3.1, §3.3, §4, §5, §6, §11) **önüne geçer**; eski metin tarihsel bağlam için bırakıldı.
+
+### 0.1.1 `EINVOICE_PROVIDER` / `EINVOICE_ENABLED` davranışı ve production varsayılanı
+
+Kaynak: `lib/accounting/einvoice/config.ts` (`getEInvoiceConfig`), `lib/accounting/einvoice/provider.ts`.
+
+| Ayar | Sonuç |
+|---|---|
+| `EINVOICE_PROVIDER` **tanımsız / boş / tanınmayan** | `getEInvoiceConfig` değeri `mock`a çevirir, ancak `selectEInvoiceProvider`: **`NODE_ENV=production` ise mock KULLANILMAZ → `null`** (hata logu "production'da mock yok, fatura atlandı"); e-belge `skipped`, fatura yalnızca iç kayıt ("Mali belge değil (iç kayıt)"). `NODE_ENV≠production` (yerel/test) ise mock. |
+| `EINVOICE_PROVIDER=mock` (açıkça) | Her ortamda mock: yerel simülasyon, GİB/Paraşüt'e hiçbir şey gitmez; sonuç `accepted`, `providerRef='mock-…'`, `metadata.einvoice.mock=true` → "Mali belge değil (test)". |
+| `EINVOICE_ENABLED='false'` | Kanal kapalı → `provider='none'`; e-belge `skipped`, fatura yalnızca iç kayıt. |
+| `EINVOICE_ENABLED='true'` veya tanımsız | `provider≠none` ise açık. |
+| `parasut` + eksik `PARASUT_*` | development: mock; `NODE_ENV=production`: `null` → `skipped` (sessiz mock yok). |
+| `gib` + kullanıcı/şifre yok | development: mock; production: `null` → `skipped`. |
+| Gerçek kanal (parasut/gib/http) ve `VERCEL_ENV≠production` | `guardLiveInvoicing` → `null` (Preview/yerel ortam gerçek fatura kesmez). Mock bu korumadan etkilenmez. |
+| `EINVOICE_FAIL_SOFT` | Varsayılan `true`: kanal hatası fırlatılmaz, `metadata.einvoice.status='failed'` yazılır. |
+
+**Production durumu (bu çalışmada env okunmadı):** production'da `EINVOICE_PROVIDER` tanımlı değilse **mock kullanılmaz**: sağlayıcı `null`, e-belge gönderilmez (`skipped`), fatura yalnızca iç kayıttır ve "Mali belge değil (iç kayıt)" olarak gösterilir. Mock yalnızca `EINVOICE_PROVIDER=mock` açıkça ayarlanırsa çalışır (o zaman "Mali belge değil (test)"). Not: `NODE_ENV` Preview'da da `production`dır; gerçek kanallar ayrıca `guardLiveInvoicing` ile yalnızca `VERCEL_ENV=production`'da döner. Her iki durumda da production faturaları yasal e-Arşiv/e-Fatura **değildir**; gerçek faturalama için `EINVOICE_PROVIDER=parasut` + `PARASUT_*` (Vercel dashboard'dan, kullanıcı onayıyla) gerekir.
+
+### 0.1.2 Mali belge niteliği (mock dürüstlüğü)
+
+- Yeni kolon `invoices.einvoice_provider` (nullable): `submitInvoiceToGib` sonucu üreten sağlayıcıyı yazar (`mock`, `parasut`, `gib`, `gib-efatura`, `http`; kanal kapalıysa `none`). Yalnızca bu sürümden sonraki gönderimlerde dolar.
+- `lib/accounting/einvoice/legal-status.ts` → `resolveInvoiceLegalStatus`:
+  - mock işareti (kolon `mock`, `metadata.einvoice.mock=true`, provider/channel `mock`, `providerRef` `mock-…`) → **"Mali belge değil (test)"**
+  - kolon NULL ve mock işareti yok (eski kayıt) → **"Doğrulanmadı"** (metadata sonradan değişebildiği için kesin hüküm verilmez)
+  - `none` / bilinmeyen sağlayıcı / gerçek sağlayıcıda hata → "Mali belge değil (iç kayıt)"
+  - gerçek sağlayıcı + `submitted|pending` → "Mali belge bekleniyor"; `accepted` (veya kanalda iptal edilmiş gerçek belge) → "Mali belge"
+- Gösterildiği yerler: admin fatura tablosu (rozet) ve detay çekmecesi, `GET /api/admin/accounting/invoices/[id]` (`legalStatus`, `legalLabel`, `isFiscalDocument`, `einvoiceProvider`), yerel PDF (kırmızı uyarı satırı), müşteri e-postası (konu "Sipariş belgeniz — … (mali belge değil)", şablon `invoice_not_fiscal`).
+- Production'daki mevcut faturalar **değiştirilmedi**; etiket okuma anında hesaplanır.
+
+### 0.1.3 Kalıcı muhasebe işleri (`accounting_jobs`, `lib/accounting/jobs.ts`)
+
+- Ödeme (`fulfillPaidOrder`, `fulfillFreeOrder`; sepet kardeşleri dahil) ve kart iadesi (`finalizeSucceeded`) **aynı DB transaction'ı içinde** bir iş satırı açar. Banka (EFT) iadesine devirde iş **açılmaz**; para gerçekten iade edildiğinde — admin EFT'yi `completed` yaptığında (`bank-refund.ts` → `runRefundAccounting`, iade satırına `resolutionNote='bank_completed:…'`) — açılır ve çalıştırılır. İade satırı olmayan bağımsız EFT talebinde iş yoktur: iade tutarı kadar iade faturası (DB) ve tam iadede ters kayıtlar doğrudan yapılır, e-belgesi admin'den gönderilir. Hakediş düzeltmesi `recordPayoutRefundAdjustment` ile inceleme kuyruğuna yazılır: `dedupe_key = 'sale:<orderId>' | 'refund:<refundId>'` (tekil). Tahsilat başarısı (`payment_captures`) ile muhasebe başarısı (`accounting_jobs.status`) ayrı ayrı görünür.
+- `after()` işi hemen çalıştırmayı dener (`runSaleAccountingNow` / `runRefundAccountingNow`); başarısız olursa iş `failed` + üstel geri çekilme (5 dk·2^(n-1), en fazla 6 sa), 8 denemeden sonra `manual_review`.
+- Adımlar `steps` JSON'unda tek tek işaretlenir (satış: invoice → einvoice → reconciliation → payout → revenue → email; iade: creditNote → creditNoteEinvoice → [tam iadede] cancelOriginal → payoutCancel → revenueReverse → reconciliationRefund). Yeniden denemede tamamlanan adımlar atlanır; iç adımlar DB düzeyinde idempotenttir.
+- **Dış sağlayıcı kuralı:** e-belge gönderimi/iptali öncesi adım `started` yazılır. Sonuç bilinmiyorsa (istisna, zaman aşımı, süreç çökmesi → `started` kalmış) sağlayıcı **asla yeniden çağrılmaz**; iş `manual_review` (`einvoice_unknown…`, `einvoice_result_unknown`). Açık `failed` sonucu da otomatik tekrar gönderilmez (manual_review); admin mevcut "Tekrar gönder" akışını bilinçli kullanır.
+- Cron `GET|POST /api/cron/accounting` (`isCronAuthorized` korunur, takvim değişmedi: günde bir `0 2 * * *`): `recognizeDueRevenue` + `runAccountingSweep` (son 3 gün içinde işi olmayan ve fatura/hakediş/gelir/mutabakatı eksik ödenmiş siparişler ile iade faturası eksik iadeler için iş açar; vadesi gelen işleri sırayla çalıştırır, en fazla 25). Daha eski açıklar yalnızca sayılır (`olderPaidWithoutInvoice`). Yanıt `{ ok, recognized, jobs, errors }`.
+- Admin: `/admin/iade-islemleri` finans kuyruğu paneli "Muhasebe hatası (fatura)", "Muhasebe manuel inceleme" sayaçları ve "Muhasebe / fatura işleri" tablosu.
+- İade faturası: iade başına tek belge (`invoices.refund_id` tekil); kısmi iadede yalnızca iade tutarı kadar tek satırlı belge; tam iadede ek olarak orijinal kanalda iptal, hakediş iptal, gelir ters kayıt. Kısmi iade hakedişi düzeltmez (önceden de böyleydi).
+
+### 0.1.4 Çift kayıt koruması (DB düzeyi)
+
+Migration `prisma/migrations/20261212000200_accounting_durability` kısmi tekil indeksler oluşturur (Prisma şeması kısmi indeksi ifade edemediği için yalnızca SQL'de; `prisma db push` bunları **oluşturmaz**):
+
+| İndeks | Kural |
+|---|---|
+| `invoices_one_active_sale_per_order` | sipariş başına tek aktif satış faturası (`type<>'credit_note' AND status<>'cancelled'`) |
+| `invoices_refund_id_key` | iade başına tek iade faturası |
+| `organizer_payouts_one_active_per_order` | sipariş başına tek iptal edilmemiş hakediş |
+| `revenue_recognitions_one_active_per_order` | sipariş başına tek ters çevrilmemiş gelir kaydı |
+| `payment_reconciliations_one_per_order` | sipariş başına tek mutabakat |
+
+Uygulama kodu ayrıca `SELECT … FROM orders … FOR UPDATE` kilidi + tekil ihlalinde (23505/P2002) kazanan kaydı döndürme ile çalışır.
+
+**Mevcut çift kayıt varsa migration başarısız olmaz:** ilgili tabloda çift grup bulunursa indeks, o gruplardaki tüm mevcut satırları hariç tutan (`id <> ALL(...)`) bir koşulla oluşturulur ve `RAISE WARNING` ile hariç tutulan id'ler listelenir. Mevcut satırlar değiştirilmez/silinmez; yeni kayıtlar yine korunur. Çiftler elle temizlendikten sonra indeks hariç tutma listesi olmadan yeniden oluşturulmalıdır.
+
+**Ön kontrol (migration'dan ÖNCE çalıştırılmalı):** `scripts/accounting-duplicates-precheck.sql` — salt okunur (`BEGIN TRANSACTION READ ONLY … ROLLBACK`). Çift satış faturası, iade faturası, hakediş, gelir, mutabakat ve fatura sayacı başlangıç değerlerini listeler. Production'a karşı yalnızca kullanıcı onayıyla ve salt okunur bağlantıyla çalıştırılır; bu çalışmada production'a karşı **çalıştırılmadı**.
+
+### 0.1.5 Yarışsız fatura numarası
+
+- `invoice_number_counters(prefix PK, last_number)`; `allocateInvoiceNumber(tx, prefix)` tek SQL ile `INSERT … ON CONFLICT DO UPDATE SET last_number = GREATEST(sayaç, mevcut en büyük BF numarası) + 1 RETURNING`. Satır kilidi fatura INSERT'iyle aynı transaction'da tutulur → eşzamanlı çağrılar sıralanır; geri alınan transaction numara tüketmez.
+- İlk kullanımda sayaç mevcut en büyük `BF<yıl>NNNNNN` numarasından başlar; **mevcut numaralar değişmez**. Önek hâlâ `BF{UTC yılı}`.
 
 ---
 
@@ -89,7 +157,7 @@
 ### 1.5 Provider seçim mantığı (karar tablosu)
 
 `getEInvoiceConfig()` (`config.ts:80-115`):
-1. `EINVOICE_PROVIDER` küçük harfe çevrilir; tanınmayan/boş değer → **`mock`** (`:81-90`).
+1. `EINVOICE_PROVIDER` küçük harfe çevrilir; tanınmayan/boş değer → config'te **`mock`** (`:81-90`). **Ancak** `selectEInvoiceProvider` `NODE_ENV=production`'da açıkça `mock` yazılmadıkça mock döndürmez → `null` (§0.1.1).
 2. `enabled = EINVOICE_ENABLED==='true' || (EINVOICE_ENABLED!=='false' && provider!=='none')` (`:92-95`). Kapalıysa `provider='none'`.
 3. `sandbox`: `EINVOICE_SANDBOX` verilmişse `!=='false'`; verilmemişse `provider!=='gib'` (yani `gib` varsayılanı **canlı portal**) (`:105-108`).
 4. `failSoft = EINVOICE_FAIL_SOFT!=='false'` (vars. true) (`:109`).
@@ -101,10 +169,11 @@
 | `parasut` + tüm PARASUT_* | Paraşüt | Paraşüt (inbox yoksa e-Arşiv'e düşer) |
 | `parasut`, eksik PARASUT_* | dev: mock / **prod: null → skipped** (`:24-33`) | aynı |
 | `gib` / `gib-efatura` + kullanıcı/şifre | GİB e-Arşiv portal | `getEFaturaProvider` → gib-efatura iskeleti (enabled/mock ise) yoksa null |
-| `gib` kullanıcı/şifre yok | **mock (prod dahil!)** (`:40-46`) | aynı mantık |
+| `gib` kullanıcı/şifre yok | dev: mock / **prod: null → skipped** | aynı mantık |
 | `http` + base URL | http köprüsü | http köprüsü |
 | `http` base URL yok | sandbox ise mock, değilse null (`:51-55`) | — |
-| `mock` / tanınmayan / boş | mock | mock |
+| açıkça `mock` | mock | mock |
+| tanınmayan / boş | dev: mock / **prod: null → skipped** | dev: mock / prod: null |
 | `none` veya `EINVOICE_ENABLED=false` | null → `skipped` | null → `failed` "kanal yapılandırılmadı" |
 
 Güvenlik bariyeri: Paraşüt dışında e_fatura asla e-Arşiv portalına gitmez (`submit.ts:150-163`, `providers/gib-earsiv.ts:311-318`).
@@ -387,7 +456,7 @@ Giriş: `lib/services/order-refund.ts:260-283` (`after()` içinde).
 | ACCOUNTING "ERP köprüsü — Metadata + REST API hazır", "Çoklu para birimi altyapısı hazır" | Kodda ERP entegrasyonu yok; fatura/hakediş TRY varsayımlı | Abartılı |
 | ACCOUNTING "Delivery Status Tracker … ileride webhook" | Doğru (webhook yok) | Güncel |
 | INVOICING "e-Arşiv canlı: GİB portal" | Kod var; admin UI artık `providerMode="parasut"` sabit, legacy GİB kayıtları arşivleniyor | Yönelim değişmiş |
-| ACCOUNTING `EINVOICE_PROVIDER` varsayılanı belirtilmemiş | Kod varsayılanı **mock** (`config.ts:81`) | Eksik (kritik) |
+| ACCOUNTING `EINVOICE_PROVIDER` varsayılanı belirtilmemiş | Config varsayılanı mock (`config.ts:81`); production'da açıkça `mock` yazılmadıkça sağlayıcı `null` (`provider.ts`) — §0.1.1 | Eksik |
 
 ---
 
@@ -395,15 +464,15 @@ Giriş: `lib/services/order-refund.ts:260-283` (`after()` içinde).
 
 | # | Risk | Kanıt | Etki |
 |---|---|---|---|
-| R1 | **Varsayılan provider `mock`**: env boş/yanlışsa prod'da faturalar "accepted" (mock) görünür; `gib` kullanıcı/şifresi yoksa da prod'da mock döner | `config.ts:81-90`, `provider.ts:37-47,59`, `providers/mock.ts:24-32` | GİB'e hiç gitmemiş fatura "kabul" sanılabilir (Paraşüt dalında bu durum düzeltilmiş: `provider.ts:31-32`). |
-| R2 | **Kısmi iade tam tutarlı kredi notu** üretir; ikinci kısmi iade ikinci tam kredi notu | `order-refund.ts:268-273`, `invoice.ts:229-269` (tutar parametresi yok) | Fazla iade faturası / KDV hatası. |
+| R1 | **[Giderildi: production'da tanımsız/geçersiz değer mock'a düşmez (`provider.ts`); açık mock belgeler "Mali belge değil (test)" etiketli — §0.1.1–0.1.2]** **Varsayılan provider `mock`** (eski durum): env boş/yanlışsa prod'da faturalar "accepted" (mock) görünür; `gib` kullanıcı/şifresi yoksa da prod'da mock döner | `config.ts:81-90`, `provider.ts:37-47,59`, `providers/mock.ts:24-32` | GİB'e hiç gitmemiş fatura "kabul" sanılabilir (Paraşüt dalında bu durum düzeltilmiş: `provider.ts:31-32`). |
+| R2 | **[RC: giderildi — kısmi iade tutarı kadar, iade başına tek belge]** **Kısmi iade tam tutarlı kredi notu** üretir; ikinci kısmi iade ikinci tam kredi notu | `order-refund.ts:268-273`, `invoice.ts:229-269` (tutar parametresi yok) | Fazla iade faturası / KDV hatası. |
 | R3 | **GET'te yan etki**: Faturalar sekmesi her açılışta `archiveLegacyGibInvoices` en fazla 500 faturayı `status='cancelled'` yapar (mock, failed/rejected, GİB kanalı, hata regex'i) — kanalda iptal yapmadan | `page.tsx:250`, `accounting-admin.ts:125-185`, `legacy-filter.ts:11-45` | Mock/başarısız ama gerçek satışlar KDV raporundan düşer; sessiz veri değişimi. |
 | R4 | **Tam iadede çift ters kayıt**: kredi notu (−tutar, issued) + orijinal `cancelled`. KDV CSV yalnızca `issued` alır → orijinal yok, negatif kredi notu var | `refund.ts:20-34`, `exports.ts:47-51,86-133` | NET KDV olması gerekenden düşük raporlanır; Paraşüt'te hem iade faturası hem e-arşiv iptali. |
 | R5 | **İndirimde başlık/satır uyuşmazlığı**: başlık `order.total` (indirim sonrası), satırlar `unitPrice×qty` (indirim öncesi). Paraşüt satırlardan hesaplar | `fulfillment.ts:61-67`, `invoice.ts:165,200-213`, `sales-invoices.ts:63-79` | Kuponlu siparişte resmi fatura tahsilattan yüksek. |
-| R6 | **Retry/kuyruk yok**: `after()` + `console.error`; failSoft ile hata yutulur; cron yalnızca gelir tanır | `orders.ts:1245-1250`, `submit.ts:307-323`, `cron/accounting/route.ts:13` | Başarısız e-belgeler manuel "Tekrar gönder" bekler; Paraşüt modunda Resend maili de atlandığı için müşteri faturasız kalabilir (`fulfillment.ts:103-108`). |
-| R7 | **Yarım kalan fulfillment kalıcı**: fatura oluştuktan sonra herhangi adım patlarsa tekrar çağrıda `alreadyInvoiced` erken döner; hakediş/gelir/mutabakat hiç oluşmaz | `fulfillment.ts:31-34` | Organizatör hakedişi kaybolabilir. |
-| R8 | **Idempotens DB seviyesinde yok**: `Invoice.orderId`, `OrganizerPayout.orderId`, `PaymentReconciliation.orderId`, `RevenueRecognition.orderId` unique değil; kontrol `findFirst` ile | `schema.prisma:913,1009,954,1078`; `invoice.ts:160-163`, `commission.ts:36-39` | Eşzamanlı çağrıda çift kayıt. |
-| R9 | **Fatura numarası yarışı**: "son+1", transaction/sequence yok; `invoiceNumber @unique` çakışmada P2002 fırlatır | `invoice.ts:21-33`, `schema.prisma:890` | Eşzamanlı ödemelerde fatura oluşturma hatası → R7 zinciri. Yıl, sunucu (UTC) yılı. |
+| R6 | **[RC: giderildi — §0.1.3 kalıcı iş + cron]** **Retry/kuyruk yok**: `after()` + `console.error`; failSoft ile hata yutulur; cron yalnızca gelir tanır | `orders.ts:1245-1250`, `submit.ts:307-323`, `cron/accounting/route.ts:13` | Başarısız e-belgeler manuel "Tekrar gönder" bekler; Paraşüt modunda Resend maili de atlandığı için müşteri faturasız kalabilir (`fulfillment.ts:103-108`). |
+| R7 | **[RC: giderildi — adım bazlı iş, tamamlanan adımlar atlanır]** **Yarım kalan fulfillment kalıcı**: fatura oluştuktan sonra herhangi adım patlarsa tekrar çağrıda `alreadyInvoiced` erken döner; hakediş/gelir/mutabakat hiç oluşmaz | `fulfillment.ts:31-34` | Organizatör hakedişi kaybolabilir. |
+| R8 | **[RC: giderildi — §0.1.4 kısmi tekil indeksler]** **Idempotens DB seviyesinde yok**: `Invoice.orderId`, `OrganizerPayout.orderId`, `PaymentReconciliation.orderId`, `RevenueRecognition.orderId` unique değil; kontrol `findFirst` ile | `schema.prisma:913,1009,954,1078`; `invoice.ts:160-163`, `commission.ts:36-39` | Eşzamanlı çağrıda çift kayıt. |
+| R9 | **[RC: giderildi — §0.1.5 kilitli sayaç]** **Fatura numarası yarışı**: "son+1", transaction/sequence yok; `invoiceNumber @unique` çakışmada P2002 fırlatır | `invoice.ts:21-33`, `schema.prisma:890` | Eşzamanlı ödemelerde fatura oluşturma hatası → R7 zinciri. Yıl, sunucu (UTC) yılı. |
 | R10 | **Float para** | `schema.prisma:897-900,925-928,941-944,989-991` | Yuvarlama sapmaları; satır KDV toplamı ≠ başlık KDV'si olabilir (her satır ayrı split). |
 | R11 | **Sahte mutabakat**: `receivedAmount` hiç verilmiyor → her zaman `reconciled`; ücret sabit oran (bilinmeyen sağlayıcı %3) | `fulfillment.ts:76-81`, `reconciliation.ts:5-34` | "Mutabık" rozetleri anlamsız; PSP raporu ile eşleşme yok. |
 | R12 | **Paraşüt duplicate**: Gönder butonu kabul edilmiş faturada da aktif ve `force:true` gönderir; `force` idempotens kontrolünü atlar; job timeout'unda (45 sn) satış faturası Paraşüt'te kalmış olsa da sonuç `failed` → yeniden deneme yeni `sales_invoices` yaratır | `invoice-gib-table.tsx:470-477,697-702`, `submit.ts:58-71`, `parasut/provider.ts:80-112` | Paraşüt'te mükerrer fatura/e-arşiv. |

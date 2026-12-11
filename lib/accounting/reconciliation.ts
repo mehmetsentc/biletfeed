@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db/prisma';
 import { logAccountingAudit } from '@/lib/accounting/audit';
+import { isUniqueViolation } from '@/lib/accounting/db-errors';
 
 /**
  * Ödeme geçidi komisyon oranı TAHMİNİ — gerçek PSP kesintisi değildir.
@@ -25,9 +26,13 @@ export async function reconcilePayment(params: {
   receivedAmount?: number;
   currency?: 'TRY' | 'USD' | 'EUR';
 }) {
-  const existing = await prisma.paymentReconciliation.findFirst({
-    where: { orderId: params.orderId }
-  });
+  // DB: payment_reconciliations_one_per_order (kısmi tekil indeks)
+  const findExisting = () =>
+    prisma.paymentReconciliation.findFirst({
+      where: { orderId: params.orderId },
+      orderBy: { createdAt: 'asc' }
+    });
+  const existing = await findExisting();
   if (existing) return existing;
 
   const received = params.receivedAmount ?? params.expectedAmount;
@@ -39,25 +44,33 @@ export async function reconcilePayment(params: {
       ? 'reconciled'
       : 'mismatch';
 
-  const row = await prisma.paymentReconciliation.create({
-    data: {
-      orderId: params.orderId,
-      provider: params.provider,
-      providerRef: params.providerRef ?? null,
-      expectedAmount: params.expectedAmount,
-      receivedAmount: received,
-      feeAmount,
-      netAmount,
-      currency: params.currency ?? 'TRY',
-      status,
-      reconciledAt: status === 'reconciled' ? new Date() : null,
-      metadata: {
-        feeSource: 'estimated',
-        estimatedFeeRate: feeRate,
-        providerVerified: false
+  let row;
+  try {
+    row = await prisma.paymentReconciliation.create({
+      data: {
+        orderId: params.orderId,
+        provider: params.provider,
+        providerRef: params.providerRef ?? null,
+        expectedAmount: params.expectedAmount,
+        receivedAmount: received,
+        feeAmount,
+        netAmount,
+        currency: params.currency ?? 'TRY',
+        status,
+        reconciledAt: status === 'reconciled' ? new Date() : null,
+        metadata: {
+          feeSource: 'estimated',
+          estimatedFeeRate: feeRate,
+          providerVerified: false
+        }
       }
-    }
-  });
+    });
+  } catch (err) {
+    if (!isUniqueViolation(err)) throw err;
+    const winner = await findExisting();
+    if (winner) return winner;
+    throw err;
+  }
 
   await logAccountingAudit({
     action: 'reconciliation.created',

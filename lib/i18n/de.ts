@@ -330,6 +330,8 @@ export const de: TranslationKeys = {
     viewMyTickets: 'Meine Tickets anzeigen',
     moreEvents: 'Weitere Events',
     failTitle: 'Zahlung nicht abgeschlossen',
+    paymentReceivedNeedsReview:
+      'Ihre Zahlung ist eingegangen, das Ticket konnte jedoch nicht automatisch ausgestellt werden. Unser Team prüft den Vorgang und meldet sich zu Ticket oder Erstattung. Bitte nicht erneut bezahlen.',
     failBody:
       'Die Transaktion wurde abgebrochen oder die Zahlung ist fehlgeschlagen.',
     backToEvents: 'Zurück zu Events',

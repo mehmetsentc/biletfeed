@@ -5,6 +5,7 @@ import {
   createScannerGateCode,
   listScannerGateCodes,
   pruneStaleScannerGateCodes,
+  revokeScannerGateCode,
   SCANNER_GATE_CODE_TTL_SEC,
   SCANNER_GATE_MAX_ACTIVE_CODES
 } from '@/lib/auth/scanner-gate';
@@ -14,6 +15,8 @@ import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 const postSchema = z.object({
   eventId: z.string().uuid('Geçerli bir etkinlik seçin')
 });
+
+const revokeIdSchema = z.string().uuid('Geçersiz kapı kodu');
 
 export async function GET() {
   const ctx = await requireOrganizerSession();
@@ -83,6 +86,7 @@ export async function POST(request: NextRequest) {
     });
 
     return NextResponse.json({
+      id: created.id,
       pin: created.pin,
       redeemCode: created.redeemCode,
       code: created.redeemCode,
@@ -107,6 +111,30 @@ export async function DELETE(request: NextRequest) {
   const ctx = await requireOrganizerSession();
   if (!ctx) {
     return NextResponse.json({ error: 'Yetkisiz' }, { status: 401 });
+  }
+
+  // `?id=<kod satırı>` → aktif kodu iptal et (bu koddan açılmış kapı oturumları
+  // bir sonraki istekte reddedilir). Parametre yoksa: süresi dolmuşları temizle.
+  const revokeIdRaw = request.nextUrl.searchParams.get('id');
+  if (revokeIdRaw !== null) {
+    const revokeId = revokeIdSchema.safeParse(revokeIdRaw);
+    if (!revokeId.success) {
+      return NextResponse.json({ error: 'Geçersiz kapı kodu' }, { status: 400 });
+    }
+    const revoked = await revokeScannerGateCode(ctx.organizer.id, revokeId.data);
+    if (!revoked) {
+      return NextResponse.json(
+        { error: 'Kapı kodu bulunamadı veya zaten iptal edilmiş' },
+        { status: 404 }
+      );
+    }
+    const codes = await listScannerGateCodes(ctx.organizer.id);
+    return NextResponse.json({
+      revoked: true,
+      codes,
+      maxActiveCodes: SCANNER_GATE_MAX_ACTIVE_CODES,
+      ttlHours: SCANNER_GATE_CODE_TTL_SEC / 3600
+    });
   }
 
   const result = await pruneStaleScannerGateCodes(ctx.organizer.id);

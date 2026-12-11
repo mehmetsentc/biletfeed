@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { prisma } from '@/lib/db/prisma';
 
 export type AuditAction =
@@ -29,8 +30,8 @@ export async function logAccountingAudit(params: {
   before?: unknown;
   after?: unknown;
   ipAddress?: string | null;
-}): Promise<void> {
-  await prisma.accountingAuditLog.create({
+}, db: Pick<Prisma.TransactionClient, 'accountingAuditLog'> = prisma): Promise<void> {
+  await db.accountingAuditLog.create({
     data: {
       action: params.action,
       entityType: params.entityType,

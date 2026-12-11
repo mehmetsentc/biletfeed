@@ -30,10 +30,16 @@
 - [ ] P2 Search Console Alan mülkü + sitemap gönderimi (sahibi)
 
 ## Görev sırası (kullanıcı onaylı, 2026-12-07)
-- [x] **GÖREV 01** — P2024/P1017 DB stabilizasyonu (dalda; Preview + production onayı bekliyor)
-- [x] **GÖREV 01.1** — Production readiness doğrulaması (rapor sunuldu; production onayı bekliyor)
-- [x] **GÖREV 01.2** — Güvenlik denetimi, ortam izolasyonu, release gate (rapor sunuldu; production onayı bekliyor)
-- [ ] **GÖREV 02** — Ödeme sonrası stok yetersizliğinde güvenli otomatik iade
+- [x] **GÖREV 01** — P2024/P1017 DB stabilizasyonu (production, 2026-12-07)
+- [x] **GÖREV 01.1** — Production readiness doğrulaması (production, 2026-12-07)
+- [x] **GÖREV 01.2** — Güvenlik denetimi, ortam izolasyonu, release gate (production, 2026-12-07)
+- [x] **GÖREV 01.3** — Release kontrolleri + production deploy `83f6044` (7 günlük gözlem 2026-12-14'e kadar açık)
+- [ ] **GÖREV 02** — Finansal bütünlük: tahsilat defteri, güvenli iade, mutabakat cron'u, admin kuyruğu (dal `claude/gorev-02-finansal-butunluk`; kod hazır, **production + migration onayı bekliyor**)
+  - [ ] Migration `20261208000000_payment_captures_and_refunds` içeriği/rollback planı kullanıcıya sunuldu → onay
+  - [ ] iyzico sandbox ile uçtan uca: ödeme, v1/v2 iade, zaman aşımı, tekrar gönderim davranışı (idempotency) doğrulaması
+  - [ ] `IYZICO_REFUND_API=v2` yalnızca sandbox doğrulamasından sonra
+  - [ ] `AUTO_REFUND_ENABLED` yalnızca sandbox + üretimde gözlem sonrası, ayrı onayla
+  - [ ] Neon erişimi gelince salt okunur üretim denetimi (ödendi-biletsiz, iptal-tahsil, çift tahsilat; yalnızca toplam sayılar)
 - [ ] **GÖREV 03** — iyzico ödeme mutabakat sistemi
 - [ ] **GÖREV 04** — Baseline migration ve şema güvenliği
 - [~] **GÖREV 05** — Marka kimliği ve merkezi design system standardizasyonu (P2, aşağıda) — dal hazır, production onayı bekliyor
@@ -64,15 +70,16 @@
 
 ## GÖREV 01 sonrası izleme
 - [x] Preview'da smoke test (GET; Preview production verisini kullanıyor)
-- [ ] Production onayı sonrası 15 dk / 1 sa / 24 sa / 7 gün gözlem planı (`docs/kb/00-altyapi-vercel-neon-storage.md` → Rollback planı); 7 gün Vercel loglarında `[db] connection_error` ve P1017/P2024 sayısını izle (önceki: 90 günde 12 olay)
+- [x] Production deploy (2026-12-07 ~23:36 UTC); ilk 30 dk: runtime hatası 0, P1017/P2024 0
+- [ ] 1 sa / 24 sa / 7 gün gözlem (elle; otomatik izleme yok) — plan: (`docs/kb/00-altyapi-vercel-neon-storage.md` → Rollback planı); 7 gün Vercel loglarında `[db] connection_error` ve P1017/P2024 sayısını izle (önceki: 90 günde 12 olay)
 - [ ] Neon MCP yetkisi gelince: KB `00-altyapi` → "Neon MCP bağlantısı" kontrol listesi (sürüm, compute, autosuspend, bağlantılar, yavaş sorgular, boyut, index, maliyet) ve salt okunur ödeme tutarlılığı sorguları
 
 ## P1
-- [ ] **Finansal risk 1 — tahsil edilmiş ama biletsiz sipariş** (`status=paid`, bilet yok): otomatik onarılmıyor; callback `alreadyFulfilled` + 0 bilet döner (entegrasyon testinde BELGELEME). Tespit sorgusu ve iyzico `retrieve` ile doğrulama, güvenli bilet üretimi veya iade kararı → **GÖREV 03**. Mevcut production kayıtları: Neon erişimi olmadığı için kontrol edilemedi (BLOCKED).
-- [ ] **Finansal risk 2 — tahsil edilmiş ama bilet de iade de oluşmamış sipariş** (iptal edilmiş sipariş PSP'de tahsil edilmiş; kullanıcının aynı etkinlikte başka ödenmiş siparişi var → bilet üretilmiyor, iade işaretlenmiyor; ayrıca ödeme sonrası stok yetersizliği) → güvenli otomatik iade **GÖREV 02**, mutabakat **GÖREV 03**.
+- [ ] (GÖREV 02 dalında çözüldü, yayın bekliyor) **Finansal risk 1 — tahsil edilmiş ama biletsiz sipariş** (`status=paid`, bilet yok): otomatik onarılmıyor; callback `alreadyFulfilled` + 0 bilet döner (entegrasyon testinde BELGELEME). Tespit sorgusu ve iyzico `retrieve` ile doğrulama, güvenli bilet üretimi veya iade kararı → **GÖREV 03**. Mevcut production kayıtları: Neon erişimi olmadığı için kontrol edilemedi (BLOCKED).
+- [ ] (GÖREV 02 dalında çözüldü, yayın bekliyor) **Finansal risk 2 — tahsil edilmiş ama bilet de iade de oluşmamış sipariş** (iptal edilmiş sipariş PSP'de tahsil edilmiş; kullanıcının aynı etkinlikte başka ödenmiş siparişi var → bilet üretilmiyor, iade işaretlenmiyor; ayrıca ödeme sonrası stok yetersizliği) → güvenli otomatik iade **GÖREV 02**, mutabakat **GÖREV 03**.
 - [ ] Bu iki risk giderilip iyzico sandbox ile uçtan uca ödeme testleri tamamlanana kadar canlı bilet satışı "güvenli" olarak onaylanmaz.
-- [ ] iyzico mutabakat cron'u: `pending` + ödeme oturumu olan siparişler için `retrieve` (GÖREV 03)
-- [ ] **Preview izolasyonu (kullanıcı onayı):** Preview için Neon schema-only branch + sentetik veri, Preview kapsamında iyzico sandbox anahtarları; ardından `PREVIEW_DB_ISOLATED=true`. Kod koruması (salt okunur + canlı işlem engeli) GÖREV 01.2'de eklendi.
+- [ ] iyzico mutabakat cron'u: `pending` + ödeme oturumu olan siparişler için `retrieve` — temel sürüm GÖREV 02 dalında; ödenmiş siparişlerin PSP raporlarıyla günlük karşılaştırması GÖREV 03
+- [ ] **Preview izolasyonu (kullanıcı onayı, Neon erişimi BLOCKED; adımlar KB 00):** izolasyon yalnızca ortam adından çıkarılmamalı — DB host'unun production host'u olmadığını da doğrulayan ek kontrol (öneri). Preview için Neon schema-only branch + sentetik veri, Preview kapsamında iyzico sandbox anahtarları; ardından `PREVIEW_DB_ISOLATED=true`. Kod koruması (salt okunur + canlı işlem engeli) GÖREV 01.2'de eklendi.
 - [ ] **Bildirim/hatırlatma sistemi düzeltmesi** (mimari baştan yazılmadan):
   - 24 saat hatırlatması yanlış pencere: cron 07:00/15:00 UTC + 23–25 saat penceresi → yalnızca 06–08 / 14–16 UTC başlangıçlı etkinlikler; 2 saat (saatlik, 1,5–2,5 saat) ve kapı açılış (10 dk cron, 20 dk pencere → çift bildirim) hatırlatmaları da gözden geçirilecek
   - Europe/Istanbul saat dilimi: gösterim ve "yarın" hesapları; UTC ↔ yerel dönüşümlerinin tek yardımcıdan yapılması
@@ -118,6 +125,8 @@
 - [ ] Repo hijyeni: mobileprovision, plist, ekran görüntüleri, ölü `/dashboard`, `lib/auth/bootstrap-admins.ts` içindeki kişisel e-postayı env'e taşı
 
 ## P3
+- [ ] Upstash "url/token missing" uyarısı: `lib/redis.ts` eski `redis` export'unu kaldır (rate limit şu an bellek içi)
+- [ ] Vercel fonksiyon bölgesi: loglarda `iad1`, `vercel.json` `fra1` — proje ayarını doğrula (P2'ye alınabilir; DB Frankfurt ise gecikme)
 - [ ] Native iOS/Android projelerini repoya al; mobil push; Wallet pass
 - [ ] Sunucu tarafı tam metin arama
 - [ ] Scraper'ın hukuki değerlendirmesi (UA, robots.txt)

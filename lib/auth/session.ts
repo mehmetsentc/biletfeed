@@ -6,7 +6,11 @@ import {
   verifySessionSignature
 } from '@/lib/auth/session-crypto';
 import { resolveSessionAccess } from '@/lib/services/user-queries';
-import { isSessionRevoked, newSessionId } from '@/lib/auth/session-revocation';
+import {
+  isScannerGateSessionActive,
+  isSessionRevoked,
+  newSessionId
+} from '@/lib/auth/session-revocation';
 import { isDatabaseConfigured } from '@/lib/db/prisma';
 
 // firebase-admin import YOK — ESM uyumsuzluğunu önlemek için
@@ -33,6 +37,12 @@ export interface SessionUser {
   scope?: typeof SCANNER_SESSION_SCOPE;
   scannerOrganizerId?: string;
   scannerEventId?: string;
+  /**
+   * Scanner oturumunu veren kapı kodu satırının kimliği (`scanner_gate_codes.id`).
+   * Her istekte kodun hâlâ aktif olduğu doğrulanır (iptal / silme → oturum biter).
+   * Bu sürüm öncesi scanner çerezlerinde yok.
+   */
+  scannerGateCodeId?: string;
   /** Oturum kimliği (sunucu taraflı iptal) — eski çerezlerde yok */
   sid?: string;
   /** Oturumun ilk oluşturulma zamanı (ms); yenilemelerde korunur */
@@ -88,6 +98,8 @@ export function buildScannerSessionCookie(params: {
   role: UserRole;
   organizerId: string;
   eventId?: string;
+  /** Oturumu veren kapı kodu satırı (`scanner_gate_codes.id`) — iptal kontrolü için */
+  gateCodeId?: string;
   /** Kapı kodunun bitiş zamanı (ms) — oturum bunu ve 24 saati aşmaz */
   gateExpiresAt: number;
 }): string {
@@ -102,6 +114,7 @@ export function buildScannerSessionCookie(params: {
     scope: SCANNER_SESSION_SCOPE,
     sOrg: params.organizerId,
     ...(params.eventId ? { sEv: params.eventId } : {}),
+    ...(params.gateCodeId ? { gid: params.gateCodeId } : {}),
     exp
   });
 }
@@ -128,6 +141,7 @@ function verifySimpleSession(token: string): SessionUser | null {
       scope?: string;
       sOrg?: string;
       sEv?: string;
+      gid?: string;
       purpose?: string;
     };
 
@@ -161,7 +175,8 @@ function verifySimpleSession(token: string): SessionUser | null {
         ...base,
         scope: SCANNER_SESSION_SCOPE,
         scannerOrganizerId: parsed.sOrg,
-        scannerEventId: typeof parsed.sEv === 'string' ? parsed.sEv : undefined
+        scannerEventId: typeof parsed.sEv === 'string' ? parsed.sEv : undefined,
+        ...(typeof parsed.gid === 'string' && parsed.gid ? { scannerGateCodeId: parsed.gid } : {})
       };
     }
     return base;
@@ -197,6 +212,10 @@ export async function resolveSessionFromToken(
         { requireFresh }
       );
       if (revoked) return null;
+      // Kapı kodu oturumu: kodu iptal edilmiş / silinmiş / süresi dolmuşsa bir sonraki istekte biter
+      if (parsed.scope === SCANNER_SESSION_SCOPE && !(await isScannerGateSessionActive(parsed))) {
+        return null;
+      }
       return { ...parsed, role: access.role };
     }
     if (isDatabaseConfigured()) {

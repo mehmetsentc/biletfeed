@@ -39,14 +39,17 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       cancelOnly: parsed.data.cancelOnly,
       fallbackBankRefund: parsed.data.fallbackBankRefund,
       bankDetails: parsed.data.bankDetails,
-      actorId: guard.ctx.session.uid
+      actorId: guard.ctx.access.userId,
+      actorRole: 'admin'
     });
 
     if (!result.ok) {
       return NextResponse.json(
         {
           error: result.message,
-          needsBankRefund: result.needsBankRefund
+          needsBankRefund: result.needsBankRefund,
+          outcome: result.outcome,
+          refundId: result.refundId
         },
         { status: result.needsBankRefund ? 422 : 400 }
       );

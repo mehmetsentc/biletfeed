@@ -1,51 +1,33 @@
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
-import { createCreditNoteForRefund } from '@/lib/accounting/invoice';
-import { cancelPayoutsForOrder } from '@/lib/accounting/commission';
-import { reverseRevenueForOrder } from '@/lib/accounting/revenue';
-import { markReconciliationRefunded } from '@/lib/accounting/reconciliation';
-import { logAccountingAudit } from '@/lib/accounting/audit';
+import {
+  runRefundAccountingNow,
+  SETTLED_REFUND_WHERE,
+  type AccountingJobRunResult
+} from '@/lib/accounting/jobs';
 
 /**
  * Sipariş iadesi muhasebe ters kayıtları:
- * credit note + orijinal e-belge iptal + hakediş iptali + gelir reverse + mutabakat
+ * iade faturası (iade başına tek) + e-belgesi; tam iadede orijinal e-belge
+ * iptali + hakediş iptali + gelir tersine + mutabakat işareti.
+ *
+ * RC muhasebe: her iade (`payment_refunds`) kendi `accounting_jobs` satırıyla
+ * izlenir ve yeniden denenir (lib/accounting/jobs.ts). Bu fonksiyon siparişin
+ * muhasebeye yansıyacak (kart iadesi başarılı veya EFT'si tamamlanmış) iadelerini
+ * kuyruğa alıp çalıştırır.
  */
-export async function processOrderRefundAccounting(orderId: string): Promise<void> {
+export async function processOrderRefundAccounting(
+  orderId: string
+): Promise<AccountingJobRunResult[]> {
   await ensureDbConnection();
-
-  const original = await prisma.invoice.findFirst({
-    where: { orderId, status: 'issued', type: { not: 'credit_note' } },
-    select: { id: true }
+  const refunds = await prisma.paymentRefund.findMany({
+    where: { orderId, ...SETTLED_REFUND_WHERE },
+    select: { id: true, orderId: true },
+    orderBy: { createdAt: 'asc' }
   });
-
-  const credit = await createCreditNoteForRefund(orderId);
-
-  if (original) {
-    try {
-      const { cancelInvoiceOnChannel } = await import(
-        '@/lib/accounting/einvoice/cancel'
-      );
-      await cancelInvoiceOnChannel({
-        invoiceId: original.id,
-        reason: 'order_refund'
-      });
-    } catch (err) {
-      console.error('[accounting] einvoice cancel', orderId, err);
-    }
+  const results: AccountingJobRunResult[] = [];
+  for (const refund of refunds) {
+    const r = await runRefundAccountingNow(refund, 'direct');
+    if (r) results.push(r);
   }
-
-  const cancelledPayouts = await cancelPayoutsForOrder(orderId, 'order_refund');
-  const reversedRevenue = await reverseRevenueForOrder(orderId);
-  await markReconciliationRefunded(orderId);
-
-  await logAccountingAudit({
-    action: 'refund.processed',
-    entityType: 'order',
-    entityId: orderId,
-    after: {
-      creditNoteId: credit?.id ?? null,
-      cancelledInvoiceId: original?.id ?? null,
-      cancelledPayoutCount: cancelledPayouts.length,
-      reversedRevenueCount: reversedRevenue.length
-    }
-  });
+  return results;
 }

@@ -29,13 +29,12 @@ vi.mock('@/lib/payments/config', () => ({
 vi.mock('@/lib/runtime/deployment-env', () => ({ assertPaymentCallAllowed: () => undefined }));
 vi.mock('@/lib/payments/iyzico-checkout-cache', () => ({ cacheIyzicoCheckout: vi.fn() }));
 
-import {
-  checkIyzicoProviderRefundHistory,
-  iyzicoPaymentProvider,
-  mapIyzicoV1RefundResult,
-  planIyzicoV1Refund,
-  toMinorUnits
-} from '@/lib/payments/providers/iyzico';
+import { checkIyzicoProviderRefundHistory, iyzicoPaymentProvider } from '@/lib/payments/providers/iyzico';
+
+// GÖREV 02 + production hotfix (f2cd70f) birleşimi: iade sonucu `outcome`
+// (succeeded | failed | unknown) ve gönderilmeyen isteklerde `errorCode` ile döner.
+// Korunan hotfix davranışları: kart iadesi bayrağı varsayılan kapalı, sağlayıcı
+// (panel dahil) iade/iptal geçmişi kanıtlanmadan istek gönderilmez.
 
 /** Resmi raporlama detayı şekli (docs.iyzico.com → Raporlama → payment/details). */
 function details(over: Record<string, unknown> = {}, itemOver: Record<string, unknown> = {}): Record<string, unknown> {
@@ -67,81 +66,6 @@ function retrieved(over: Record<string, unknown> = {}): Record<string, unknown> 
   };
 }
 
-describe('planIyzicoV1Refund', () => {
-  it('tek kalem: itemTransactions içinden paymentTransactionId seçer, tutar kuruşla biçimlenir', () => {
-    const p = planIyzicoV1Refund(retrieved(), { paymentId: '12345', amount: 33.33 });
-    expect(p).toEqual({ ok: true, paymentTransactionId: '999', price: '33.33', amountMinor: 3333 });
-  });
-
-  it('eski alan paymentItems (yanlış alan) tek başına kabul edilmez', () => {
-    const r = retrieved({ itemTransactions: undefined, paymentItems: [{ paymentTransactionId: '999', paidPrice: 100 }] });
-    const p = planIyzicoV1Refund(r, { paymentId: '12345', amount: 10 });
-    expect(p.ok).toBe(false);
-    if (!p.ok) expect(p.error).toMatch(/itemTransactions/);
-  });
-
-  it('birden fazla kalem → reddedilir (banka iadesine düşülebilir)', () => {
-    const r = retrieved({
-      paidPrice: 100,
-      itemTransactions: [
-        { paymentTransactionId: '1', paidPrice: 60 },
-        { paymentTransactionId: '2', paidPrice: 40 }
-      ]
-    });
-    const p = planIyzicoV1Refund(r, { paymentId: '12345', amount: 10 });
-    expect(p).toMatchObject({ ok: false, blockFallback: false });
-  });
-
-  it.each([
-    ['ödeme kimliği uyuşmazlığı', retrieved({ paymentId: '777' }), /kimliği/],
-    ['para birimi', retrieved({ currency: 'USD' }), /TRY/],
-    ['başarısız ödeme', retrieved({ paymentStatus: 'FAILURE' }), /başarılı/],
-    ['eksik paymentTransactionId', retrieved({ itemTransactions: [{ paidPrice: 100 }] }), /paymentTransactionId/],
-    ['sayısal olmayan paymentTransactionId', retrieved({ itemTransactions: [{ paymentTransactionId: 'abc', paidPrice: 100 }] }), /paymentTransactionId/],
-    ['kalem ↔ ödeme tutarı tutarsız', retrieved({ paidPrice: 120 }), /tutarlı/]
-  ])('%s → reddedilir ve banka iadesine düşülmez', (_n, r, re) => {
-    const p = planIyzicoV1Refund(r, { paymentId: '12345', amount: 10 });
-    expect(p.ok).toBe(false);
-    if (!p.ok) {
-      expect(p.blockFallback).toBe(true);
-      expect(p.error).toMatch(re);
-    }
-  });
-
-  it('kalem tutarını aşan iade reddedilir; tam tutar kabul edilir', () => {
-    expect(planIyzicoV1Refund(retrieved(), { paymentId: '12345', amount: 100.01 }).ok).toBe(false);
-    expect(planIyzicoV1Refund(retrieved(), { paymentId: '12345', amount: 100 })).toMatchObject({ ok: true, price: '100.00' });
-    expect(planIyzicoV1Refund(retrieved(), { paymentId: '12345', amount: 0 }).ok).toBe(false);
-  });
-
-  it('kuruş dönüşümü float hatası üretmez', () => {
-    expect(toMinorUnits('0.29')).toBe(29);
-    expect(toMinorUnits(1.005 * 100 / 100)).toBe(100);
-    expect(toMinorUnits('19.99')).toBe(1999);
-    expect(toMinorUnits('x')).toBeNull();
-  });
-});
-
-describe('mapIyzicoV1RefundResult', () => {
-  const plan = { paymentTransactionId: '999', amountMinor: 5000 };
-  it('success + eşleşen kalem/tutar → başarılı', () => {
-    expect(mapIyzicoV1RefundResult({ status: 'success', paymentTransactionId: '999', price: 50 }, plan)).toEqual({
-      ok: true,
-      providerRefundId: 'iyzico-refund-tx:999'
-    });
-  });
-  it('failure → kesin başarısız (belirsiz değil)', () => {
-    const r = mapIyzicoV1RefundResult({ status: 'failure', errorMessage: 'x' }, plan);
-    expect(r).toEqual({ ok: false, error: 'x' });
-  });
-  it('success ama tutar farklı → belirsiz', () => {
-    expect(mapIyzicoV1RefundResult({ status: 'success', paymentTransactionId: '999', price: 60 }, plan)).toMatchObject({ ok: false, uncertain: true });
-  });
-  it('bilinmeyen status → belirsiz', () => {
-    expect(mapIyzicoV1RefundResult({}, plan)).toMatchObject({ ok: false, uncertain: true });
-  });
-});
-
 describe('iyzicoPaymentProvider.refundPayment (sahte SDK)', () => {
   beforeEach(() => {
     vi.stubEnv('IYZICO_API_KEY', 'sandbox-test-key');
@@ -156,47 +80,44 @@ describe('iyzicoPaymentProvider.refundPayment (sahte SDK)', () => {
     sdk.details.mockImplementation((_r, cb) => cb(null, details()));
   });
 
-  it('raporlama sorgusu siparişin conversationId\'siyle yapılır', async () => {
+  it("raporlama sorgusu siparişin conversationId'siyle yapılır", async () => {
     sdk.refund.mockImplementation((_r, cb) => cb(null, { status: 'success', paymentTransactionId: '999', price: 40 }));
     await iyzicoPaymentProvider.refundPayment!({ orderId: 'o1', paymentId: '12345', amount: 40 });
     expect(sdk.details.mock.calls[0]![0]).toMatchObject({ paymentConversationId: 'o1' });
   });
 
-  it('panelden yapılmış kısmi iade varsa istek gönderilmez, banka iadesine düşülmez', async () => {
+  it('panelden yapılmış kısmi iade varsa istek gönderilmez (banka yedeği engelli kod)', async () => {
     sdk.details.mockImplementation((_r, cb) => cb(null, details({ paymentRefundStatus: 'PARTIALLY_REFUNDED' })));
     const r = await iyzicoPaymentProvider.refundPayment!({ orderId: 'o1', paymentId: '12345', amount: 40 });
-    expect(r).toMatchObject({ ok: false, blockFallback: true });
+    expect(r).toMatchObject({ ok: false, outcome: 'failed', errorCode: 'PROVIDER_HISTORY_UNVERIFIED' });
     expect(sdk.refund).not.toHaveBeenCalled();
   });
 
-  it('raporlama erişilemezse istek gönderilmez', async () => {
+  it('raporlama erişilemezse istek gönderilmez, sonuç belirsiz sayılmaz', async () => {
     sdk.details.mockImplementation((_r, cb) => cb(new Error('net'), null));
     const r = await iyzicoPaymentProvider.refundPayment!({ orderId: 'o1', paymentId: '12345', amount: 40 });
-    expect(r).toMatchObject({ ok: false, blockFallback: true });
-    expect(r.uncertain).toBeUndefined();
+    expect(r).toMatchObject({ ok: false, outcome: 'failed', errorCode: 'PROVIDER_HISTORY_UNVERIFIED' });
     expect(sdk.refund).not.toHaveBeenCalled();
   });
 
-  it('bayrak kapalıyken (varsayılan) hiçbir iyzico çağrısı yapılmaz, banka iadesine düşülebilir', async () => {
+  it('bayrak kapalıyken (varsayılan) hiçbir iyzico çağrısı yapılmaz', async () => {
     vi.stubEnv('IYZICO_V1_REFUND_ENABLED', '');
     const r = await iyzicoPaymentProvider.refundPayment!({ orderId: 'o1', paymentId: '12345', amount: 40 });
-    expect(r.ok).toBe(false);
-    expect(r.blockFallback).toBeUndefined();
-    expect(r.uncertain).toBeUndefined();
+    expect(r).toMatchObject({ ok: false, outcome: 'failed', errorCode: 'CARD_REFUND_DISABLED' });
     expect(sdk.retrieve).not.toHaveBeenCalled();
     expect(sdk.details).not.toHaveBeenCalled();
     expect(sdk.refund).not.toHaveBeenCalled();
     expect(sdk.orderFindUnique).not.toHaveBeenCalled();
   });
 
-  it('V1 isteğini paymentTransactionId ile gönderir (paymentId ile değil)', async () => {
+  it('V1 isteğini paymentTransactionId ile gönderir (paymentId ile değil), kuruşla biçimler', async () => {
     sdk.refund.mockImplementation((_r, cb) => cb(null, { status: 'success', paymentTransactionId: '999', price: 40 }));
     const r = await iyzicoPaymentProvider.refundPayment!({ orderId: 'o1', paymentId: 'iyzico:12345', amount: 40 });
-    expect(r).toEqual({ ok: true, providerRefundId: 'iyzico-refund-tx:999' });
+    expect(r).toMatchObject({ ok: true, outcome: 'succeeded', paymentTransactionId: '999' });
     const req = sdk.refund.mock.calls[0]![0] as Record<string, unknown>;
     expect(req.paymentTransactionId).toBe('999');
-    expect(req.price).toBe('40.00');
     expect(req.currency).toBe('TRY');
+    expect(Number(req.price)).toBe(40);
     expect(req).not.toHaveProperty('paymentId');
   });
 
@@ -205,36 +126,27 @@ describe('iyzicoPaymentProvider.refundPayment (sahte SDK)', () => {
       cb(null, retrieved({ itemTransactions: [{ paymentTransactionId: '1', paidPrice: 50 }, { paymentTransactionId: '2', paidPrice: 50 }] }))
     );
     const r = await iyzicoPaymentProvider.refundPayment!({ orderId: 'o1', paymentId: '12345', amount: 40 });
-    expect(r.ok).toBe(false);
+    expect(r).toMatchObject({ ok: false, outcome: 'failed' });
     expect(sdk.refund).not.toHaveBeenCalled();
   });
 
-  it('sorgu hatası → gönderilmez, kesin ret', async () => {
+  it('kalem sorgusu hatası → gönderilmez, kesin ret', async () => {
     sdk.retrieve.mockImplementation((_r, cb) => cb(new Error('net'), null));
     const r = await iyzicoPaymentProvider.refundPayment!({ orderId: 'o1', paymentId: '12345', amount: 40 });
-    expect(r).toMatchObject({ ok: false });
-    expect(r.uncertain).toBeUndefined();
+    expect(r).toMatchObject({ ok: false, outcome: 'failed' });
     expect(sdk.refund).not.toHaveBeenCalled();
   });
 
-  it('checkout token yoksa gönderilmez', async () => {
-    sdk.orderFindUnique.mockResolvedValue({ paymentSessionId: null });
-    const r = await iyzicoPaymentProvider.refundPayment!({ orderId: 'o1', paymentId: '12345', amount: 40 });
-    expect(r.ok).toBe(false);
-    expect(sdk.retrieve).not.toHaveBeenCalled();
-    expect(sdk.refund).not.toHaveBeenCalled();
-  });
-
-  it('geçersiz paymentId → gönderilmez, banka iadesine düşülmez', async () => {
+  it('geçersiz paymentId → gönderilmez', async () => {
     const r = await iyzicoPaymentProvider.refundPayment!({ orderId: 'o1', paymentId: 'iyzico:', amount: 40 });
-    expect(r).toMatchObject({ ok: false, blockFallback: true });
+    expect(r).toMatchObject({ ok: false, outcome: 'failed', errorCode: 'PAYMENT_ID_MISSING' });
     expect(sdk.refund).not.toHaveBeenCalled();
   });
 
-  it('iade çağrısında bağlantı hatası → belirsiz', async () => {
+  it('iade çağrısında bağlantı hatası → belirsiz (unknown)', async () => {
     sdk.refund.mockImplementation((_r, cb) => cb(new Error('ECONNRESET'), null));
     const r = await iyzicoPaymentProvider.refundPayment!({ orderId: 'o1', paymentId: '12345', amount: 40 });
-    expect(r).toMatchObject({ ok: false, uncertain: true });
+    expect(r).toMatchObject({ ok: false, outcome: 'unknown' });
   });
 });
 

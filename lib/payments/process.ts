@@ -1,5 +1,6 @@
 import { getPaymentProvider } from '@/lib/payments/provider';
 import { assertPaidCheckoutEnabled } from '@/lib/payments/sales-lock';
+import { assertCheckoutProviderReady } from '@/lib/payments/checkout-provider-guard';
 import type {
   PaymentInitInput,
   PaymentInitResult,
@@ -16,11 +17,9 @@ export async function startPaymentCheckout(
   const provider = getPaymentProvider(providerName);
   // İkinci savunma hattı: yeni bir ödeme başlatma yolu eklense de kilit geçerli kalır.
   assertPaidCheckoutEnabled(provider.name);
-  if (!provider.isConfigured()) {
-    throw new Error(
-      `${provider.name} ödeme sağlayıcısı yapılandırılmamış. Ortam değişkenlerini kontrol edin.`
-    );
-  }
+  // Asıl kontrol sipariş yazımından önce yapılır (createCheckout/createCartCheckout);
+  // burada yalnız ikinci savunma hattı.
+  assertCheckoutProviderReady(provider.name);
   return provider.createCheckoutSession(input);
 }
 

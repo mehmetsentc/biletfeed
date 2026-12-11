@@ -260,6 +260,7 @@ export const toslaPaymentProvider: PaymentProvider = {
       orderId:           resolvedOrderId,
       providerPaymentId: data['TransactionId'] ?? data['ThreeDSessionId'] ?? '',
       status:            isPaid ? 'paid' : 'failed',
+      ...(data['ThreeDSessionId'] ? { sessionId: data['ThreeDSessionId'] } : {}),
       amount,
       currency:          'TRY',
     };
