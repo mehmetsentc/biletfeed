@@ -1,5 +1,6 @@
 import { after } from 'next/server';
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
+import { enqueueSaleAccounting } from '@/lib/accounting/jobs';
 import {
   buildTicketQrPayload,
   generateTicketCode,
@@ -820,6 +821,9 @@ export async function fulfillFreeOrder(params: {
       }
     });
 
+    // Muhasebe işi sipariş ile atomik açılır (RC muhasebe; lib/accounting/jobs.ts)
+    await enqueueSaleAccounting(tx, [created.id], 'fulfillment');
+
     for (const line of params.lines) {
       await issueTickets(tx, {
         orderId: created.id,
@@ -843,8 +847,9 @@ export async function fulfillFreeOrder(params: {
   // bitene kadar canlı tutulur (aksi halde fatura kesimi sessizce yarıda kesilebiliyordu).
   after(async () => {
     try {
-      const { processOrderAccounting } = await import('@/lib/accounting/fulfillment');
-      await processOrderAccounting(order.id);
+      // Hata iş satırına yazılır ve muhasebe cron'u yeniden dener
+      const { runSaleAccountingNow } = await import('@/lib/accounting/jobs');
+      await runSaleAccountingNow(order.id);
     } catch (err) {
       console.error('[accounting] free order', order.id, err);
     }
@@ -1259,6 +1264,18 @@ export async function fulfillPaidOrder(params: {
       ticketCount += siblingTickets;
     }
 
+    // Muhasebe işi ödeme ile atomik açılır: sipariş paid ise iş kaydı da vardır.
+    // Fatura başarısı tahsilattan ayrı izlenir (RC muhasebe; lib/accounting/jobs.ts).
+    const accountingOrderIds = order.cartGroupId
+      ? (
+          await tx.order.findMany({
+            where: { cartGroupId: order.cartGroupId, status: 'paid', deletedAt: null },
+            select: { id: true }
+          })
+        ).map((o) => o.id)
+      : [];
+    await enqueueSaleAccounting(tx, [order.id, ...accountingOrderIds], 'fulfillment');
+
     await releaseSeatHoldsForOrders(tx, [order.id]);
 
     return {
@@ -1303,8 +1320,9 @@ export async function fulfillPaidOrder(params: {
         }
 
         try {
-          const { processOrderAccounting } = await import('@/lib/accounting/fulfillment');
-          await processOrderAccounting(result.orderId);
+          // Hata iş satırına yazılır ve muhasebe cron'u yeniden dener
+          const { runSaleAccountingNow } = await import('@/lib/accounting/jobs');
+          await runSaleAccountingNow(result.orderId);
         } catch (err) {
           console.error('[accounting] paid order', result.orderId, err);
         }
@@ -1339,10 +1357,10 @@ export async function fulfillPaidOrder(params: {
                 sibling.event.title,
                 sibling.id
               ).catch(() => {});
-              const { processOrderAccounting } = await import(
-                '@/lib/accounting/fulfillment'
+              const { runSaleAccountingNow } = await import(
+                '@/lib/accounting/jobs'
               );
-              await processOrderAccounting(sibling.id);
+              await runSaleAccountingNow(sibling.id);
             } catch (err) {
               console.error('[accounting] cart sibling', sibling.id, err);
             }

@@ -19,6 +19,22 @@ type Summary = {
   refundsPending: number;
   refundsUnknown: number;
   refunds30d: { status: string; count: number; amountMinor: number }[];
+  accountingJobs?: Record<string, number>;
+};
+
+type AccountingJobRow = {
+  id: string;
+  kind: 'sale' | 'refund';
+  orderRef: string;
+  event: string | null;
+  orderStatus: string;
+  status: string;
+  attempts: number;
+  reason: string | null;
+  lastError: string | null;
+  invoiceStep: string | null;
+  einvoiceStep: string | null;
+  createdAt: string;
 };
 
 type Flags = {
@@ -70,6 +86,23 @@ type Overview = {
   captures: CaptureRow[];
   refunds: RefundRow[];
   recentRefunds: RefundRow[];
+  accountingJobs?: AccountingJobRow[];
+};
+
+const JOB_STATUS_LABEL: Record<string, string> = {
+  pending: 'Sırada',
+  processing: 'İşleniyor',
+  failed: 'Hata — yeniden denenecek',
+  manual_review: 'Manuel inceleme',
+  succeeded: 'Tamam'
+};
+
+const STEP_LABEL: Record<string, string> = {
+  done: 'tamam',
+  skipped: 'atlandı',
+  started: 'başladı',
+  failed: 'başarısız',
+  unknown: 'sonuç bilinmiyor'
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -198,7 +231,9 @@ export function AdminFinanceQueuePanel() {
     ['İade gerekli', s.refundRequired],
     ['Manuel inceleme', s.manualReview],
     ['Bekleyen iade', s.refundsPending],
-    ['Sonucu belirsiz iade', s.refundsUnknown]
+    ['Sonucu belirsiz iade', s.refundsUnknown],
+    ['Muhasebe hatası (fatura)', s.accountingJobs?.failed ?? 0],
+    ['Muhasebe manuel inceleme', s.accountingJobs?.manual_review ?? 0]
   ];
 
   return (
@@ -347,6 +382,56 @@ export function AdminFinanceQueuePanel() {
                     <td className="p-3 max-w-[160px] truncate">{o.event ?? '—'}</td>
                     <td className="p-3 font-medium">{money(o.totalMinor)}</td>
                     <td className="p-3">{o.provider ?? '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
+
+      {data.accountingJobs && data.accountingJobs.length > 0 ? (
+        <section className="space-y-3">
+          <h3 className="font-semibold">Muhasebe / fatura işleri</h3>
+          <p className="text-xs text-muted-foreground">
+            Tahsilattan ayrı izlenir: ödeme alınmış olsa da fatura, e-belge, hakediş veya iade faturası adımı
+            tamamlanmamış işler. &ldquo;Hata&rdquo; durumundakiler muhasebe cron&apos;u ile otomatik yeniden denenir.
+            &ldquo;Manuel inceleme&rdquo; durumundakiler otomatik denenmez (ör. e-belge sonucu bilinmiyor — sağlayıcı
+            panelinden doğrulayın; tekrar gönderim çift belge üretebilir).
+          </p>
+          <div className="overflow-x-auto rounded-lg border">
+            <table className="w-full text-sm">
+              <thead className="border-b bg-muted/50 text-left">
+                <tr>
+                  <th className="p-3">Tarih</th>
+                  <th className="p-3">Sipariş</th>
+                  <th className="p-3">Tür</th>
+                  <th className="p-3">Etkinlik</th>
+                  <th className="p-3">Durum</th>
+                  <th className="p-3">Fatura</th>
+                  <th className="p-3">e-Belge</th>
+                  <th className="p-3">Deneme</th>
+                  <th className="p-3">Neden</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.accountingJobs.map((j) => (
+                  <tr key={j.id} className="border-b last:border-0">
+                    <td className="p-3 whitespace-nowrap text-muted-foreground">{date(j.createdAt)}</td>
+                    <td className="p-3 font-mono text-xs">{j.orderRef}</td>
+                    <td className="p-3">{j.kind === 'sale' ? 'Satış' : 'İade'}</td>
+                    <td className="p-3 max-w-[160px] truncate">{j.event ?? '—'}</td>
+                    <td className="p-3">
+                      <Badge variant={j.status === 'manual_review' || j.status === 'failed' ? 'destructive' : 'secondary'}>
+                        {JOB_STATUS_LABEL[j.status] ?? j.status}
+                      </Badge>
+                    </td>
+                    <td className="p-3">{j.invoiceStep ? STEP_LABEL[j.invoiceStep] ?? j.invoiceStep : '—'}</td>
+                    <td className="p-3">{j.einvoiceStep ? STEP_LABEL[j.einvoiceStep] ?? j.einvoiceStep : '—'}</td>
+                    <td className="p-3">{j.attempts}</td>
+                    <td className="p-3 max-w-[240px] truncate text-xs text-muted-foreground" title={j.lastError ?? undefined}>
+                      {j.reason ?? j.lastError ?? '—'}
+                    </td>
                   </tr>
                 ))}
               </tbody>

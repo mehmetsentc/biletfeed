@@ -266,28 +266,15 @@ export async function processOrderRefund(
   // Sipariş sonrası muhasebe/mail — `after()` ile HTTP cevabından sonra da
   // fonksiyon bu iş bitene kadar canlı tutulur (bkz. lib/services/orders.ts).
   after(async () => {
-    if (!partial) {
-      try {
-        const { processOrderRefundAccounting } = await import('@/lib/accounting/refund');
-        await processOrderRefundAccounting(order.id);
-      } catch (err) {
-        console.error('[accounting] refund', order.id, err);
-      }
-    } else {
-      // Kısmi: credit note tutarı için metadata ile dene (tam zincir yerine fatura notu)
-      try {
-        const { createCreditNoteForRefund } = await import('@/lib/accounting/invoice');
-        const credit = await createCreditNoteForRefund(order.id, {
-          refundId: refundRow.id,
-          amount: refundRow.amountMinor / 100
-        });
-        if (credit) {
-          const { submitInvoiceToGib } = await import('@/lib/accounting/einvoice');
-          await submitInvoiceToGib({ invoiceId: credit.id });
-        }
-      } catch (err) {
-        console.error('[accounting] partial credit note', order.id, err);
-      }
+    // İade muhasebesi iade satırıyla atomik kuyruğa alındı (finalizeSucceeded /
+    // handoffToBankRefund); burada hemen çalıştırılır. Hata iş satırına yazılır,
+    // muhasebe cron'u yeniden dener. Kısmi iadede yalnızca iade tutarı kadar
+    // iade faturası kesilir.
+    try {
+      const { runRefundAccountingNow } = await import('@/lib/accounting/jobs');
+      await runRefundAccountingNow({ id: refundRow.id, orderId: order.id });
+    } catch (err) {
+      console.error('[accounting] refund', order.id, partial ? 'partial' : 'full', err);
     }
 
     try {

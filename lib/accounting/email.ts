@@ -172,3 +172,37 @@ export async function sendInvoiceEmail(params: {
     sender: 'invoice'
   });
 }
+
+/**
+ * Muhasebe işi (lib/accounting/jobs.ts) için: faturayı DB'den okuyup e-postasını
+ * gönderir. Sonuç `email_deliveries` satırındadır.
+ */
+export async function sendInvoiceEmailForInvoice(params: {
+  invoiceId: string;
+  to: string;
+  buyerName: string;
+  eventTitle: string;
+  orderId: string;
+}) {
+  const invoice = await prisma.invoice.findUnique({
+    where: { id: params.invoiceId },
+    select: {
+      invoiceNumber: true,
+      totalGross: true,
+      currency: true,
+      issuedAt: true
+    }
+  });
+  if (!invoice) return { id: '', status: 'failed', error: 'Fatura bulunamadı' };
+  return sendInvoiceEmail({
+    to: params.to,
+    invoiceNumber: invoice.invoiceNumber,
+    totalGross: invoice.totalGross,
+    currency: invoice.currency,
+    orderId: params.orderId,
+    invoiceId: params.invoiceId,
+    buyerName: params.buyerName,
+    eventTitle: params.eventTitle,
+    issuedAt: invoice.issuedAt
+  });
+}
