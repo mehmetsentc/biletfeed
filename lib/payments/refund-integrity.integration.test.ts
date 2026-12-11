@@ -11,10 +11,19 @@ import { PrismaClient } from '@prisma/client';
 import type { PaymentProvider, PaymentRefundInput, PaymentRefundResult } from '@/lib/payments/types';
 import type { AdminAccessContext, AdminPermission } from '@/lib/auth/admin-permissions';
 
+// after(): görevler toplanır; yalnızca flushAfter() ile çalıştırılır
+const afterTasks: Array<() => unknown> = [];
 vi.mock('next/server', async (importOriginal) => ({
   ...(await importOriginal<typeof import('next/server')>()),
-  after: () => {}
+  after: (fn: () => unknown) => {
+    afterTasks.push(fn);
+  }
 }));
+// İade e-postası gönderilmez
+vi.mock('@/lib/email/send-refund-email', () => ({ sendRefundNotificationEmail: vi.fn(async () => undefined) }));
+async function flushAfter() {
+  while (afterTasks.length) await afterTasks.shift()!();
+}
 // Admin route testi: oturum çerezi yok
 vi.mock('next/headers', () => ({
   cookies: async () => ({ get: () => undefined, getAll: () => [], has: () => false }),
@@ -98,6 +107,7 @@ suite('iade bütünlüğü R4–R8 (gerçek PostgreSQL)', () => {
     __setRefundProviderResolverForTests(null);
     __setRefundTimeoutForTests(null);
     vi.unstubAllEnvs();
+    afterTasks.length = 0;
   });
 
   afterAll(async () => {
@@ -667,5 +677,88 @@ suite('iade bütünlüğü R4–R8 (gerçek PostgreSQL)', () => {
     expect(fake.refundCalls).toHaveLength(0);
     expect(await admin.paymentRefund.count({ where: { orderId: b.id } })).toBe(0);
     expect((await admin.purchasedTicket.findUniqueOrThrow({ where: { id: bTickets[0].id } })).status).toBe('VALID');
+  }, 30_000);
+
+  // ── Kısmi iadede hakediş düzeltmesi → inceleme kuyruğu ──────────
+
+  async function payoutFor(orderId: string, data: { status: 'scheduled' | 'paid'; gross: number; commission: number }) {
+    return admin.organizerPayout.create({
+      data: {
+        orderId, organizerId: base.organizer, eventId: base.event,
+        grossAmount: data.gross, commissionAmount: data.commission, netAmount: data.gross - data.commission,
+        status: data.status, ...(data.status === 'paid' ? { paidAt: new Date(), paymentRef: 'HAVALE-1' } : {})
+      }
+    });
+  }
+
+  it('kısmi iade: hakediş düzeltmesi inceleme kuyruğunda, hakediş tutarı otomatik değişmez, tekrar kaydedilmez', async () => {
+    const { classifyPayout, hasPendingRefundAdjustment } = await import('@/lib/accounting/payout-review');
+    const { runRefundAccounting } = await import('@/lib/services/order-refund');
+    await useFake();
+    const { order, tickets } = await paidOrder(4); // 400 TL
+    const payout = await payoutFor(order.id, { status: 'scheduled', gross: 400, commission: 40 });
+    const r = await refundOne(order.id, [tickets[0].id]);
+    expect(r).toMatchObject({ ok: true, mode: 'partial' });
+    await flushAfter();
+    const p = await admin.organizerPayout.findUniqueOrThrow({ where: { id: payout.id } });
+    expect(p.status).toBe('scheduled');
+    expect(p.netAmount).toBe(360);
+    const adj = (p.metadata as { refundAdjustments: Array<Record<string, unknown>> }).refundAdjustments;
+    expect(adj).toHaveLength(1);
+    expect(adj[0]).toMatchObject({
+      key: `refund:${r.refundId}`, refundedMinor: 10000, grossAdjMinor: 10000,
+      commissionAdjMinor: 1000, netAdjMinor: 9000, status: 'pending_review', payoutStatusAtRecord: 'scheduled'
+    });
+    // Aynı iade için ikinci çağrı yeni kayıt açmaz
+    await runRefundAccounting({ orderId: order.id, partial: true, refundKey: `refund:${r.refundId}`, refundedMinor: 10000 });
+    const again = await admin.organizerPayout.findUniqueOrThrow({ where: { id: payout.id } });
+    expect((again.metadata as { refundAdjustments: unknown[] }).refundAdjustments).toHaveLength(1);
+    // Hakediş inceleme sınıflandırması: ödenebilir değil, inceleme gerekli
+    const review = classifyPayout({
+      payoutStatus: again.status, orderStatus: 'paid', paymentProvider: 'iyzico', grossAmount: again.grossAmount,
+      paymentRef: again.paymentRef, invoices: [{ status: 'issued', type: 'e_arsiv' }],
+      refundAdjustmentPending: hasPendingRefundAdjustment(again.metadata)
+    });
+    expect(review).toEqual({ category: 'needs_review', reasons: ['refund_adjustment_pending'] });
+    expect(await admin.accountingAuditLog.count({ where: { entityId: payout.id, action: 'payout.refund_adjustment_queued' } })).toBe(1);
+  }, 30_000);
+
+  it('ödenmiş hakedişte iade: otomatik geri alma/tahsilat yok, hakediş paid kalır, düzeltme incelemede', async () => {
+    const { classifyPayout, hasPendingRefundAdjustment } = await import('@/lib/accounting/payout-review');
+    await useFake();
+    const { order } = await paidOrder(2); // 200 TL
+    const payout = await payoutFor(order.id, { status: 'paid', gross: 200, commission: 20 });
+    const r = await refundOne(order.id, (await admin.purchasedTicket.findMany({ where: { orderId: order.id } })).map((t) => t.id));
+    expect(r).toMatchObject({ ok: true, mode: 'full' });
+    await flushAfter();
+    const p = await admin.organizerPayout.findUniqueOrThrow({ where: { id: payout.id } });
+    expect(p).toMatchObject({ status: 'paid', netAmount: 180, paymentRef: 'HAVALE-1' });
+    const adj = (p.metadata as { refundAdjustments: Array<Record<string, unknown>> }).refundAdjustments;
+    expect(adj).toHaveLength(1);
+    expect(adj[0]).toMatchObject({ grossAdjMinor: 20000, commissionAdjMinor: 2000, netAdjMinor: 18000, payoutStatusAtRecord: 'paid' });
+    expect(await admin.organizerPayout.count({ where: { orderId: order.id } })).toBe(1);
+    expect(await admin.bankRefundRequest.count({ where: { orderId: order.id } })).toBe(0);
+    expect(
+      classifyPayout({
+        payoutStatus: 'paid', orderStatus: 'refunded', paymentProvider: 'iyzico', grossAmount: 200,
+        paymentRef: p.paymentRef, invoices: [], refundAdjustmentPending: hasPendingRefundAdjustment(p.metadata)
+      })
+    ).toEqual({ category: 'needs_review', reasons: ['paid_payout_refund_adjustment'] });
+  }, 30_000);
+
+  it('kısmi banka iadesi: hakediş düzeltmesi yalnızca EFT completed olunca kuyruğa girer', async () => {
+    const { transitionBankRefundRequest } = await import('@/lib/services/bank-refund');
+    const { order, r } = await bankHandoffOrder(2, 1);
+    const payout = await payoutFor(order.id, { status: 'scheduled', gross: 200, commission: 20 });
+    await flushAfter();
+    const meta0 = (await admin.organizerPayout.findUniqueOrThrow({ where: { id: payout.id } })).metadata as Record<string, unknown>;
+    expect(meta0.refundAdjustments).toBeUndefined();
+    await transitionBankRefundRequest({ id: r.bankRefundRequestId!, to: 'sent', actor: actor(FULL) });
+    await transitionBankRefundRequest({ id: r.bankRefundRequestId!, to: 'completed', actor: actor(FULL), paymentRef: 'EFT-7777' });
+    const p = await admin.organizerPayout.findUniqueOrThrow({ where: { id: payout.id } });
+    expect((p.metadata as { refundAdjustments: Array<Record<string, unknown>> }).refundAdjustments).toEqual([
+      expect.objectContaining({ key: `bank:${r.bankRefundRequestId}`, grossAdjMinor: 10000, netAdjMinor: 9000 })
+    ]);
+    expect(p.status).toBe('scheduled');
   }, 30_000);
 });

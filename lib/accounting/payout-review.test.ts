@@ -17,6 +17,17 @@ const base = {
 };
 
 describe('classifyPayout (yalnız raporlama)', () => {
+  it('iade sonrası hakediş düzeltmesi bekleyen kayıt ödenebilir sayılmaz', () => {
+    expect(classifyPayout({ ...base, refundAdjustmentPending: true })).toEqual({
+      category: 'needs_review',
+      reasons: ['refund_adjustment_pending']
+    });
+  });
+  it('ödenmiş hakedişe iade düştüyse doğrulanmış sayılmaz (otomatik geri alma yok, inceleme)', () => {
+    expect(
+      classifyPayout({ ...base, payoutStatus: 'paid', paymentRef: 'HAVALE-1', refundAdjustmentPending: true })
+    ).toEqual({ category: 'needs_review', reasons: ['paid_payout_refund_adjustment'] });
+  });
   it('ödenmiş sipariş + iyzico + aktif fatura → ödenebilir', () => {
     expect(classifyPayout(base)).toEqual({ category: 'payable', reasons: [] });
   });

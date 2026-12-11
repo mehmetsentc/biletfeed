@@ -152,6 +152,15 @@ export async function runRefundAccounting(params: {
     const { createCreditNoteForRefund } = await import('@/lib/accounting/invoice');
     await createCreditNoteForRefund(params.orderId);
   }
+  // Hakediş düzeltmesi → inceleme kuyruğu (kısmi iade; tam iadede bekleyen
+  // hakediş yukarıda iptal edildiğinden yalnızca ÖDENMİŞ hakediş kaydedilir).
+  // Otomatik geri alma / banka tahsilatı yok.
+  const { recordPayoutRefundAdjustment } = await import('@/lib/accounting/commission');
+  await recordPayoutRefundAdjustment({
+    orderId: params.orderId,
+    refundKey: params.refundKey,
+    refundedMinor: params.refundedMinor
+  });
 }
 
 /**
