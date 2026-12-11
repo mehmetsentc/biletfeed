@@ -61,6 +61,8 @@ type ResolvedGate = {
   role: UserRole;
   organizerId: string;
   eventId?: string;
+  /** DB kapı kodu satırı — yalnızca DB kaynaklı kodlarda (iptal edilebilir) */
+  gateCodeId?: string;
   exp: number;
 };
 
@@ -162,6 +164,7 @@ export async function createScannerGateCode(params: {
 
 export async function listScannerGateCodes(organizerId: string): Promise<
   Array<{
+    id: string;
     pin: string;
     redeemCode?: string;
     expiresAt: Date;
@@ -176,6 +179,7 @@ export async function listScannerGateCodes(organizerId: string): Promise<
   });
 
   return rows.map((row) => ({
+    id: row.id,
     pin: row.code,
     redeemCode: row.code,
     createdAt: row.createdAt.toISOString(),
@@ -195,6 +199,23 @@ export async function pruneStaleScannerGateCodes(
   });
   const remaining = await prisma.scannerGateCode.count({ where: { organizerId } });
   return { removed: before - remaining, remaining };
+}
+
+/**
+ * Aktif bir kapı kodunu iptal eder (satır silinir). Bu koddan verilmiş tüm
+ * scanner oturumları bir sonraki istekte reddedilir
+ * (`isScannerGateSessionActive`). Yalnızca kodun sahibi organizatör iptal
+ * edebilir; başka organizatörün kodu için `false` döner (varlık sızdırılmaz).
+ */
+export async function revokeScannerGateCode(
+  organizerId: string,
+  gateCodeId: string
+): Promise<boolean> {
+  await ensureDbConnection();
+  const res = await prisma.scannerGateCode.deleteMany({
+    where: { id: gateCodeId, organizerId }
+  });
+  return res.count > 0;
 }
 
 // ——— Kod çözümleme (giriş) ———
@@ -222,6 +243,7 @@ async function resolveDbGateCode(code: string): Promise<ResolvedGate | null> {
     role: row.role,
     organizerId: row.organizerId,
     eventId: row.eventId,
+    gateCodeId: row.id,
     exp: row.expiresAt.getTime()
   };
 }
@@ -344,6 +366,8 @@ export async function redeemScannerGateCode(input: string): Promise<{
     role: resolved.role,
     organizerId: resolved.organizerId,
     eventId: resolved.eventId,
+    // Eski imzalı/Redis kodlarda (DB satırı yok) gid olmaz → eski oturum kuralı uygulanır
+    gateCodeId: resolved.gateCodeId,
     gateExpiresAt: resolved.exp
   });
 
