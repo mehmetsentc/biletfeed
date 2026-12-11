@@ -128,6 +128,16 @@ export interface PaymentProvider {
   /** Opsiyonel — PSP iade API'si */
   refundPayment?(input: PaymentRefundInput): Promise<PaymentRefundResult>;
   /**
+   * Opsiyonel — sağlayıcı tarafı iade/iptal geçmişi (panelden yapılanlar dahil)
+   * salt okunur doğrulaması. Banka (EFT) iadesine devirden ÖNCE çağrılır; kart
+   * iadesi kapalı olsa bile çalışır. ok=false veya yöntem yoksa EFT açılmaz.
+   */
+  verifyRefundHistory?(input: {
+    orderId: string;
+    paymentId: string;
+    paymentTransactionId?: string;
+  }): Promise<{ ok: true } | { ok: false; error: string }>;
+  /**
    * Opsiyonel — GÖREV 02 mutabakatı: bekleyen siparişin PSP tarafındaki gerçek
    * ödeme durumu (callback kaybolduysa). null → sorgulanamadı.
    */

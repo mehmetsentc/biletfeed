@@ -252,6 +252,19 @@ export async function transitionBankRefundRequest(params: {
         `Geçersiz geçiş: ${BANK_REFUND_STAGE_LABELS[from]} → ${BANK_REFUND_STAGE_LABELS[params.to]}`
       );
     }
+    if (params.to === 'approved' || params.to === 'bank_pending' || params.to === 'sent') {
+      // Siparişte sonucu belirsiz / incelemede kart iadesi varken EFT ilerletilmez
+      const { OPEN_REFUND_STATUSES, BANK_FALLBACK_CODE } = await import('@/lib/payments/refunds');
+      const open = await tx.paymentRefund.count({
+        where: { orderId: row.orderId, status: { in: OPEN_REFUND_STATUSES }, NOT: { errorCode: BANK_FALLBACK_CODE } }
+      });
+      if (open > 0) {
+        throw new BankRefundTransitionError(
+          'invalid_transition',
+          'Bu siparişte sonucu belirsiz/incelemede bir kart iadesi var; önce o sonuçlandırılmalı (EFT ilerletilmedi)'
+        );
+      }
+    }
     const meta = asRecord(row.metadata);
     const history = Array.isArray(meta.history) ? meta.history : [];
     const now = new Date();

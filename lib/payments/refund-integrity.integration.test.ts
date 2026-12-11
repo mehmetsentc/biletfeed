@@ -27,8 +27,12 @@ const suite = enabled ? describe : describe.skip;
 
 type RefundImpl = (input: PaymentRefundInput) => Promise<PaymentRefundResult>;
 
-function fakeProvider(opts: { refund?: RefundImpl } = {}) {
+type HistoryMode = 'ok' | 'fail' | 'throw' | 'none';
+
+function fakeProvider(opts: { refund?: RefundImpl; history?: HistoryMode } = {}) {
   const refundCalls: PaymentRefundInput[] = [];
+  const historyCalls: Array<{ orderId: string; paymentId: string }> = [];
+  const mode = opts.history ?? 'none';
   const provider: PaymentProvider = {
     name: 'iyzico',
     isConfigured: () => true,
@@ -41,9 +45,20 @@ function fakeProvider(opts: { refund?: RefundImpl } = {}) {
     refundPayment: async (input) => {
       refundCalls.push(input);
       return (opts.refund ?? (async () => ({ ok: true, outcome: 'succeeded', providerRefundId: `r-${refundCalls.length}` })))(input);
-    }
+    },
+    ...(mode === 'none'
+      ? {}
+      : {
+          verifyRefundHistory: async (input: { orderId: string; paymentId: string }) => {
+            historyCalls.push(input);
+            if (mode === 'throw') throw new Error('rapor servisi erişilemedi');
+            return mode === 'ok'
+              ? { ok: true as const }
+              : { ok: false as const, error: "Sağlayıcıda bu ödeme için iade kaydı var (panel)" };
+          }
+        })
   };
-  return { provider, refundCalls };
+  return { provider, refundCalls, historyCalls };
 }
 
 suite('iade bütünlüğü R4–R8 (gerçek PostgreSQL)', () => {
@@ -148,7 +163,7 @@ suite('iade bütünlüğü R4–R8 (gerçek PostgreSQL)', () => {
     return { order, tt, tickets };
   }
 
-  async function useFake(opts: { refund?: RefundImpl } = {}) {
+  async function useFake(opts: { refund?: RefundImpl; history?: HistoryMode } = {}) {
     const { __setRefundProviderResolverForTests } = await import('./refunds');
     const fake = fakeProvider(opts);
     __setRefundProviderResolverForTests(() => fake.provider);
@@ -315,7 +330,8 @@ suite('iade bütünlüğü R4–R8 (gerçek PostgreSQL)', () => {
   async function bankHandoffOrder(quantity = 1, ticketCount?: number) {
     const { processOrderRefund } = await import('@/lib/services/order-refund');
     const fake = await useFake({
-      refund: async () => ({ ok: false, outcome: 'failed', errorCode: 'CARD_REFUND_DISABLED', error: 'kapalı' })
+      refund: async () => ({ ok: false, outcome: 'failed', errorCode: 'CARD_REFUND_DISABLED', error: 'kapalı' }),
+      history: 'ok'
     });
     const paid = await paidOrder(quantity);
     const ids = ticketCount ? paid.tickets.slice(0, ticketCount).map((t) => t.id) : undefined;
@@ -423,6 +439,59 @@ suite('iade bütünlüğü R4–R8 (gerçek PostgreSQL)', () => {
     });
     const res = await PATCH(req);
     expect([401, 403]).toContain(res!.status);
+    expect((await admin.bankRefundRequest.findUniqueOrThrow({ where: { id: r.bankRefundRequestId! } })).status).toBe('pending');
+  }, 30_000);
+
+  // ── EFT güvenliği: sağlayıcı iade geçmişi doğrulanmadan banka iadesi yok ──
+
+  for (const mode of ['none', 'fail', 'throw'] as const) {
+    it(`EFT güvenliği (${mode}): kart iadesi kapalıyken geçmiş doğrulanamazsa EFT açılmaz, iade manuel incelemede`, async () => {
+      const { processOrderRefund } = await import('@/lib/services/order-refund');
+      const { createBankRefundRequest } = await import('@/lib/services/bank-refund');
+      const fake = await useFake({
+        refund: async () => ({ ok: false, outcome: 'failed', errorCode: 'CARD_REFUND_DISABLED', error: 'kapalı' }),
+        history: mode
+      });
+      const { order, tt, tickets } = await paidOrder(2);
+      const r = await processOrderRefund({ orderId: order.id, ticketIds: [tickets[0].id], bankDetails: IBAN, actorRole: 'admin', actorId: base.user });
+      expect(r).toMatchObject({ ok: false, outcome: 'manual_review' });
+      expect(r.bankRefundRequestId).toBeUndefined();
+      expect(await admin.bankRefundRequest.count({ where: { orderId: order.id } })).toBe(0);
+      const row = await admin.paymentRefund.findUniqueOrThrow({ where: { id: r.refundId! } });
+      expect(row).toMatchObject({ status: 'manual_review', errorCode: 'PROVIDER_HISTORY_UNVERIFIED' });
+      // Bilet sahiplenilmiş kalır (yeniden satılmaz), stok değişmez
+      expect((await admin.purchasedTicket.findUniqueOrThrow({ where: { id: tickets[0].id } })).status).toBe('REFUNDED');
+      expect(await sold(tt.id)).toBe(2);
+      expect(fake.historyCalls).toHaveLength(mode === 'none' ? 0 : 1);
+      // İnceleme açıkken yeni iade ve bağımsız EFT talebi açılamaz
+      const again = await processOrderRefund({ orderId: order.id, ticketIds: [tickets[1].id], bankDetails: IBAN, actorRole: 'admin' });
+      expect(again.ok).toBe(false);
+      await expect(
+        createBankRefundRequest({ orderId: order.id, amount: 100, ...IBAN, requestedBy: base.user })
+      ).rejects.toThrow(/sonuçlanmamış/);
+      expect(fake.refundCalls).toHaveLength(1);
+      expect(await admin.bankRefundRequest.count({ where: { orderId: order.id } })).toBe(0);
+    }, 30_000);
+  }
+
+  it('EFT güvenliği: geçmiş doğrulandıysa banka talebi açılır; doğrulama ödeme kimliğiyle yapılır', async () => {
+    const { r, order, fake } = await bankHandoffOrder(1);
+    expect(r.bankRefundRequestId).toBeTruthy();
+    expect(fake.historyCalls).toEqual([{ orderId: order.id, paymentId: expect.any(String) }]);
+    expect(fake.historyCalls[0].paymentId).toBe((await admin.order.findUniqueOrThrow({ where: { id: order.id } })).paymentId);
+  }, 30_000);
+
+  it('EFT güvenliği: siparişte belirsiz kart iadesi varken mevcut banka talebi gönderilemez / onaylanamaz', async () => {
+    const { processOrderRefund } = await import('@/lib/services/order-refund');
+    const { transitionBankRefundRequest } = await import('@/lib/services/bank-refund');
+    const { order, tickets, r } = await bankHandoffOrder(2, 1);
+    expect(r.bankRefundRequestId).toBeTruthy();
+    await useFake({ refund: async () => ({ ok: false, outcome: 'unknown', errorCode: 'TIMEOUT', error: 'zaman aşımı' }) });
+    const u = await processOrderRefund({ orderId: order.id, ticketIds: [tickets[1].id], actorRole: 'admin' });
+    expect(u.outcome).toBe('unknown');
+    await expect(
+      transitionBankRefundRequest({ id: r.bankRefundRequestId!, to: 'sent', actor: actor(FULL) })
+    ).rejects.toMatchObject({ code: 'invalid_transition' });
     expect((await admin.bankRefundRequest.findUniqueOrThrow({ where: { id: r.bankRefundRequestId! } })).status).toBe('pending');
   }, 30_000);
 });

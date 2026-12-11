@@ -976,6 +976,78 @@ export async function markStaleRefunds(now = new Date()): Promise<{ unknown: num
 }
 
 /**
+ * Banka (EFT) devrinden ÖNCE sağlayıcı tarafı iade geçmişi doğrulaması.
+ * Kart iadesi kapalı olsa bile (CARD_REFUND_DISABLED / IYZICO_V1_REFUND_ENABLED
+ * kapalı) çalışır. Sağlayıcının doğrulama yöntemi yoksa, çağrı hata verirse veya
+ * zaman aşımına uğrarsa ok=false (fail-closed). Asla fırlatmaz; yeniden denemez.
+ * Ücretsiz/yerel sağlayıcılarda para hareketi olmadığından doğrulama gerekmez.
+ */
+export async function verifyProviderRefundHistory(refund: {
+  orderId: string;
+  provider: string;
+  providerPaymentId: string | null;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (refund.provider === 'free') return { ok: true };
+  if (!refund.providerPaymentId) return { ok: false, error: 'Ödeme kimliği yok; sağlayıcı iade geçmişi doğrulanamadı' };
+  let provider: PaymentProvider;
+  try {
+    provider = providerResolver(refund.provider as PaymentProviderName);
+  } catch {
+    return { ok: false, error: 'Sağlayıcı bulunamadı; iade geçmişi doğrulanamadı' };
+  }
+  if (!provider.verifyRefundHistory) {
+    return { ok: false, error: 'Sağlayıcı iade geçmişi sorgulanamıyor; banka iadesi otomatik açılmadı' };
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('history_timeout')), refundTimeoutMs);
+    });
+    const res = await Promise.race([
+      provider.verifyRefundHistory({ orderId: refund.orderId, paymentId: refund.providerPaymentId }),
+      timeout
+    ]);
+    return res && res.ok === true ? { ok: true } : { ok: false, error: res?.error ?? 'Sağlayıcı iade geçmişi doğrulanamadı' };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error && err.message === 'history_timeout'
+        ? 'Sağlayıcı iade geçmişi sorgusu zaman aşımına uğradı'
+        : 'Sağlayıcı iade geçmişi sorgulanamadı'
+    };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Banka devri yapılamayan (sağlayıcı geçmişi doğrulanamadı) iadeyi manuel
+ * incelemeye alır: biletler sahiplenilmiş kalır, açık iade yeni iade ve EFT
+ * açılmasını engeller. Admin sağlayıcı panelinden doğrulayıp
+ * resolveRefundManually ile kapatır.
+ */
+export async function markRefundManualReview(
+  refundId: string,
+  data: { errorCode: string; error: string; actorId?: string | null; actorRole?: string | null }
+): Promise<boolean> {
+  const moved = await prisma.paymentRefund.updateMany({
+    where: { id: refundId, status: 'processing' },
+    data: { status: 'manual_review', errorCode: data.errorCode, errorMessage: data.error.slice(0, 500), lastCheckedAt: new Date() }
+  });
+  if (moved.count === 0) return false;
+  await prisma.paymentRefundItem.updateMany({
+    where: { refundId, status: { in: ['pending', 'processing'] } },
+    data: { status: 'failed', errorCode: 'NOT_SENT_MANUAL_REVIEW' }
+  });
+  const row = await prisma.paymentRefund.findUnique({ where: { id: refundId } });
+  if (row) {
+    logPaymentAudit('refund_manual_review', { refundId, orderId: row.orderId, errorCode: data.errorCode });
+    await audit({ action: 'refund.manual_review', refund: row, actorId: data.actorId, actorRole: data.actorRole, after: { errorCode: data.errorCode } });
+  }
+  return true;
+}
+
+/**
  * PSP iadesi kesin başarısız ve İSTEK GÖNDERİLMEDİ/PSP reddetti (veya PSP iade
  * API'si yok) → banka EFT iadesine devret. Para borcu sürdüğü için satır tutarı
  * iade edilebilir tutardan düşülmeye devam eder (errorCode=bank_refund_requested).
@@ -994,6 +1066,16 @@ export async function handoffToBankRefund(params: {
     // Herhangi bir kırılım kartta iade edildiyse / belirsizse bankaya devredilmez
     if (refund.items.some((i) => i.status === 'succeeded' || i.status === 'unknown' || i.status === 'processing')) return null;
     await lockOrder(tx, refund.orderId);
+    // Siparişte sonucu belirsiz / incelemede başka bir iade varken EFT açılmaz
+    const otherOpen = await tx.paymentRefund.count({
+      where: {
+        orderId: refund.orderId,
+        id: { not: refund.id },
+        status: { in: OPEN_REFUND_STATUSES },
+        NOT: { errorCode: BANK_FALLBACK_CODE }
+      }
+    });
+    if (otherOpen > 0) return null;
     const moved = await tx.paymentRefund.updateMany({
       where: { id: refund.id, status: 'processing' },
       data: { status: 'failed', errorCode: BANK_FALLBACK_CODE, lastCheckedAt: new Date() }

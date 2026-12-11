@@ -5,9 +5,11 @@ import {
   executeRefund,
   finalizeFailed,
   handoffToBankRefund,
+  markRefundManualReview,
   NOT_SENT_ERROR_CODES,
   NO_BANK_FALLBACK_ERROR_CODES,
-  openTicketRefund
+  openTicketRefund,
+  verifyProviderRefundHistory
 } from '@/lib/payments/refunds';
 
 export type RefundMode = 'full' | 'tickets_only' | 'partial';
@@ -334,6 +336,25 @@ export async function processOrderRefund(
       };
     }
     if (wantsBank && params.bankDetails?.iban && params.bankDetails.accountHolder) {
+      // EFT güvenliği: kart iadesi kapalı/gönderilmemiş olsa bile sağlayıcıdaki
+      // iade/iptal geçmişi (panel dahil) doğrulanmadan banka iadesi açılmaz.
+      // Doğrulanamazsa iade manuel incelemeye alınır (biletler sahiplenilmiş
+      // kalır; yeni iade ve EFT açılamaz).
+      const history = await verifyProviderRefundHistory(refundRow);
+      if (!history.ok) {
+        await markRefundManualReview(refundRow.id, {
+          errorCode: 'PROVIDER_HISTORY_UNVERIFIED',
+          error: history.error,
+          actorId: params.actorId,
+          actorRole: params.actorRole ?? 'admin'
+        });
+        return {
+          ok: false,
+          message: `${history.error}. Banka iadesi otomatik açılmadı; iade manuel incelemeye alındı. Sağlayıcı panelinden kontrol edip İade işlemleri › Finansal inceleme bölümünden sonuçlandırın.`,
+          refundId: refundRow.id,
+          outcome: 'manual_review'
+        };
+      }
       bankRefundRequestId =
         (await handoffToBankRefund({
           refundId: refundRow.id,
