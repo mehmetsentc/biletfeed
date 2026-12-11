@@ -13,6 +13,7 @@ import {
 } from '@/lib/payments/config';
 import { startPaymentCheckout } from '@/lib/payments/process';
 import { assertPaidCheckoutEnabled } from '@/lib/payments/sales-lock';
+import { assertPaidCheckoutReady } from '@/lib/services/paid-checkout-guard';
 import { checkoutBasketKey } from '@/lib/payments/checkout-basket';
 import { createPaymentAccessToken } from '@/lib/payments/payment-access-token';
 // Muhasebe/pdfkit — checkout serverless bundle'ına girmesin (Vercel ENOENT)
@@ -610,6 +611,8 @@ export async function createCheckout(params: {
   if (isPaidCheckout) {
     // Satış kilidi: sipariş, koltuk tutma veya fatura profili yazılmadan önce.
     assertPaidCheckoutEnabled();
+    // Organizatör/etkinlik/bilet hazırlığı — sepet ödemesiyle aynı kural.
+    await assertPaidCheckoutReady([{ eventId: event.id, lines }]);
     if (!params.billing) {
       throw new Error('Ücretli siparişler için fatura bilgileri zorunludur');
     }

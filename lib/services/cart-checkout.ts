@@ -6,6 +6,7 @@ import {
 } from '@/lib/payments/config';
 import { startPaymentCheckout } from '@/lib/payments/process';
 import { assertPaidCheckoutEnabled } from '@/lib/payments/sales-lock';
+import { assertPaidCheckoutReady } from '@/lib/services/paid-checkout-guard';
 import { createPaymentAccessToken } from '@/lib/payments/payment-access-token';
 import {
   upsertUserBillingProfile,
@@ -151,6 +152,12 @@ export async function createCartCheckout(params: {
   // Satış kilidi: ücretli sepet sipariş veya koltuk tutma yazılmadan reddedilir.
   if (isPaidCheckout && grandTotal > 0) {
     assertPaidCheckoutEnabled();
+    // Tekli ödemeyle aynı hazırlık kuralı; yalnız ücretli etkinlik satırları.
+    await assertPaidCheckoutReady(
+      prepared
+        .filter((p) => p.subtotal > 0 && !p.event.isFree)
+        .map((p) => ({ eventId: p.event.id, lines: p.lines }))
+    );
   }
 
   if (isPaidCheckout) {

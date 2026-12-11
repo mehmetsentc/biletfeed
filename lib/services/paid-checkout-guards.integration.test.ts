@@ -1,0 +1,279 @@
+/**
+ * Ücretli ödeme başlangıç korumaları (gerçek PostgreSQL).
+ *
+ * Varsayılan `npm test`'te ATLANIR. Yalnızca yerel/izole veritabanıyla:
+ *   DB_INTEGRATION_URL=... DATABASE_URL=$DB_INTEGRATION_URL npm run test:integration
+ *
+ * Kapsam:
+ * - Organizatör/etkinlik hazırlığı (askıya alınmış organizatör, eksik fatura
+ *   profili) ücretli ödemeyi hiçbir kayıt yazmadan reddeder; ücretsiz etkinlik
+ *   etkilenmez; tekli ve sepet ödemesi aynı kuralı uygular; başlamış ödemenin
+ *   callback'i (fulfillPaidOrder) etkilenmez.
+ *
+ * Sağlayıcı modülü taklit edilir: hiçbir koşulda gerçek PSP'ye istek gitmez.
+ * Tüm organizatör/etkinlik kayıtları bu test için sentetik oluşturulur.
+ */
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { PrismaClient } from '@prisma/client';
+
+vi.mock('next/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('next/server')>()),
+  after: () => {}
+}));
+
+const providerState = { configured: true };
+const createCheckoutSession = vi.fn(async (input: { orderId: string }) => ({
+  provider: 'mock' as const,
+  sessionId: `test-session-${input.orderId}`,
+  checkoutUrl: 'https://example.test/pay'
+}));
+vi.mock('@/lib/payments/provider', () => ({
+  getPaymentProvider: (name?: string) => ({
+    name: name ?? process.env.PAYMENT_PROVIDER ?? 'mock',
+    isConfigured: () => providerState.configured,
+    createCheckoutSession,
+    verifyCallback: vi.fn()
+  })
+}));
+
+const url = process.env.DB_INTEGRATION_URL;
+const enabled = Boolean(url) && process.env.DATABASE_URL === url;
+const suite = enabled ? describe : describe.skip;
+
+const BILLING = {
+  isCorporate: false,
+  companyName: undefined,
+  taxNumber: undefined,
+  taxOffice: undefined,
+  billingAddress: 'Test Mah. 1, Kadıköy / İstanbul'
+};
+
+const READY_BILLING = {
+  iban: 'TR330006100519786457841326',
+  companyLegalName: 'Sentetik Organizasyon Ltd.',
+  taxOffice: 'Kadıköy',
+  taxNumber: '1234567890',
+  invoiceAddress: 'Test Mah. 1, Kadıköy / İstanbul'
+};
+
+type EventRef = { id: string; slug: string; ticketTypeId: string };
+
+suite('ücretli ödeme başlangıç korumaları (gerçek PostgreSQL)', () => {
+  let admin: PrismaClient;
+  const tag = `guard${Date.now()}`;
+  let buyer: { id: string; uid: string; email: string };
+  let readyOrg: string;
+  let suspendedOrg: string;
+  let unreadyOrg: string;
+  let ev: Record<string, EventRef> = {};
+
+  async function counts() {
+    return {
+      orders: await admin.order.count({ where: { userId: buyer.id } }),
+      transactions: await admin.transaction.count({ where: { order: { userId: buyer.id } } }),
+      seatHolds: await admin.seatHold.count({ where: { order: { userId: buyer.id } } }),
+      billing: await admin.userBillingProfile.count({ where: { userId: buyer.id } })
+    };
+  }
+
+  function single(ref: EventRef, over: Record<string, unknown> = {}) {
+    return {
+      firebaseUid: buyer.uid,
+      eventSlug: ref.slug,
+      quantity: 1,
+      ticketTypeId: ref.ticketTypeId,
+      attendeeName: 'Koruma Test',
+      attendeeEmail: buyer.email,
+      attendeePhone: '5550000000',
+      billing: BILLING,
+      ...over
+    };
+  }
+
+  function cart(refs: EventRef[], over: Record<string, unknown> = {}) {
+    return {
+      firebaseUid: buyer.uid,
+      items: refs.map((r) => ({ eventSlug: r.slug, quantity: 1, ticketTypeId: r.ticketTypeId })),
+      attendeeName: 'Koruma Test',
+      attendeeEmail: buyer.email,
+      attendeePhone: '5550000000',
+      billing: BILLING,
+      ...over
+    };
+  }
+
+  /** Mock sağlayıcı, kilit değişkeni tanımsız: kilit mock'u etkilemez. */
+  function mockProvider() {
+    vi.stubEnv('PAYMENT_PROVIDER', 'mock');
+    vi.stubEnv('PAID_CHECKOUT_ENABLED', '');
+  }
+
+  beforeAll(async () => {
+    if (/neon\.tech|biletfeed\.com/i.test(url!)) throw new Error('Yalnızca yerel veritabanı');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    admin = new PrismaClient({ datasourceUrl: url });
+
+    const uid = `${tag}-buyer`;
+    const email = `${tag}-buyer@example.test`;
+    const u = await admin.user.create({ data: { firebaseUid: uid, email, displayName: 'Alıcı' } });
+    buyer = { id: u.id, uid, email };
+
+    async function org(key: string, data: Record<string, unknown>, billing: typeof READY_BILLING | null) {
+      const owner = await admin.user.create({
+        data: { firebaseUid: `${tag}-${key}-owner`, email: `${tag}-${key}@example.test`, displayName: key }
+      });
+      const o = await admin.organizer.create({
+        data: {
+          slug: `${tag}-${key}`,
+          name: `Org ${key}`,
+          description: 'x',
+          ownerId: owner.id,
+          ...data,
+          ...(billing ? { billingProfiles: { create: billing } } : {})
+        }
+      });
+      return o.id;
+    }
+    readyOrg = await org('ready', { status: 'approved', verified: true }, READY_BILLING);
+    suspendedOrg = await org('susp', { status: 'suspended', verified: true }, READY_BILLING);
+    unreadyOrg = await org('unready', { status: 'approved', verified: true }, { ...READY_BILLING, iban: 'TR12', taxNumber: 'x' });
+
+    const city = await admin.city.create({ data: { slug: `${tag}-city`, name: 'Koruma City' } });
+    const category = await admin.category.create({ data: { slug: `${tag}-cat`, name: 'Koruma Cat' } });
+    const start = new Date(Date.now() + 7 * 864e5);
+
+    async function makeEvent(
+      key: string,
+      organizerId: string,
+      opts: { price?: number; isFree?: boolean; event?: Record<string, unknown>; ticket?: Record<string, unknown> } = {}
+    ): Promise<EventRef> {
+      const e = await admin.event.create({
+        data: {
+          slug: `${tag}-${key}`,
+          title: `Etkinlik ${key}`,
+          description: 'x',
+          organizerId,
+          cityId: city.id,
+          categoryId: category.id,
+          coverImage: 'https://example.test/c.jpg',
+          startDate: start,
+          endDate: new Date(start.getTime() + 3 * 36e5),
+          status: 'published',
+          isFree: opts.isFree ?? false,
+          ...(opts.event ?? {})
+        }
+      });
+      const t = await admin.ticketType.create({
+        data: {
+          eventId: e.id,
+          name: 'Genel Giriş',
+          price: opts.price ?? 250,
+          quantity: 50,
+          capacity: 50,
+          saleStartDate: new Date(Date.now() - 864e5),
+          saleEndDate: start,
+          ...(opts.ticket ?? {})
+        }
+      });
+      return { id: e.id, slug: e.slug, ticketTypeId: t.id };
+    }
+
+    ev = {
+      ready: await makeEvent('ready', readyOrg),
+      ready2: await makeEvent('ready2', readyOrg),
+      suspPaid: await makeEvent('susp-paid', suspendedOrg),
+      suspFree: await makeEvent('susp-free', suspendedOrg, { price: 0, isFree: true }),
+      unreadyPaid: await makeEvent('unready-paid', unreadyOrg)
+    };
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    createCheckoutSession.mockClear();
+    providerState.configured = true;
+  });
+
+  afterAll(async () => {
+    await admin?.$disconnect();
+  });
+
+  // --- A. Organizatör / etkinlik hazırlığı -------------------------------
+
+  it('A: askıya alınmış organizatör → ücretli tekli ödeme kayıt yazılmadan reddedilir', async () => {
+    mockProvider();
+    const { createCheckout } = await import('./orders');
+    const { PaidCheckoutNotReadyError, PAID_CHECKOUT_NOT_READY_MESSAGE } = await import('./paid-checkout-guard');
+    const before = await counts();
+    const err = await createCheckout(single(ev.suspPaid)).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PaidCheckoutNotReadyError);
+    expect((err as Error).message).toBe(PAID_CHECKOUT_NOT_READY_MESSAGE);
+    expect(await counts()).toEqual(before);
+    expect(createCheckoutSession).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('A: askıya alınmış organizatörün ücretsiz etkinliği bilet vermeye devam eder', async () => {
+    mockProvider();
+    const { createCheckout } = await import('./orders');
+    const result = await createCheckout(single(ev.suspFree, { billing: undefined }));
+    expect(result.status).toBe('paid');
+    expect(result.provider).toBe('free');
+    expect(await admin.purchasedTicket.count({ where: { orderId: result.orderId } })).toBe(1);
+    expect(createCheckoutSession).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('A: eksik fatura/IBAN profili → ücretli ödeme reddedilir', async () => {
+    mockProvider();
+    const { createCheckout } = await import('./orders');
+    const { PaidCheckoutNotReadyError } = await import('./paid-checkout-guard');
+    const before = await counts();
+    await expect(createCheckout(single(ev.unreadyPaid))).rejects.toBeInstanceOf(PaidCheckoutNotReadyError);
+    expect(await counts()).toEqual(before);
+    expect(createCheckoutSession).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('A: sepet ve tekli ödeme aynı kuralı uygular (aynı hata, aynı gerekçeler)', async () => {
+    mockProvider();
+    const { createCheckout } = await import('./orders');
+    const { createCartCheckout } = await import('./cart-checkout');
+    const { PaidCheckoutNotReadyError } = await import('./paid-checkout-guard');
+    const before = await counts();
+
+    const singleErr = await createCheckout(single(ev.unreadyPaid)).catch((e: unknown) => e);
+    const cartErr = await createCartCheckout(cart([ev.unreadyPaid])).catch((e: unknown) => e);
+    expect(singleErr).toBeInstanceOf(PaidCheckoutNotReadyError);
+    expect(cartErr).toBeInstanceOf(PaidCheckoutNotReadyError);
+    expect((cartErr as InstanceType<typeof PaidCheckoutNotReadyError>).reasons).toEqual(
+      (singleErr as InstanceType<typeof PaidCheckoutNotReadyError>).reasons
+    );
+
+    // Hazır etkinlik + askıdaki organizatörün ücretli etkinliği: sepet bütünüyle reddedilir.
+    await expect(createCartCheckout(cart([ev.ready, ev.suspPaid]))).rejects.toBeInstanceOf(PaidCheckoutNotReadyError);
+    // Ücretli hazır etkinlik + askıdaki organizatörün ÜCRETSİZ etkinliği: ücretsiz satır kontrol edilmez.
+    await expect(createCartCheckout(cart([ev.ready, ev.suspFree]))).resolves.toMatchObject({ status: 'pending' });
+    expect(createCheckoutSession).toHaveBeenCalledTimes(1);
+    const after = await counts();
+    expect(after.orders).toBe(before.orders + 2);
+  }, 30_000);
+
+  it('A: başlamış ödemenin callback\'i organizatör sonradan askıya alınsa da biletlenir', async () => {
+    mockProvider();
+    const { createCheckout, fulfillPaidOrder } = await import('./orders');
+    const pending = await createCheckout(single(ev.ready2));
+    expect(pending.status).toBe('pending');
+
+    await admin.organizer.update({ where: { id: readyOrg }, data: { status: 'suspended' } });
+    try {
+      const done = await fulfillPaidOrder({
+        orderId: pending.orderId,
+        provider: 'mock',
+        providerPaymentId: `cb-${tag}`
+      });
+      expect(done.ticketCount).toBe(1);
+      const order = await admin.order.findUnique({ where: { id: pending.orderId } });
+      expect(order?.status).toBe('paid');
+    } finally {
+      await admin.organizer.update({ where: { id: readyOrg }, data: { status: 'approved' } });
+    }
+  }, 30_000);
+});

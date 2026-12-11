@@ -65,8 +65,26 @@ suite('ücretli satış kilidi (gerçek PostgreSQL)', () => {
     const user = await admin.user.create({
       data: { firebaseUid: uid, email: `${tag}@example.test`, displayName: 'Kilit' }
     });
+    // Kilit açık senaryosunda ödeme hazırlık kontrolünden geçebilmek için
+    // onaylı, doğrulanmış ve fatura profili tam (sentetik) organizatör.
     const organizer = await admin.organizer.create({
-      data: { slug: `${tag}-org`, name: 'Kilit Org', description: 'x', ownerId: user.id }
+      data: {
+        slug: `${tag}-org`,
+        name: 'Kilit Org',
+        description: 'x',
+        ownerId: user.id,
+        status: 'approved',
+        verified: true,
+        billingProfiles: {
+          create: {
+            iban: 'TR330006100519786457841326',
+            companyLegalName: 'Kilit Test Ltd.',
+            taxOffice: 'Kadıköy',
+            taxNumber: '1234567890',
+            invoiceAddress: 'Test Mah. 1, Kadıköy / İstanbul'
+          }
+        }
+      }
     });
     const city = await admin.city.create({ data: { slug: `${tag}-city`, name: 'Kilit City' } });
     const category = await admin.category.create({ data: { slug: `${tag}-cat`, name: 'Kilit Cat' } });
