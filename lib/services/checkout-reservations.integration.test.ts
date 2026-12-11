@@ -312,4 +312,120 @@ suite('ödeme bekleyen sipariş rezervasyonları (gerçek PostgreSQL)', () => {
     expect(c).toMatchObject({ sold: 0, held: 1 });
     expectInvariant(c);
   }, 30_000);
+
+  // ── Kupon kullanım limiti (R10) ──────────────────────────────────
+
+  async function coupon(maxUses: number | null, usedCount = 0, value = 10) {
+    return admin.coupon.create({
+      data: {
+        code: `${tag}K${++seq}`.toUpperCase(), organizerId: ids.organizer, eventId: ids.event,
+        type: 'percent', value, maxUses, usedCount,
+        validFrom: new Date(Date.now() - 864e5), validUntil: new Date(Date.now() + 864e5)
+      }
+    });
+  }
+
+  async function used(couponId: string) {
+    return (await admin.coupon.findUniqueOrThrow({ where: { id: couponId } })).usedCount;
+  }
+
+  it('kupon: 1 kullanım kala 10 paralel ödeme başlatma → tam olarak biri başarılı', async () => {
+    enablePaidCheckout();
+    const tt = await ticketType(50);
+    const k = await coupon(5, 4);
+    const results = await Promise.allSettled(Array.from({ length: 10 }, () => checkout(tt.id, { couponCode: k.code })));
+    const ok = results.filter((r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof checkout>>> => r.status === 'fulfilled');
+    const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
+    expect(ok).toHaveLength(1);
+    expect(failed).toHaveLength(9);
+    for (const f of failed) expect(String(f.reason?.message)).toMatch(/Kupon kullanım limitine ulaşıldı/);
+    expect(await used(k.id)).toBe(5);
+    expect(await admin.couponRedemption.count({ where: { couponId: k.id } })).toBe(1);
+    // Kupon reddedilen denemeler sipariş ve stok rezervasyonu bırakmaz
+    expect(await counters(tt.id)).toMatchObject({ held: 1, sold: 0 });
+    const order = await admin.order.findUniqueOrThrow({ where: { id: ok[0]!.value.orderId } });
+    expect(order.discount).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('kupon: yinelenen callback sayacı değiştirmez; kullanım tam bir kez kesinleşir', async () => {
+    enablePaidCheckout();
+    const tt = await ticketType(10);
+    const k = await coupon(3, 0);
+    const res = await checkout(tt.id, { couponCode: k.code });
+    expect(await used(k.id)).toBe(1);
+    const rs = await Promise.all(Array.from({ length: 4 }, () => pay(res.orderId, `${tag}-kdup-${res.orderId}`)));
+    expect(rs.every((r) => r.outcome === 'fulfilled')).toBe(true);
+    expect(await used(k.id)).toBe(1);
+    const red = await admin.couponRedemption.findUniqueOrThrow({ where: { orderId: res.orderId } });
+    expect(red.status).toBe('confirmed');
+    // Tekrar gelen tekil callback de değiştirmez
+    expect((await pay(res.orderId, `${tag}-kdup-${res.orderId}`)).outcome).toBe('fulfilled');
+    expect(await used(k.id)).toBe(1);
+  }, 30_000);
+
+  it('kupon: süresi dolan sipariş kullanımı tam bir kez bırakır', async () => {
+    enablePaidCheckout();
+    const { failPendingOrder, expireStalePendingOrders, releaseOrderReservations } = await import('./orders');
+    const tt = await ticketType(10);
+    const k = await coupon(1, 0);
+    const res = await checkout(tt.id, { couponCode: k.code });
+    expect(await used(k.id)).toBe(1);
+    await expect(checkout(tt.id, { couponCode: k.code })).rejects.toThrow(/limit/);
+    await expire(res.orderId);
+    await Promise.all([
+      failPendingOrder({ orderId: res.orderId, provider: 'iyzico' }),
+      failPendingOrder({ orderId: res.orderId, provider: 'iyzico' }),
+      expireStalePendingOrders({ shouldCancel: async () => true })
+    ]);
+    await releaseOrderReservations({ orderId: res.orderId, reason: 'test' });
+    expect(await used(k.id)).toBe(0);
+    expect((await admin.couponRedemption.findUniqueOrThrow({ where: { orderId: res.orderId } })).status).toBe('released');
+    // Bırakılan kullanım yeniden alınabilir
+    const again = await checkout(tt.id, { couponCode: k.code });
+    expect(again.status).toBe('pending');
+    expect(await used(k.id)).toBe(1);
+  }, 30_000);
+
+  it('kupon: bırakılmış kullanıma geç ödeme yeniden alır; limit dolmuşsa sayılır ve işaretlenir', async () => {
+    enablePaidCheckout();
+    const { failPendingOrder } = await import('./orders');
+    const tt = await ticketType(10);
+    const k = await coupon(1, 0);
+    // (a) yer var: yeniden alınır
+    const a = await checkout(tt.id, { couponCode: k.code });
+    await failPendingOrder({ orderId: a.orderId, provider: 'iyzico' });
+    expect(await used(k.id)).toBe(0);
+    expect((await pay(a.orderId, `${tag}-klate-a`)).outcome).toBe('fulfilled');
+    expect(await used(k.id)).toBe(1);
+    expect(await admin.couponRedemption.findUniqueOrThrow({ where: { orderId: a.orderId } })).toMatchObject({
+      status: 'confirmed', overLimit: false
+    });
+    // (b) limit dolmuş: indirimli fiyat zaten tahsil edildi → biletlenir, kullanım sayılır, işaretlenir
+    const k2 = await coupon(1, 0);
+    const b = await checkout(tt.id, { couponCode: k2.code });
+    await failPendingOrder({ orderId: b.orderId, provider: 'iyzico' });
+    await checkout(tt.id, { couponCode: k2.code });
+    expect(await used(k2.id)).toBe(1);
+    const late = await pay(b.orderId, `${tag}-klate-b`);
+    expect(late.outcome).toBe('fulfilled');
+    expect(await used(k2.id)).toBe(2);
+    expect(await admin.couponRedemption.findUniqueOrThrow({ where: { orderId: b.orderId } })).toMatchObject({
+      status: 'confirmed', overLimit: true
+    });
+    const cap = await admin.paymentCapture.findFirstOrThrow({ where: { providerPaymentId: `${tag}-klate-b` } });
+    expect((cap.metadata as { flags?: string[] }).flags).toContain('coupon_over_limit');
+  }, 30_000);
+
+  it('kupon: %100 indirimli (ücretsiz) siparişte limit aynı işlemde uygulanır', async () => {
+    enablePaidCheckout();
+    const tt = await ticketType(10);
+    const k = await coupon(1, 0, 100);
+    const results = await Promise.allSettled(Array.from({ length: 5 }, () => checkout(tt.id, { couponCode: k.code })));
+    const ok = results.filter((r) => r.status === 'fulfilled');
+    expect(ok).toHaveLength(1);
+    expect((ok[0] as PromiseFulfilledResult<{ status: string }>).value.status).toBe('paid');
+    expect(await used(k.id)).toBe(1);
+    expect(await admin.couponRedemption.count({ where: { couponId: k.id, status: 'confirmed' } })).toBe(1);
+    expect(await counters(tt.id)).toMatchObject({ sold: 1, held: 0 });
+  }, 30_000);
 });

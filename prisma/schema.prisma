@@ -677,6 +677,7 @@ model Order {
   refundRequests     OrderRefundRequest[]
   seatHolds          SeatHold[]
   ticketHolds        TicketHold[]
+  couponRedemption   CouponRedemption?
   paymentCaptures    PaymentCapture[]
   paymentRefunds     PaymentRefund[]
 
@@ -879,14 +880,43 @@ model Coupon {
   createdAt   DateTime  @default(now()) @map("created_at")
   updatedAt   DateTime  @updatedAt @map("updated_at")
 
-  event     Event?    @relation(fields: [eventId], references: [id], onDelete: Cascade)
-  organizer Organizer @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  event       Event?             @relation(fields: [eventId], references: [id], onDelete: Cascade)
+  organizer   Organizer          @relation(fields: [organizerId], references: [id], onDelete: Cascade)
+  redemptions CouponRedemption[]
 
   @@unique([code, eventId])
   @@index([code])
   @@index([organizerId])
   @@index([deletedAt])
   @@map("coupons")
+}
+
+/// Kupon kullanım rezervasyonu: sipariş başına tek satır (idempotency). used_count
+/// rezervasyonda koşullu artar (max_uses), bırakmada tam bir kez azalır.
+enum CouponRedemptionStatus {
+  reserved
+  confirmed
+  released
+}
+
+model CouponRedemption {
+  id            String                 @id @default(uuid()) @db.Uuid
+  couponId      String                 @map("coupon_id") @db.Uuid
+  orderId       String                 @unique @map("order_id") @db.Uuid
+  status        CouponRedemptionStatus @default(reserved)
+  /// Bırakılmış kullanıma geç ödeme geldi ve limit dolmuştu: indirimli fiyat zaten tahsil edildiği için kullanım sayıldı (inceleme işareti)
+  overLimit     Boolean                @default(false) @map("over_limit")
+  releaseReason String?                @map("release_reason")
+  confirmedAt   DateTime?              @map("confirmed_at")
+  releasedAt    DateTime?              @map("released_at")
+  createdAt     DateTime               @default(now()) @map("created_at")
+  updatedAt     DateTime               @updatedAt @map("updated_at")
+
+  coupon Coupon @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  order  Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([couponId, status])
+  @@map("coupon_redemptions")
 }
 
 model WalletPass {

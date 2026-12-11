@@ -422,7 +422,10 @@ export async function handleVerifiedPayment(params: {
       provider,
       providerPaymentId: verified.providerPaymentId
     });
-    const flags = result.possibleDuplicate ? ['possible_duplicate_purchase'] : [];
+    const flags = [
+      ...(result.possibleDuplicate ? ['possible_duplicate_purchase'] : []),
+      ...(result.couponOverLimit ? ['coupon_over_limit'] : [])
+    ];
     await transitionCapture(capture.id, 'fulfilled', {
       attempts: { increment: 1 },
       lastError: null,

@@ -40,7 +40,7 @@ import {
   UNVERIFIED_PAYMENT_PREFIX
 } from '@/lib/payments/captures';
 import { isAutoRefundEnabled, markStaleRefunds, refundCapture } from '@/lib/payments/refunds';
-import { expireStalePendingOrders, releaseOrphanedStockHolds } from '@/lib/services/orders';
+import { expireStalePendingOrders, releaseOrphanedReservations } from '@/lib/services/orders';
 
 export const MAX_PROVIDER_LOOKUPS_PER_RUN = 20;
 export const GIVE_UP_LOOKUP_AFTER_MS = 48 * 60 * 60 * 1000;
@@ -71,6 +71,8 @@ export type ReconciliationReport = {
   unknownEscalated: number;
   /** İptal/iade edilmiş siparişlerden bırakılan rezervasyon adedi */
   stockHoldsReleased: number;
+  /** İptal/iade edilmiş siparişlerden bırakılan kupon kullanımı */
+  couponUsesReleased: number;
 };
 
 /**
@@ -116,7 +118,8 @@ export async function runPaymentReconciliation(now = new Date()): Promise<Reconc
     autoRefunds: 0,
     unknownStatus: 0,
     unknownEscalated: 0,
-    stockHoldsReleased: 0
+    stockHoldsReleased: 0,
+    couponUsesReleased: 0
   };
 
   // 1. Bekleyen siparişler: iptalden önce PSP sorgusu
@@ -208,8 +211,10 @@ export async function runPaymentReconciliation(now = new Date()): Promise<Reconc
     if (res.outcome === 'fulfilled') report.capturesFulfilled += 1;
   }
 
-  // 2b. Bekleme dışına çıkmış siparişlerde kalmış stok rezervasyonları
-  report.stockHoldsReleased = await releaseOrphanedStockHolds();
+  // 2b. Bekleme dışına çıkmış siparişlerde kalmış stok/kupon rezervasyonları
+  const orphaned = await releaseOrphanedReservations();
+  report.stockHoldsReleased = orphaned.stock;
+  report.couponUsesReleased = orphaned.coupons;
 
   // 3. Yarıda kalmış iadeler
   const stale = await markStaleRefunds(now);

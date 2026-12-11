@@ -1,4 +1,5 @@
--- Ödeme bekleyen sipariş rezervasyonları (stok).
+-- Ödeme bekleyen sipariş rezervasyonları (stok: ticket_types.held + ticket_holds;
+-- kupon: coupon_redemptions).
 -- Yalnızca EKLEME: yeni enum/tablo/kolon; mevcut kolon/veri değiştirilmez.
 --
 -- ticket_types.held: ödeme bekleyen siparişlerin ayırdığı adet. Sabit varsayılanlı
@@ -10,7 +11,7 @@
 --
 -- Rollback politikası (2026-12-08 kararı): finansal/rezervasyon kayıtları
 -- uygulama rollback'inin parçası olarak silinmez. Eski kod `held` kolonunu ve yeni
--- tabloyu okumaz; rezervasyon sayacı eski kodda yok sayılır (bekleyen siparişler
+-- tabloları okumaz; rezervasyon sayacı eski kodda yok sayılır (bekleyen siparişler
 -- stok ayırmaz — rollback öncesi davranış).
 
 BEGIN;
@@ -75,6 +76,51 @@ END $$;
 -- AddForeignKey
 DO $$ BEGIN
   ALTER TABLE "ticket_holds" ADD CONSTRAINT "ticket_holds_ticket_type_id_fkey" FOREIGN KEY ("ticket_type_id") REFERENCES "ticket_types"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+-- ── Kupon kullanım rezervasyonu (R10) ────────────────────────────
+-- Sipariş başına tek satır (order_id UNIQUE) = idempotency işareti. coupons.used_count
+-- rezervasyonda koşullu (used_count < max_uses) artar, bırakmada tam bir kez azalır.
+-- Mevcut coupons kolonlarına dokunulmaz.
+
+-- CreateEnum
+DO $$ BEGIN
+  CREATE TYPE "CouponRedemptionStatus" AS ENUM ('reserved', 'confirmed', 'released');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+-- CreateTable
+CREATE TABLE IF NOT EXISTS "coupon_redemptions" (
+    "id" UUID NOT NULL,
+    "coupon_id" UUID NOT NULL,
+    "order_id" UUID NOT NULL,
+    "status" "CouponRedemptionStatus" NOT NULL DEFAULT 'reserved',
+    "over_limit" BOOLEAN NOT NULL DEFAULT false,
+    "release_reason" TEXT,
+    "confirmed_at" TIMESTAMP(3),
+    "released_at" TIMESTAMP(3),
+    "created_at" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updated_at" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "coupon_redemptions_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateIndex
+CREATE UNIQUE INDEX IF NOT EXISTS "coupon_redemptions_order_id_key" ON "coupon_redemptions"("order_id");
+
+-- CreateIndex
+CREATE INDEX IF NOT EXISTS "coupon_redemptions_coupon_id_status_idx" ON "coupon_redemptions"("coupon_id", "status");
+
+-- AddForeignKey
+DO $$ BEGIN
+  ALTER TABLE "coupon_redemptions" ADD CONSTRAINT "coupon_redemptions_coupon_id_fkey" FOREIGN KEY ("coupon_id") REFERENCES "coupons"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+-- AddForeignKey
+DO $$ BEGIN
+  ALTER TABLE "coupon_redemptions" ADD CONSTRAINT "coupon_redemptions_order_id_fkey" FOREIGN KEY ("order_id") REFERENCES "orders"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 EXCEPTION WHEN duplicate_object THEN NULL;
 END $$;
 

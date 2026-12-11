@@ -20,8 +20,9 @@ import { createPaymentAccessToken } from '@/lib/payments/payment-access-token';
 // fs/Node.js built-in çekebileceğinden, runtime'da yüklenir
 import {
   validateCoupon,
-  incrementCouponUsage,
-  pickCouponForEvent
+  reserveCouponUseInTx,
+  confirmCouponUseInTx,
+  releaseCouponUsesInTx
 } from '@/lib/services/coupons';
 import { notifyTicketPurchase } from '@/lib/services/notifications';
 import { findOrCreateGuestUser } from '@/lib/services/guest-user';
@@ -706,6 +707,12 @@ export async function createCheckout(params: {
       }
     });
 
+    // Kupon kullanımı atomik ayrılır (used_count < max_uses); limit dolduysa
+    // işlem geri alınır. Callback sayacı artırmaz, yalnızca kesinleştirir.
+    if (appliedCouponId) {
+      await reserveCouponUseInTx(tx, { couponId: appliedCouponId, orderId: created.id });
+    }
+
     // Atomik stok rezervasyonu (sold + held + adet <= kapasite). Yer yoksa işlem
     // geri alınır: sipariş, rezervasyon ve koltuk kilidi oluşmaz.
     const names = new Map(lines.map((line) => [line.ticketTypeId, line.name]));
@@ -832,6 +839,15 @@ export async function fulfillFreeOrder(params: {
       }
     });
 
+    // Ücretsiz siparişte kupon kullanımı aynı işlemde kesinleşir (limit koşullu)
+    if (params.couponId) {
+      await reserveCouponUseInTx(tx, {
+        couponId: params.couponId,
+        orderId: created.id,
+        status: 'confirmed'
+      });
+    }
+
     for (const line of params.lines) {
       await issueTickets(tx, {
         orderId: created.id,
@@ -868,10 +884,6 @@ export async function fulfillFreeOrder(params: {
       await sendTicketPurchaseEmail(order.id);
     } catch (err) {
       console.error('[email] free order confirmation', order.id, err);
-    }
-
-    if (params.couponId) {
-      await incrementCouponUsage(params.couponId).catch(() => {});
     }
 
     try {
@@ -1126,6 +1138,8 @@ export async function fulfillPaidOrder(params: {
   ticketCount: number;
   alreadyFulfilled: boolean;
   possibleDuplicate?: boolean;
+  /** Bırakılmış kupon kullanımına geç ödeme: limit dolu olduğu hâlde sayıldı */
+  couponOverLimit?: boolean;
 }> {
   await ensureDbConnection();
 
@@ -1341,11 +1355,16 @@ export async function fulfillPaidOrder(params: {
 
     await releaseSeatHoldsForOrders(tx, [order.id]);
 
+    // Kupon: ayrılmış kullanım kesinleşir (sayaç artmaz; yinelenen callback
+    // buraya hiç gelmez — sipariş artık paid). Bırakılmış kullanım yeniden alınır.
+    const coupon = await confirmCouponUseInTx(tx, order);
+
     return {
       orderId: order.id,
       ticketCount,
       alreadyFulfilled: false,
-      possibleDuplicate
+      possibleDuplicate,
+      couponOverLimit: coupon === 'over_limit'
     };
   }).then(async (result) => {
     if (!result.alreadyFulfilled) {
@@ -1355,27 +1374,12 @@ export async function fulfillPaidOrder(params: {
         const order = await prisma.order.findUnique({
           where: { id: result.orderId },
           select: {
-            couponCode: true,
             userId: true,
             cartGroupId: true,
-            eventId: true,
-            event: { select: { title: true, organizerId: true } }
+            event: { select: { title: true } }
           }
         });
-        if (order?.couponCode) {
-          // Aynı kod başka organizatör/etkinlikte de olabilir: doğru kuponu seç
-          const candidates = await prisma.coupon.findMany({
-            where: {
-              code: order.couponCode.trim().toUpperCase(),
-              deletedAt: null,
-              organizerId: order.event.organizerId,
-              OR: [{ eventId: order.eventId }, { eventId: null }]
-            },
-            select: { id: true, eventId: true }
-          });
-          const coupon = pickCouponForEvent(candidates, order.eventId);
-          if (coupon) await incrementCouponUsage(coupon.id).catch(() => {});
-        }
+        // Kupon kullanımı burada sayılmaz: sipariş işleminde kesinleşti
         if (order) {
           await notifyTicketPurchase(order.userId, order.event.title, result.orderId).catch(
             () => {}
@@ -1501,6 +1505,7 @@ export async function failPendingOrder(params: {
 
     await releaseSeatHoldsForOrders(tx, orderIds);
     await releaseStockHoldsForOrdersInTx(tx, orderIds, 'order_cancelled');
+    await releaseCouponUsesInTx(tx, orderIds, 'order_cancelled');
   });
 }
 
@@ -1530,6 +1535,7 @@ export async function releaseOrderReservations(params: {
         ).map((o) => o.id)
       : [order.id];
     await releaseStockHoldsForOrdersInTx(tx, orderIds, params.reason);
+    await releaseCouponUsesInTx(tx, orderIds, params.reason);
   });
 }
 
@@ -1538,24 +1544,40 @@ export async function releaseOrderReservations(params: {
  * rezervasyonları bırakır (ör. biletsiz tahsilat iadesi siparişi doğrudan
  * `refunded` yaptıysa). Mutabakat her turda çağırır.
  */
-export async function releaseOrphanedStockHolds(limit = 100): Promise<number> {
+export async function releaseOrphanedReservations(
+  limit = 100
+): Promise<{ stock: number; coupons: number }> {
   await ensureDbConnection();
-  const orphans = await prisma.ticketHold.findMany({
-    where: { status: 'held', order: { status: { in: ['cancelled', 'refunded'] } } },
-    select: { orderId: true },
-    distinct: ['orderId'],
-    take: limit
-  });
-  let released = 0;
-  for (const { orderId } of orphans) {
-    released += await prisma.$transaction(async (tx) => {
+  const closed = { status: { in: ['cancelled', 'refunded'] as Array<'cancelled' | 'refunded'> } };
+  const [holds, redemptions] = await Promise.all([
+    prisma.ticketHold.findMany({
+      where: { status: 'held', order: closed },
+      select: { orderId: true },
+      distinct: ['orderId'],
+      take: limit
+    }),
+    prisma.couponRedemption.findMany({
+      where: { status: 'reserved', order: closed },
+      select: { orderId: true },
+      take: limit
+    })
+  ]);
+  const orderIds = [...new Set([...holds, ...redemptions].map((r) => r.orderId))];
+  const total = { stock: 0, coupons: 0 };
+  for (const orderId of orderIds) {
+    const res = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId}::uuid FOR UPDATE`;
       const o = await tx.order.findUnique({ where: { id: orderId }, select: { status: true } });
-      if (!o || o.status === 'pending' || o.status === 'paid') return 0;
-      return releaseStockHoldsForOrdersInTx(tx, [orderId], `order_${o.status}`);
+      if (!o || o.status === 'pending' || o.status === 'paid') return { stock: 0, coupons: 0 };
+      return {
+        stock: await releaseStockHoldsForOrdersInTx(tx, [orderId], `order_${o.status}`),
+        coupons: await releaseCouponUsesInTx(tx, [orderId], `order_${o.status}`)
+      };
     });
+    total.stock += res.stock;
+    total.coupons += res.coupons;
   }
-  return released;
+  return total;
 }
 
 export async function getOrderForUser(params: {
