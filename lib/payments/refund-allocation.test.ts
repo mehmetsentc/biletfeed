@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allocateTicketShares, largestRemainder } from './refund-allocation';
+import { allocateTicketShares, largestRemainder, resolveOrderCaptureItems } from './refund-allocation';
 
 const tickets = (spec: Array<[string, number]>) =>
   spec.flatMap(([type, n]) => Array.from({ length: n }, (_, i) => ({ id: `${type}-${i + 1}`, ticketTypeId: type })));
@@ -90,5 +90,42 @@ describe('R5 bilet başına ödenen tutar (largest remainder, kuruş)', () => {
     expect(
       allocateTicketShares({ totalMinor: 30000, subtotalMinor: 30000, discountMinor: 0, lines: [{ ticketTypeId: 'a', quantity: 2, unitPriceMinor: 10000 }], tickets: tickets([['a', 2]]) }).ok
     ).toBe(false);
+  });
+});
+
+describe('R6 tahsilat kırılımı ↔ sipariş eşlemesi', () => {
+  const A = { paymentTransactionId: 'tx-a', itemId: 'ttA', paidPriceMinor: 10000 };
+  const B = { paymentTransactionId: 'tx-b', itemId: 'ttB', paidPriceMinor: 5000 };
+  const C = { paymentTransactionId: 'tx-c', itemId: 'ttC', paidPriceMinor: 7000 };
+
+  it('sepet: yalnızca bu siparişin kırılımları, seçilen türler önce', () => {
+    const r = resolveOrderCaptureItems({
+      captureItems: [A, C, B],
+      orderTicketTypeIds: ['ttB', 'ttC'],
+      otherOrderTicketTypeIds: ['ttA'],
+      selectedTicketTypeIds: ['ttB']
+    });
+    expect(r).toEqual({ ok: true, items: [B, C] });
+  });
+
+  it('eşleme kanıtlanamazsa ok=false', () => {
+    const base = { orderTicketTypeIds: ['ttB'], otherOrderTicketTypeIds: ['ttA'], selectedTicketTypeIds: ['ttB'] };
+    // kırılım bilgisi yok (paylaşılan ödeme)
+    expect(resolveOrderCaptureItems({ ...base, captureItems: [] }).ok).toBe(false);
+    // kalem kimliği yok
+    expect(resolveOrderCaptureItems({ ...base, captureItems: [{ ...A, itemId: undefined }, B] }).ok).toBe(false);
+    // bilinmeyen kalem
+    expect(resolveOrderCaptureItems({ ...base, captureItems: [A, B, C] }).ok).toBe(false);
+    // bu siparişe ait kırılım yok
+    expect(resolveOrderCaptureItems({ ...base, captureItems: [A] }).ok).toBe(false);
+    // aynı tür iki siparişte
+    expect(resolveOrderCaptureItems({ ...base, otherOrderTicketTypeIds: ['ttB'], captureItems: [B] }).ok).toBe(false);
+  });
+
+  it('tek siparişlik ödeme: kırılımsız eski kayıt ve kimliksiz tek kırılım kabul', () => {
+    const single = { orderTicketTypeIds: ['ttA'], otherOrderTicketTypeIds: [], selectedTicketTypeIds: ['ttA'] };
+    expect(resolveOrderCaptureItems({ ...single, captureItems: [] })).toEqual({ ok: true, items: [] });
+    const noId = { ...A, itemId: undefined };
+    expect(resolveOrderCaptureItems({ ...single, captureItems: [noId] })).toEqual({ ok: true, items: [noId] });
   });
 });

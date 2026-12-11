@@ -115,3 +115,58 @@ export function allocateTicketShares(params: {
   tickets.forEach((t, i) => shares.set(t.id, parts[i]!));
   return { ok: true, shares };
 }
+
+/**
+ * R6 — Tahsilat kırılımlarından (payment_captures.items) YALNIZCA bu siparişin
+ * kendi satırlarına ait olanları seçer. Çok etkinlikli sepette aynı ödeme
+ * birden fazla siparişi kapsar: başka siparişin / organizatörün kırılımından
+ * iade yapılmamalı. Kırılım ↔ sipariş eşlemesi kanıtlanamazsa { ok: false }
+ * (iade başlatılmaz → manuel inceleme).
+ *
+ * Kırılım `itemId` = sepet kalemi id'si = bilet türü id'si (checkout'ta
+ * basket item id olarak ticketTypeId gönderilir).
+ */
+export type CaptureItemRef = { paymentTransactionId: string; itemId?: string; paidPriceMinor: number };
+
+export function resolveOrderCaptureItems(params: {
+  captureItems: CaptureItemRef[];
+  /** Bu siparişin satırlarındaki bilet türleri */
+  orderTicketTypeIds: string[];
+  /** Aynı ödemeyi paylaşan DİĞER siparişlerin bilet türleri (sepet grubu) */
+  otherOrderTicketTypeIds: string[];
+  /** İade edilen biletlerin türleri (önce bu kırılımlar kullanılır) */
+  selectedTicketTypeIds: string[];
+}):
+  | { ok: true; items: CaptureItemRef[] }
+  | { ok: false; reason: string } {
+  const own = new Set(params.orderTicketTypeIds);
+  const others = new Set(params.otherOrderTicketTypeIds);
+  const shared = others.size > 0;
+  const items = params.captureItems;
+
+  if (items.length === 0) {
+    // Kırılım bilgisi yok (eski kayıt). Tek siparişlik ödemede sağlayıcı tek
+    // kırılımı kendisi bulur; paylaşılan ödemede eşleme kanıtlanamaz.
+    return shared
+      ? { ok: false, reason: 'Paylaşılan (sepet) ödemede kırılım bilgisi yok' }
+      : { ok: true, items: [] };
+  }
+  for (const t of own) {
+    if (others.has(t)) return { ok: false, reason: 'Aynı bilet türü sepetteki başka siparişte de var' };
+  }
+  if (items.some((i) => !i.itemId)) {
+    if (!shared && items.length === 1) return { ok: true, items: [...items] };
+    return { ok: false, reason: 'Ödeme kırılımlarında kalem kimliği yok' };
+  }
+  if (items.some((i) => !own.has(i.itemId!) && !others.has(i.itemId!))) {
+    return { ok: false, reason: 'Ödeme kırılımı hiçbir sipariş satırıyla eşleşmiyor' };
+  }
+  const mine = items.filter((i) => own.has(i.itemId!));
+  if (mine.length === 0) return { ok: false, reason: 'Bu siparişe ait ödeme kırılımı bulunamadı' };
+  const selected = new Set(params.selectedTicketTypeIds);
+  // Stabil sıralama: iade edilen biletlerin türleri önce
+  return {
+    ok: true,
+    items: [...mine.filter((i) => selected.has(i.itemId!)), ...mine.filter((i) => !selected.has(i.itemId!))]
+  };
+}

@@ -37,7 +37,7 @@ import type {
 import { PaymentNotConfiguredError } from '@/lib/payments/types';
 import { LiveOperationBlockedError } from '@/lib/runtime/deployment-env';
 import { minorToNumber, sumMinor, toMinor, toMinorStrict } from '@/lib/payments/money';
-import { allocateTicketShares } from '@/lib/payments/refund-allocation';
+import { allocateTicketShares, resolveOrderCaptureItems } from '@/lib/payments/refund-allocation';
 import {
   isCaptureRefundEnabled,
   isIyzicoRefundV2Enabled,
@@ -218,14 +218,22 @@ async function itemUsedMinor(tx: Tx, txIds: string[]): Promise<Map<string, numbe
  */
 export async function allocateRefundItems(
   tx: Tx,
-  params: { items: PaymentCaptureItem[]; amountMinor: number; providerPaymentId: string | null }
+  params: {
+    /** Kullanılabilir kırılımlar (biletli iadede YALNIZCA bu siparişe ait olanlar — R6) */
+    items: PaymentCaptureItem[];
+    amountMinor: number;
+    providerPaymentId: string | null;
+    /** Ödemenin toplam kırılım sayısı (çok kırılımlı ödeme bayrağı için); verilmezse items.length */
+    paymentItemCount?: number;
+  }
 ): Promise<{ rows: Array<{ paymentTransactionId: string; amountMinor: number }>; blockedCode?: string }> {
   if (isIyzicoRefundV2Enabled() && params.providerPaymentId) {
     return { rows: [{ paymentTransactionId: `payment:${params.providerPaymentId}`, amountMinor: params.amountMinor }] };
   }
   const items = params.items;
   if (items.length === 0) return { rows: [] };
-  if (items.length > 1 && !isMultiItemRefundEnabled()) {
+  const paymentItems = Math.max(params.paymentItemCount ?? items.length, items.length);
+  if (paymentItems > 1 && !isMultiItemRefundEnabled()) {
     return { rows: [], blockedCode: 'MULTI_ITEM_V1_UNSUPPORTED' };
   }
   const used = await itemUsedMinor(tx, items.map((i) => i.paymentTransactionId));
@@ -774,10 +782,38 @@ export async function openTicketRefund(params: {
       throw new RefundRejectedError('nothing_refundable', 'İade edilebilir tutar kalmadı');
     }
 
+    // R6 — yalnızca bu siparişin kendi satırlarına ait kırılımlar. Sepette
+    // aynı ödemeyi paylaşan diğer siparişlerin kırılımları hariç; eşleme
+    // kanıtlanamazsa iade başlatılmaz (manuel inceleme; transaction geri alınır).
+    const captureItems = parseCaptureItems(capture?.items);
+    const siblingWhere: Prisma.OrderWhereInput[] = [];
+    if (order.cartGroupId) siblingWhere.push({ cartGroupId: order.cartGroupId });
+    if (order.paymentId) siblingWhere.push({ paymentId: order.paymentId, paymentProvider: order.paymentProvider });
+    const siblings = siblingWhere.length
+      ? await tx.order.findMany({
+          where: { id: { not: order.id }, OR: siblingWhere },
+          select: { items: { select: { ticketTypeId: true } } }
+        })
+      : [];
+    const mapping = resolveOrderCaptureItems({
+      captureItems,
+      orderTicketTypeIds: order.items.map((i) => i.ticketTypeId),
+      otherOrderTicketTypeIds: siblings.flatMap((o) => o.items.map((i) => i.ticketTypeId)),
+      selectedTicketTypeIds: allTickets.filter((t) => params.ticketIds.includes(t.id)).map((t) => t.ticketTypeId)
+    });
+    if (!mapping.ok) {
+      throw new RefundRejectedError(
+        'manual_review_required',
+        `Ödeme kırılımlarının bu siparişe ait olduğu kanıtlanamadı (${mapping.reason}); iade başlatılmadı. Manuel inceleme gerekli.`,
+        { manualReview: true }
+      );
+    }
+
     const allocation = await allocateRefundItems(tx, {
-      items: parseCaptureItems(capture?.items),
+      items: mapping.items,
       amountMinor,
-      providerPaymentId: order.paymentId
+      providerPaymentId: order.paymentId,
+      paymentItemCount: captureItems.length
     });
 
     return tx.paymentRefund.create({

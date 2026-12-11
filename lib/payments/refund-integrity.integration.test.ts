@@ -591,4 +591,81 @@ suite('iade bütünlüğü R4–R8 (gerçek PostgreSQL)', () => {
     expect(await admin.purchasedTicket.count({ where: { orderId: order.id, status: 'VALID' } })).toBe(2);
     expect(await admin.accountingAuditLog.count({ where: { entityId: order.id, action: 'refund.manual_review_required' } })).toBe(1);
   }, 30_000);
+
+  // ── R6: kırılım dağıtımı yalnızca bu siparişin kalemlerinden ─────
+
+  /** İki etkinlik, iki organizatör, tek ödeme (sepet grubu) */
+  async function paidCart(opts: { withItemIds?: boolean } = {}) {
+    const { handleVerifiedPayment } = await import('./captures');
+    const { randomUUID } = await import('node:crypto');
+    const owner2 = await admin.user.create({
+      data: { firebaseUid: `${tag}-o${++seq}`, email: `${tag}-o${seq}@example.test`, displayName: 'O2' }
+    });
+    const org2 = await admin.organizer.create({
+      data: { slug: `${tag}-org2-${seq}`, name: 'Org 2', description: 'x', ownerId: owner2.id }
+    });
+    const ev1 = await admin.event.findUniqueOrThrow({ where: { id: base.event } });
+    const ev2 = await admin.event.create({
+      data: {
+        slug: `${tag}-ev2-${seq}`, title: 'Ev 2', description: 'x', organizerId: org2.id,
+        cityId: ev1.cityId, categoryId: ev1.categoryId, coverImage: 'https://example.test/c.jpg',
+        startDate: ev1.startDate, endDate: ev1.endDate, status: 'published'
+      }
+    });
+    const ttA = await ticketType(100);
+    const ttB = await ticketType(50, ev2.id);
+    const cartGroupId = randomUUID();
+    const a = await pendingOrder({ lines: [{ ticketTypeId: ttA.id, quantity: 1, unitPrice: 100 }], cartGroupId });
+    const b = await admin.order.create({
+      data: {
+        userId: base.user, eventId: ev2.id, organizerId: org2.id, subtotal: 50, total: 50,
+        paymentProvider: 'iyzico', status: 'pending', cartGroupId, expiresAt: new Date(Date.now() + 15 * 60e3),
+        items: { create: { ticketTypeId: ttB.id, quantity: 1, unitPrice: 50 } }
+      }
+    });
+    const pid = `${tag}-cart${++seq}`;
+    const items = [
+      { paymentTransactionId: `${pid}-txA`, paidPriceMinor: 10000, ...(opts.withItemIds === false ? {} : { itemId: ttA.id }) },
+      { paymentTransactionId: `${pid}-txB`, paidPriceMinor: 5000, ...(opts.withItemIds === false ? {} : { itemId: ttB.id }) }
+    ];
+    const res = await handleVerifiedPayment({
+      provider: 'iyzico',
+      verified: { orderId: a.id, providerPaymentId: pid, amount: 150, currency: 'TRY', items }
+    });
+    expect(res.outcome).toBe('fulfilled');
+    const bTickets = await admin.purchasedTicket.findMany({ where: { orderId: b.id } });
+    expect(bTickets).toHaveLength(1);
+    return { a, b, pid, bTickets };
+  }
+
+  it('R6 çok etkinlikli sepet: B siparişinin iadesi yalnızca B kırılımından (A kırılımı kullanılmaz)', async () => {
+    vi.stubEnv('IYZICO_MULTI_ITEM_REFUND_ENABLED', 'true');
+    const fake = await useFake();
+    const { b, pid } = await paidCart();
+    const r = await refundOne(b.id, (await admin.purchasedTicket.findMany({ where: { orderId: b.id } })).map((t) => t.id));
+    expect(r.ok).toBe(true);
+    expect(fake.refundCalls.map((c) => [c.paymentTransactionId, c.amount])).toEqual([[`${pid}-txB`, 50]]);
+    const items = await admin.paymentRefundItem.findMany({ where: { refund: { orderId: b.id } } });
+    expect(items.map((i) => i.paymentTransactionId)).toEqual([`${pid}-txB`]);
+  }, 30_000);
+
+  it('R6 çok kırılım bayrağı varsayılan kapalı: sepet siparişi iadesi gönderilmez', async () => {
+    const fake = await useFake();
+    const { b } = await paidCart();
+    const r = await refundOne(b.id, (await admin.purchasedTicket.findMany({ where: { orderId: b.id } })).map((t) => t.id));
+    expect(r.ok).toBe(false);
+    expect(fake.refundCalls).toHaveLength(0);
+    expect((await admin.paymentRefund.findFirstOrThrow({ where: { orderId: b.id } })).errorCode).toBe('MULTI_ITEM_V1_UNSUPPORTED');
+  }, 30_000);
+
+  it('R6 kırılım ↔ sipariş eşlemesi kanıtlanamazsa (kalem kimliği yok): iade başlatılmaz, manual_review', async () => {
+    vi.stubEnv('IYZICO_MULTI_ITEM_REFUND_ENABLED', 'true');
+    const fake = await useFake();
+    const { b, bTickets } = await paidCart({ withItemIds: false });
+    const r = await refundOne(b.id, bTickets.map((t) => t.id));
+    expect(r).toMatchObject({ ok: false, outcome: 'manual_review' });
+    expect(fake.refundCalls).toHaveLength(0);
+    expect(await admin.paymentRefund.count({ where: { orderId: b.id } })).toBe(0);
+    expect((await admin.purchasedTicket.findUniqueOrThrow({ where: { id: bTickets[0].id } })).status).toBe('VALID');
+  }, 30_000);
 });
