@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { logAccountingAudit } from '@/lib/accounting/audit';
 import { isUniqueViolation } from '@/lib/accounting/db-errors';
@@ -219,4 +220,113 @@ export async function cancelPayoutsForOrder(orderId: string, reason = 'order_ref
     );
   }
   return results;
+}
+
+/**
+ * İade sonrası hakediş düzeltmesi (kuruş). İade edilen brüt tutar hakedişin
+ * brütüyle sınırlanır; komisyon payı orantılı (yarım yukarı) düşülür, kalan
+ * net düzeltmedir.
+ */
+export function computePayoutRefundAdjustment(params: {
+  grossMinor: number;
+  commissionMinor: number;
+  /** Bu hakedişe daha önce kaydedilmiş düzeltmelerin brüt toplamı */
+  alreadyAdjustedGrossMinor: number;
+  refundedMinor: number;
+}): { grossAdjMinor: number; commissionAdjMinor: number; netAdjMinor: number } {
+  const room = Math.max(0, params.grossMinor - params.alreadyAdjustedGrossMinor);
+  const grossAdjMinor = Math.max(0, Math.min(params.refundedMinor, room));
+  const commissionAdjMinor =
+    params.grossMinor > 0
+      ? Number(
+          (BigInt(params.commissionMinor) * BigInt(grossAdjMinor) * BigInt(2) + BigInt(params.grossMinor)) /
+            (BigInt(2) * BigInt(params.grossMinor))
+        )
+      : 0;
+  return { grossAdjMinor, commissionAdjMinor, netAdjMinor: grossAdjMinor - commissionAdjMinor };
+}
+
+/**
+ * Kısmi (veya ödenmiş hakedişte tam) iade sonrası organizatör hakediş
+ * düzeltmesini İNCELEME KUYRUĞUNA yazar (payout metadata.refundAdjustments,
+ * status=pending_review). Hakediş tutarı otomatik değiştirilmez; ödenmiş
+ * hakediş için otomatik geri alma veya banka tahsilatı BAŞLATILMAZ. Hakediş
+ * inceleme sınıflandırması (payout-review) kaydı "İnceleme gerekli" gösterir.
+ * Aynı iade anahtarıyla ikinci çağrı yeni kayıt açmaz (idempotent).
+ */
+export async function recordPayoutRefundAdjustment(params: {
+  orderId: string;
+  /** refund:<paymentRefundId> | bank:<bankRefundRequestId> */
+  refundKey: string;
+  refundedMinor: number;
+}): Promise<{ payoutId: string; netAdjMinor: number } | null> {
+  await ensureDbConnection();
+  if (!(params.refundedMinor > 0)) return null;
+  const minor = (v: number) => Math.round(v * 100);
+  return prisma.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM organizer_payouts WHERE order_id = ${params.orderId}::uuid ORDER BY created_at ASC FOR UPDATE`;
+    if (locked.length === 0) {
+      await logAccountingAudit(
+        {
+          action: 'payout.refund_adjustment_no_payout',
+          entityType: 'order',
+          entityId: params.orderId,
+          after: { refundKey: params.refundKey, refundedMinor: params.refundedMinor }
+        },
+        tx
+      );
+      return null;
+    }
+    const payouts = await tx.organizerPayout.findMany({ where: { id: { in: locked.map((l) => l.id) } } });
+    const payout =
+      payouts.find((p) => p.status === 'paid') ??
+      payouts.find((p) => p.status === 'pending' || p.status === 'scheduled');
+    if (!payout) return null; // iptal / başarısız hakediş: düzeltilecek bir şey yok
+    const meta =
+      payout.metadata && typeof payout.metadata === 'object' && !Array.isArray(payout.metadata)
+        ? (payout.metadata as Record<string, unknown>)
+        : {};
+    const list = Array.isArray(meta.refundAdjustments)
+      ? (meta.refundAdjustments as Array<Record<string, unknown>>)
+      : [];
+    const existing = list.find((a) => a.key === params.refundKey);
+    if (existing) return { payoutId: payout.id, netAdjMinor: Number(existing.netAdjMinor ?? 0) };
+    const alreadyAdjustedGrossMinor = list.reduce(
+      (s, a) => s + (typeof a.grossAdjMinor === 'number' ? a.grossAdjMinor : 0),
+      0
+    );
+    const adj = computePayoutRefundAdjustment({
+      grossMinor: minor(payout.grossAmount),
+      commissionMinor: minor(payout.commissionAmount),
+      alreadyAdjustedGrossMinor,
+      refundedMinor: params.refundedMinor
+    });
+    const entry = {
+      key: params.refundKey,
+      refundedMinor: params.refundedMinor,
+      ...adj,
+      payoutStatusAtRecord: payout.status,
+      status: 'pending_review',
+      createdAt: new Date().toISOString(),
+      ...(payout.status === 'paid'
+        ? { note: 'Hakediş ödenmiş: otomatik geri alma ve banka tahsilatı yapılmaz; admin kararı gerekir' }
+        : {})
+    };
+    await tx.organizerPayout.update({
+      where: { id: payout.id },
+      data: { metadata: { ...meta, refundAdjustments: [...list, entry] } as Prisma.InputJsonValue }
+    });
+    await logAccountingAudit(
+      {
+        action: 'payout.refund_adjustment_queued',
+        entityType: 'organizer_payout',
+        entityId: payout.id,
+        before: { status: payout.status, netAmount: payout.netAmount },
+        after: { orderId: params.orderId, ...entry }
+      },
+      tx
+    );
+    return { payoutId: payout.id, netAdjMinor: adj.netAdjMinor };
+  });
 }

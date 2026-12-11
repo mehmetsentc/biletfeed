@@ -33,7 +33,11 @@ export function describeScanOutcome(status: string, message = ''): ScanOutcome {
     case 'EXPIRED':
       return { kind: 'expired', title: 'Etkinlik süresi dolmuş', tone: 'warning' };
     case 'CANCELLED':
-      return { kind: 'cancelled', title: 'Bilet iptal edilmiş', tone: 'danger' };
+      return {
+        kind: 'cancelled',
+        title: /etkinlik iptal edildi/i.test(message) ? 'Etkinlik iptal edildi' : 'Bilet iptal edilmiş',
+        tone: 'danger'
+      };
     case 'REFUNDED':
       return { kind: 'refunded', title: 'Bilet iade edilmiş', tone: 'danger' };
   }

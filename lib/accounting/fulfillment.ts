@@ -12,7 +12,8 @@ import {
  * e-belge, mutabakat, hakediş, gelir, e-posta adımları). Hata yalnızca
  * loglanmaz; iş `failed` olur ve muhasebe cron'u yeniden dener. Dış sağlayıcı
  * sonucu bilinmiyorsa iş `manual_review`'a alınır, sağlayıcı yeniden çağrılmaz.
- * Ayrıntı: lib/accounting/jobs.ts.
+ * Alıcı fatura bilgisi `resolveOrderInvoiceBilling` ile (sipariş snapshot'ı →
+ * legacy profil → boş) okunur. Ayrıntı: lib/accounting/jobs.ts.
  */
 export async function processOrderAccounting(
   orderId: string
@@ -21,6 +22,7 @@ export async function processOrderAccounting(
   return runSaleAccountingNow(orderId, 'direct');
 }
 
+export { resolveOrderInvoiceBilling } from '@/lib/accounting/order-billing';
 export { createCreditNoteForRefund } from '@/lib/accounting/invoice';
 export { processOrderRefundAccounting } from '@/lib/accounting/refund';
 export { recognizeDueRevenue } from '@/lib/accounting/revenue';

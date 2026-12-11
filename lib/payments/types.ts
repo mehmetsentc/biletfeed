@@ -58,6 +58,11 @@ export interface PaymentVerifyResult {
   orderId: string;
   providerPaymentId: string;
   status: 'paid' | 'failed' | 'cancelled';
+  /**
+   * PSP ödeme oturumu (iyzico checkout token, Tosla ThreeDSessionId). Verilirse
+   * siparişin `paymentSessionId` değeriyle eşleşmesi zorunludur.
+   */
+  sessionId?: string;
   /** Provider doğrulamasından gelen tutar (callback'te siparişle karşılaştırılır) */
   amount?: number;
   currency?: string;
@@ -127,6 +132,16 @@ export interface PaymentProvider {
   ): Promise<PaymentVerifyResult>;
   /** Opsiyonel — PSP iade API'si */
   refundPayment?(input: PaymentRefundInput): Promise<PaymentRefundResult>;
+  /**
+   * Opsiyonel — sağlayıcı tarafı iade/iptal geçmişi (panelden yapılanlar dahil)
+   * salt okunur doğrulaması. Banka (EFT) iadesine devirden ÖNCE çağrılır; kart
+   * iadesi kapalı olsa bile çalışır. ok=false veya yöntem yoksa EFT açılmaz.
+   */
+  verifyRefundHistory?(input: {
+    orderId: string;
+    paymentId: string;
+    paymentTransactionId?: string;
+  }): Promise<{ ok: true } | { ok: false; error: string }>;
   /**
    * Opsiyonel — GÖREV 02 mutabakatı: bekleyen siparişin PSP tarafındaki gerçek
    * ödeme durumu (callback kaybolduysa). null → sorgulanamadı.

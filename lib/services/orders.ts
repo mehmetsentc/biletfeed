@@ -14,6 +14,8 @@ import {
 } from '@/lib/payments/config';
 import { startPaymentCheckout } from '@/lib/payments/process';
 import { assertPaidCheckoutEnabled } from '@/lib/payments/sales-lock';
+import { assertPaidCheckoutAllowed } from '@/lib/services/paid-checkout-guard';
+import { assertCheckoutProviderReady } from '@/lib/payments/checkout-provider-guard';
 import { checkoutBasketKey } from '@/lib/payments/checkout-basket';
 import { createPaymentAccessToken } from '@/lib/payments/payment-access-token';
 // Muhasebe/pdfkit — checkout serverless bundle'ına girmesin (Vercel ENOENT)
@@ -21,12 +23,19 @@ import { createPaymentAccessToken } from '@/lib/payments/payment-access-token';
 // fs/Node.js built-in çekebileceğinden, runtime'da yüklenir
 import {
   validateCoupon,
-  incrementCouponUsage,
-  pickCouponForEvent
+  reserveCouponUseInTx,
+  confirmCouponUseInTx,
+  releaseCouponUsesInTx
 } from '@/lib/services/coupons';
 import { notifyTicketPurchase } from '@/lib/services/notifications';
-import { findOrCreateGuestUser } from '@/lib/services/guest-user';
-import { upsertUserBillingProfile } from '@/lib/services/user-billing';
+import { findOrCreateCheckoutGuestUser } from '@/lib/services/guest-user';
+import {
+  EMPTY_ORDER_BILLING_SNAPSHOT,
+  normalizeBillingInput,
+  sameOrderBillingSnapshot,
+  upsertUserBillingProfile,
+  type OrderBillingSnapshot
+} from '@/lib/services/user-billing';
 import {
   calculateOrderCommission,
   resolveOrganizerCommissionRate
@@ -48,6 +57,12 @@ import {
   requiresSeatAssignment
 } from '@/lib/tickets/seat-inventory';
 import { FulfillmentError } from '@/lib/payments/fulfillment-errors';
+import {
+  confirmStockHoldInTx,
+  releaseStockHoldsForOrdersInTx,
+  reserveStockForOrderItemsInTx,
+  takeFreeStockInTx
+} from '@/lib/tickets/stock-hold';
 import {
   assertSeatFreeInTx,
   createSeatHoldsForOrder,
@@ -89,6 +104,8 @@ async function findReusablePendingCheckout(params: {
   total: number;
   lines: CheckoutLineItem[];
   provider: PaymentProviderName;
+  /** Yalnız aynı fatura bilgisiyle açılmış bekleyen sipariş yeniden kullanılır. */
+  billingSnapshot: OrderBillingSnapshot;
 }): Promise<{ id: string } | null> {
   const wantedSeats = params.lines
     .flatMap((line) => line.seatUnitIds ?? [])
@@ -123,6 +140,9 @@ async function findReusablePendingCheckout(params: {
   });
 
   const match = existing.find((order) => {
+    // Farklı fatura bilgisi (veya snapshot'sız legacy sipariş) → yeni sipariş açılır;
+    // aksi halde bir alıcının faturası başka bir alıcının verisiyle kesilebilirdi.
+    if (!sameOrderBillingSnapshot(order.billingSnapshot, params.billingSnapshot)) return false;
     const held = order.seatHolds
       .map((hold) => hold.seatUnitId)
       .slice()
@@ -156,7 +176,39 @@ export async function resolveCheckoutUser(params: {
     if (user) return user;
   }
 
-  return findOrCreateGuestUser(params.attendeeName, params.attendeeEmail);
+  // Oturumsuz: kayıtlı hesaba ait e-posta reddedilir (hesap sahipliği doğrulanmamış
+  // e-postadan kurulmaz; o hesabın fatura profili / siparişleri değiştirilemez).
+  return findOrCreateCheckoutGuestUser(params.attendeeName, params.attendeeEmail);
+}
+
+/**
+ * Checkout fatura bilgisi: doğrulanmış, normalize edilmiş sipariş snapshot'ı döner
+ * (sipariş oluşturan transaction içinde `orders.billing_snapshot`'a yazılır).
+ * Kullanıcı fatura profili yalnız oturumlu (misafir olmayan) kullanıcıda, formu
+ * önceden doldurma önerisi olarak güncellenir; misafir gölge kullanıcının profili
+ * yazılmaz. Fatura bilgisi girilmeyen siparişte boş bireysel snapshot yazılır;
+ * böylece snapshot'ı NULL olan sipariş yalnız legacy siparişlerdir.
+ */
+export async function prepareCheckoutBilling(params: {
+  user: { id: string; firebaseUid: string };
+  firebaseUid?: string;
+  billing?: UserBillingInput;
+  isPaidCheckout: boolean;
+}): Promise<OrderBillingSnapshot> {
+  if (params.isPaidCheckout && !params.billing) {
+    throw new Error('Ücretli siparişler için fatura bilgileri zorunludur');
+  }
+  if (!params.billing) return { ...EMPTY_ORDER_BILLING_SNAPSHOT };
+
+  const snapshot = normalizeBillingInput(params.billing);
+  const authenticated =
+    Boolean(params.firebaseUid) &&
+    params.user.firebaseUid === params.firebaseUid &&
+    !params.user.firebaseUid.startsWith('guest-');
+  if (authenticated) {
+    await upsertUserBillingProfile(params.user.id, snapshot);
+  }
+  return snapshot;
 }
 
 export type CheckoutLineItem = {
@@ -325,7 +377,7 @@ export async function loadCheckoutContext(params: {
 
       const lines: CheckoutLineItem[] = [];
       for (const g of grouped.values()) {
-        if (g.tt.sold + g.qty > g.tt.capacity) {
+        if (g.tt.sold + g.tt.held + g.qty > g.tt.capacity) {
           throw new Error(`"${g.tt.name}" için yeterli bilet kalmadı`);
         }
         const charge = lineSubtotalForQuantity(event, g.tt, g.qty);
@@ -373,7 +425,7 @@ export async function loadCheckoutContext(params: {
       const tt = event.ticketTypes.find((t) => t.id === id);
       if (!tt) throw new Error('Seçilen koltuklardan biri bulunamadı');
       assertTicketTypeSellable(tt, event.isFree);
-      if (tt.sold + 1 > tt.capacity) {
+      if (tt.sold + tt.held + 1 > tt.capacity) {
         throw new Error(`"${tt.name}" koltuğu artık müsait değil`);
       }
       byType.set(id, tt);
@@ -433,7 +485,7 @@ export async function loadCheckoutContext(params: {
   assertTicketTypeSellable(ticketType, event.isFree);
 
   const qty = Math.min(Math.max(params.quantity, 1), 10);
-  if (ticketType.sold + qty > ticketType.capacity) {
+  if (ticketType.sold + ticketType.held + qty > ticketType.capacity) {
     throw new Error('Yeterli bilet kalmadı');
   }
 
@@ -478,6 +530,7 @@ export async function getCheckoutTicketTypes(
           currency: true,
           capacity: true,
           sold: true,
+          held: true,
           seatsPerUnit: true,
           showLowStockBadge: true,
           status: true,
@@ -541,7 +594,8 @@ export async function getCheckoutTicketTypes(
           isBogo: eff.isBogo,
           currency: tt.currency,
           capacity: tt.capacity,
-          sold: tt._count.purchasedTickets,
+          // Ödeme bekleyen rezervasyonlar da satılabilir adetten düşer
+          sold: tt._count.purchasedTickets + tt.held,
           seatsPerUnit: Math.max(1, tt.seatsPerUnit ?? 1),
           showLowStockBadge: tt.showLowStockBadge,
           status: tt.status === 'sold_out' ? 'sold_out' : 'active',
@@ -612,16 +666,26 @@ export async function createCheckout(params: {
   if (isPaidCheckout) {
     // Satış kilidi: sipariş, koltuk tutma veya fatura profili yazılmadan önce.
     assertPaidCheckoutEnabled();
-    if (!params.billing) {
-      throw new Error('Ücretli siparişler için fatura bilgileri zorunludur');
-    }
-    await upsertUserBillingProfile(user.id, params.billing);
-  } else if (params.billing) {
-    await upsertUserBillingProfile(user.id, params.billing);
+    // Sağlayıcı yapılandırması (R13): yetim sipariş/koltuk tutma kalmasın.
+    assertCheckoutProviderReady();
+    // Organizatör/etkinlik/bilet hazırlığı + pilot politikası — sepetle aynı kural.
+    await assertPaidCheckoutAllowed({
+      kind: 'single',
+      authenticated: Boolean(params.firebaseUid) && user.firebaseUid === params.firebaseUid,
+      couponCode: appliedCouponCode ?? params.couponCode,
+      events: [{ eventId: event.id, lines }]
+    });
   }
+  const billingSnapshot = await prepareCheckoutBilling({
+    user,
+    firebaseUid: params.firebaseUid,
+    billing: params.billing,
+    isPaidCheckout
+  });
 
   if (total <= 0 || event.isFree) {
     const orderId = await fulfillFreeOrder({
+      billingSnapshot,
       userId: user.id,
       eventId: event.id,
       organizerId: event.organizerId,
@@ -649,7 +713,8 @@ export async function createCheckout(params: {
     eventId: event.id,
     total,
     lines,
-    provider: providerName
+    provider: providerName,
+    billingSnapshot
   });
   if (reusable) {
     return {
@@ -661,15 +726,6 @@ export async function createCheckout(params: {
   }
 
   const order = await prisma.$transaction(async (tx) => {
-    for (const line of lines) {
-      const freshType = await tx.ticketType.findUnique({
-        where: { id: line.ticketTypeId }
-      });
-      if (!freshType || freshType.sold + line.quantity > freshType.capacity) {
-        throw new Error(`"${line.name}" için yeterli bilet kalmadı`);
-      }
-    }
-
     const created = await tx.order.create({
       data: {
         userId: user.id,
@@ -686,6 +742,7 @@ export async function createCheckout(params: {
         attendeeName,
         attendeeEmail,
         attendeePhone,
+        billingSnapshot,
         items: {
           create: lines.map((line) => ({
             ticketTypeId: line.ticketTypeId,
@@ -706,6 +763,25 @@ export async function createCheckout(params: {
         provider: providerName,
         providerRef: seatsRef
       }
+    });
+
+    // Kupon kullanımı atomik ayrılır (used_count < max_uses); limit dolduysa
+    // işlem geri alınır. Callback sayacı artırmaz, yalnızca kesinleştirir.
+    if (appliedCouponId) {
+      await reserveCouponUseInTx(tx, { couponId: appliedCouponId, orderId: created.id });
+    }
+
+    // Atomik stok rezervasyonu (sold + held + adet <= kapasite). Yer yoksa işlem
+    // geri alınır: sipariş, rezervasyon ve koltuk kilidi oluşmaz.
+    const names = new Map(lines.map((line) => [line.ticketTypeId, line.name]));
+    await reserveStockForOrderItemsInTx(tx, {
+      orderId: created.id,
+      items: created.items.map((item) => ({
+        id: item.id,
+        ticketTypeId: item.ticketTypeId,
+        quantity: item.quantity,
+        name: names.get(item.ticketTypeId)
+      }))
     });
 
     await createSeatHoldsForOrder(tx, {
@@ -766,6 +842,8 @@ export async function fulfillFreeOrder(params: {
   discount?: number;
   couponCode?: string;
   couponId?: string;
+  /** Sipariş fatura snapshot'ı; verilmezse boş bireysel snapshot yazılır. */
+  billingSnapshot?: OrderBillingSnapshot;
 }): Promise<string> {
   const subtotal = params.lines.reduce(
     (s, l) => s + l.unitPrice * l.quantity,
@@ -779,7 +857,7 @@ export async function fulfillFreeOrder(params: {
       const ticketType = await tx.ticketType.findUnique({
         where: { id: line.ticketTypeId }
       });
-      if (!ticketType || ticketType.sold + line.quantity > ticketType.capacity) {
+      if (!ticketType || ticketType.sold + ticketType.held + line.quantity > ticketType.capacity) {
         throw new Error(`"${line.name}" için yeterli bilet kalmadı`);
       }
     }
@@ -800,6 +878,7 @@ export async function fulfillFreeOrder(params: {
         attendeeName: params.attendeeName,
         attendeeEmail: params.attendeeEmail,
         attendeePhone: params.attendeePhone,
+        billingSnapshot: params.billingSnapshot ?? { ...EMPTY_ORDER_BILLING_SNAPSHOT },
         items: {
           create: params.lines.map((line) => ({
             ticketTypeId: line.ticketTypeId,
@@ -820,6 +899,15 @@ export async function fulfillFreeOrder(params: {
         providerRef: created.paymentId
       }
     });
+
+    // Ücretsiz siparişte kupon kullanımı aynı işlemde kesinleşir (limit koşullu)
+    if (params.couponId) {
+      await reserveCouponUseInTx(tx, {
+        couponId: params.couponId,
+        orderId: created.id,
+        status: 'confirmed'
+      });
+    }
 
     // Muhasebe işi sipariş ile atomik açılır (RC muhasebe; lib/accounting/jobs.ts)
     await enqueueSaleAccounting(tx, [created.id], 'fulfillment');
@@ -863,10 +951,6 @@ export async function fulfillFreeOrder(params: {
       console.error('[email] free order confirmation', order.id, err);
     }
 
-    if (params.couponId) {
-      await incrementCouponUsage(params.couponId).catch(() => {});
-    }
-
     try {
       const ev = await prisma.event.findUnique({
         where: { id: params.eventId },
@@ -883,6 +967,26 @@ export async function fulfillFreeOrder(params: {
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 
+/**
+ * Ödeme anında etkinlik iptal edilmiş mi? Satırlar FOR SHARE kilitlenir:
+ * eşzamanlı iptal (UPDATE) bu işlem bitene kadar bekler, bu işlem de
+ * devam eden iptalin commit'ini bekleyip güncel durumu okur.
+ */
+async function assertEventsSellableForPaymentInTx(tx: Tx, eventIds: string[]): Promise<void> {
+  if (eventIds.length === 0) return;
+  const rows = await tx.$queryRaw<Array<{ id: string; status: string; deleted: boolean }>>`
+    SELECT id::text AS id, status::text AS status, (deleted_at IS NOT NULL) AS deleted
+    FROM events
+    WHERE id = ANY(${eventIds}::uuid[])
+    ORDER BY id
+    FOR SHARE
+  `;
+  const blocked = rows.find((r) => r.status === 'cancelled' || r.deleted);
+  if (blocked || rows.length < eventIds.length) {
+    throw new FulfillmentError('event_cancelled', 'Etkinlik iptal edildi; bilet oluşturulmadı');
+  }
+}
+
 async function issueTickets(
   tx: Tx,
   params: {
@@ -895,6 +999,8 @@ async function issueTickets(
     attendeeEmail?: string | null;
     attendeePhone?: string | null;
     seatUnitIds?: string[];
+    /** Ödeme bekleyen siparişin kalemi: varsa stok rezervasyonu satışa çevrilir */
+    orderItemId?: string;
   }
 ): Promise<void> {
   const ticketType = await tx.ticketType.findUnique({
@@ -905,15 +1011,14 @@ async function issueTickets(
   const units = Math.max(1, params.quantity);
   const seatsPerUnit = Math.max(1, ticketType.seatsPerUnit || 1);
 
-  const reserved = await tx.ticketType.updateMany({
-    where: {
-      id: params.ticketTypeId,
-      sold: { lte: ticketType.capacity - units }
-    },
-    data: { sold: { increment: units } }
-  });
-  if (reserved.count === 0) {
-    throw new FulfillmentError('insufficient_stock', 'Yeterli bilet kalmadı');
+  // Rezervasyon varsa tam bir kez satışa çevrilir; yoksa (ücretsiz sipariş,
+  // süresi dolup bırakılmış rezervasyona geç ödeme, eski bekleyen sipariş)
+  // yalnızca serbest kapasiteden: sold + held + adet <= kapasite.
+  const fromHold = params.orderItemId
+    ? await confirmStockHoldInTx(tx, { orderItemId: params.orderItemId, units })
+    : false;
+  if (!fromHold) {
+    await takeFreeStockInTx(tx, { ticketTypeId: params.ticketTypeId, units });
   }
 
   const eventRow = await tx.event.findFirst({
@@ -1025,6 +1130,12 @@ async function fulfillCartGroupSiblingsInTx(
       sibling.status === 'pending' ||
       (sibling.status === 'cancelled' && sibling.purchasedTickets.length === 0);
     if (!recoverable) continue;
+    if (sibling.paymentProvider !== params.provider) {
+      throw new FulfillmentError(
+        'provider_mismatch',
+        'Sepet siparişinin ödeme sağlayıcısı uyuşmuyor'
+      );
+    }
 
     let ticketCount = sibling.purchasedTickets.length;
     if (ticketCount === 0) {
@@ -1042,6 +1153,7 @@ async function fulfillCartGroupSiblingsInTx(
         seatCursor += item.quantity;
         await issueTickets(tx, {
           orderId: sibling.id,
+          orderItemId: item.id,
           userId: sibling.userId,
           eventId: sibling.eventId,
           ticketTypeId: item.ticketTypeId,
@@ -1059,7 +1171,7 @@ async function fulfillCartGroupSiblingsInTx(
       where: { id: sibling.id },
       data: {
         status: 'paid',
-        paymentProvider: params.provider,
+        // paymentProvider ezilmez: siparişin ödeme sağlayıcısı checkout'ta belirlenir
         paymentId: params.providerPaymentId,
         paidAt: new Date(),
         expiresAt: null
@@ -1091,6 +1203,8 @@ export async function fulfillPaidOrder(params: {
   ticketCount: number;
   alreadyFulfilled: boolean;
   possibleDuplicate?: boolean;
+  /** Bırakılmış kupon kullanımına geç ödeme: limit dolu olduğu hâlde sayıldı */
+  couponOverLimit?: boolean;
 }> {
   await ensureDbConnection();
 
@@ -1132,6 +1246,21 @@ export async function fulfillPaidOrder(params: {
         },
         include: { purchasedTickets: true }
       });
+      if (byPayment && byPayment.id !== resolvedOrderId) {
+        // Ödeme kimliği başka bir siparişe bağlı: yalnızca aynı sepet grubundaysa
+        // (tek ödeme, çok sipariş) aynı tahsilat sayılır; aksi hâlde bu tahsilat
+        // o siparişe iliştirilmez, incelemeye düşer.
+        const self = await tx.order.findFirst({
+          where: { id: resolvedOrderId, deletedAt: null },
+          select: { cartGroupId: true }
+        });
+        if (!self?.cartGroupId || self.cartGroupId !== byPayment.cartGroupId) {
+          throw new FulfillmentError(
+            'payment_id_conflict',
+            'Ödeme kimliği başka bir siparişe bağlı'
+          );
+        }
+      }
       if (byPayment) {
         if (byPayment.cartGroupId) {
           await fulfillCartGroupSiblingsInTx(tx, {
@@ -1154,6 +1283,15 @@ export async function fulfillPaidOrder(params: {
       include: { items: true, purchasedTickets: true }
     });
     if (!order) throw new FulfillmentError('order_not_found', 'Sipariş bulunamadı');
+
+    // Callback sağlayıcısı siparişin ödeme sağlayıcısı olmalı: geçerli bir Tosla
+    // callback'i iyzico siparişini tamamlayamaz (sağlayıcı alanı da ezilmez).
+    if (order.paymentProvider !== params.provider) {
+      throw new FulfillmentError(
+        'provider_mismatch',
+        'Ödeme sağlayıcısı siparişle uyuşmuyor'
+      );
+    }
 
     if (order.status === 'paid') {
       // Aynı sipariş farklı bir ödeme kimliğiyle ikinci kez tahsil edildiyse bu
@@ -1182,6 +1320,21 @@ export async function fulfillPaidOrder(params: {
     if (!recoverable) {
       throw new FulfillmentError('order_not_eligible', 'Sipariş ödeme için uygun değil');
     }
+
+    // İptal edilmiş etkinliğe (seans dahil) gelen başarılı ödeme: bilet YOK.
+    // Etkinlik satırları FOR SHARE ile kilitlenir; eşzamanlı bir iptal ya bu
+    // işlemden önce görünür (bilet yok, tahsilat refund_required) ya da bu işlem
+    // bitene kadar bekler (biletler iptal akışının kapsamına girer). Ertelenen
+    // etkinlik (yalnızca tarih değişikliği) normal biletlenir.
+    const groupEventIds = order.cartGroupId
+      ? (
+          await tx.order.findMany({
+            where: { cartGroupId: order.cartGroupId, deletedAt: null },
+            select: { eventId: true }
+          })
+        ).map((o) => o.eventId)
+      : [order.eventId];
+    await assertEventsSellableForPaymentInTx(tx, [...new Set([order.eventId, ...groupEventIds])]);
 
     // GÖREV 02: İptal edilmiş siparişe gelen geç tahsilat. Eskiden aynı
     // kullanıcının aynı etkinlikte başka bir ödenmiş siparişi varsa bu ödeme
@@ -1220,6 +1373,7 @@ export async function fulfillPaidOrder(params: {
         seatCursor += item.quantity;
         await issueTickets(tx, {
           orderId: order.id,
+          orderItemId: item.id,
           userId: order.userId,
           eventId: order.eventId,
           ticketTypeId: item.ticketTypeId,
@@ -1237,7 +1391,7 @@ export async function fulfillPaidOrder(params: {
       where: { id: order.id },
       data: {
         status: 'paid',
-        paymentProvider: params.provider,
+        // paymentProvider ezilmez (yukarıda callback sağlayıcısıyla eşleştiği doğrulandı)
         paymentId: params.providerPaymentId,
         paidAt: new Date(),
         // Callback gelene kadar süre dolmuş olabilir — ödeme alındıysa iptal etme
@@ -1278,11 +1432,16 @@ export async function fulfillPaidOrder(params: {
 
     await releaseSeatHoldsForOrders(tx, [order.id]);
 
+    // Kupon: ayrılmış kullanım kesinleşir (sayaç artmaz; yinelenen callback
+    // buraya hiç gelmez — sipariş artık paid). Bırakılmış kullanım yeniden alınır.
+    const coupon = await confirmCouponUseInTx(tx, order);
+
     return {
       orderId: order.id,
       ticketCount,
       alreadyFulfilled: false,
-      possibleDuplicate
+      possibleDuplicate,
+      couponOverLimit: coupon === 'over_limit'
     };
   }).then(async (result) => {
     if (!result.alreadyFulfilled) {
@@ -1292,27 +1451,12 @@ export async function fulfillPaidOrder(params: {
         const order = await prisma.order.findUnique({
           where: { id: result.orderId },
           select: {
-            couponCode: true,
             userId: true,
             cartGroupId: true,
-            eventId: true,
-            event: { select: { title: true, organizerId: true } }
+            event: { select: { title: true } }
           }
         });
-        if (order?.couponCode) {
-          // Aynı kod başka organizatör/etkinlikte de olabilir: doğru kuponu seç
-          const candidates = await prisma.coupon.findMany({
-            where: {
-              code: order.couponCode.trim().toUpperCase(),
-              deletedAt: null,
-              organizerId: order.event.organizerId,
-              OR: [{ eventId: order.eventId }, { eventId: null }]
-            },
-            select: { id: true, eventId: true }
-          });
-          const coupon = pickCouponForEvent(candidates, order.eventId);
-          if (coupon) await incrementCouponUsage(coupon.id).catch(() => {});
-        }
+        // Kupon kullanımı burada sayılmaz: sipariş işleminde kesinleşti
         if (order) {
           await notifyTicketPurchase(order.userId, order.event.title, result.orderId).catch(
             () => {}
@@ -1438,7 +1582,80 @@ export async function failPendingOrder(params: {
     });
 
     await releaseSeatHoldsForOrders(tx, orderIds);
+    await releaseStockHoldsForOrdersInTx(tx, orderIds, 'order_cancelled');
+    await releaseCouponUsesInTx(tx, orderIds, 'order_cancelled');
   });
+}
+
+/**
+ * Tahsilatı bilet üretemeyecek (refund_required) bekleyen / iptal siparişin
+ * rezervasyonlarını bırakır (sepet grubu dahil). Ödenmiş siparişe dokunmaz.
+ * Sipariş durumu değişmez; iptal kararı mutabakat/admin akışındadır.
+ */
+export async function releaseOrderReservations(params: {
+  orderId: string;
+  reason: string;
+}): Promise<void> {
+  await ensureDbConnection();
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM orders WHERE id = ${params.orderId}::uuid FOR UPDATE`;
+    const order = await tx.order.findUnique({
+      where: { id: params.orderId },
+      select: { id: true, status: true, cartGroupId: true }
+    });
+    if (!order || order.status === 'paid') return;
+    const orderIds = order.cartGroupId
+      ? (
+          await tx.order.findMany({
+            where: { cartGroupId: order.cartGroupId, status: { not: 'paid' } },
+            select: { id: true }
+          })
+        ).map((o) => o.id)
+      : [order.id];
+    await releaseStockHoldsForOrdersInTx(tx, orderIds, params.reason);
+    await releaseCouponUsesInTx(tx, orderIds, params.reason);
+  });
+}
+
+/**
+ * Bekleme dışına çıkmış (iptal/iade edilmiş) siparişlerde kalmış aktif
+ * rezervasyonları bırakır (ör. biletsiz tahsilat iadesi siparişi doğrudan
+ * `refunded` yaptıysa). Mutabakat her turda çağırır.
+ */
+export async function releaseOrphanedReservations(
+  limit = 100
+): Promise<{ stock: number; coupons: number }> {
+  await ensureDbConnection();
+  const closed = { status: { in: ['cancelled', 'refunded'] as Array<'cancelled' | 'refunded'> } };
+  const [holds, redemptions] = await Promise.all([
+    prisma.ticketHold.findMany({
+      where: { status: 'held', order: closed },
+      select: { orderId: true },
+      distinct: ['orderId'],
+      take: limit
+    }),
+    prisma.couponRedemption.findMany({
+      where: { status: 'reserved', order: closed },
+      select: { orderId: true },
+      take: limit
+    })
+  ]);
+  const orderIds = [...new Set([...holds, ...redemptions].map((r) => r.orderId))];
+  const total = { stock: 0, coupons: 0 };
+  for (const orderId of orderIds) {
+    const res = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM orders WHERE id = ${orderId}::uuid FOR UPDATE`;
+      const o = await tx.order.findUnique({ where: { id: orderId }, select: { status: true } });
+      if (!o || o.status === 'pending' || o.status === 'paid') return { stock: 0, coupons: 0 };
+      return {
+        stock: await releaseStockHoldsForOrdersInTx(tx, [orderId], `order_${o.status}`),
+        coupons: await releaseCouponUsesInTx(tx, [orderId], `order_${o.status}`)
+      };
+    });
+    total.stock += res.stock;
+    total.coupons += res.coupons;
+  }
+  return total;
 }
 
 export async function getOrderForUser(params: {
@@ -1547,7 +1764,14 @@ export async function expireStalePendingOrders(opts?: {
     where: {
       status: 'pending',
       expiresAt: { lt: now },
-      deletedAt: null
+      deletedAt: null,
+      // PSP durumu belirsiz kalıp admin incelemesine alınmış siparişler otomatik
+      // taranmaz/iptal edilmez (kararı admin verir; bkz. reconciliation.ts)
+      NOT: {
+        paymentCaptures: {
+          some: { providerPaymentId: { startsWith: 'unverified:' }, status: 'manual_review' }
+        }
+      }
     },
     select: { id: true, paymentProvider: true, paymentSessionId: true, expiresAt: true },
     orderBy: { expiresAt: 'asc' },

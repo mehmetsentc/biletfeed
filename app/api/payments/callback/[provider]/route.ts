@@ -43,6 +43,22 @@ const ALLOWED: PaymentProviderName[] = [
   'tosla',
 ];
 
+/**
+ * Callback doğrulaması uygulanmamış sağlayıcılar (R13). Doğrulayıcıları her
+ * çağrıda hata fırlatıp kontrolsüz 500 üretiyordu; bu sağlayıcılarla hiç ödeme
+ * başlatılamaz (`assertCheckoutProviderReady`). Kontrollü 410 döner, DB'ye
+ * dokunulmaz. Tosla geçmiş siparişler için aktif kalır.
+ */
+const DISABLED_CALLBACK_PROVIDERS: PaymentProviderName[] = ['paytr', 'stripe'];
+
+function disabledProviderResponse(provider: PaymentProviderName) {
+  logPaymentAudit('callback_failed', { provider, reason: 'provider_disabled' });
+  return NextResponse.json(
+    { error: 'Bu ödeme sağlayıcısı kullanılmıyor' },
+    { status: 410 }
+  );
+}
+
 interface RouteParams {
   params: Promise<{ provider: string }>;
 }
@@ -56,6 +72,9 @@ export async function GET(
   const provider = raw.toLowerCase() as PaymentProviderName;
   if (!ALLOWED.includes(provider)) {
     return NextResponse.json({ error: 'Geçersiz sağlayıcı' }, { status: 400 });
+  }
+  if (DISABLED_CALLBACK_PROVIDERS.includes(provider)) {
+    return NextResponse.json({ error: 'Bu ödeme sağlayıcısı kullanılmıyor' }, { status: 410 });
   }
   return NextResponse.json({
     ok: true,
@@ -71,6 +90,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
   if (!ALLOWED.includes(provider)) {
     return NextResponse.json({ error: 'Geçersiz sağlayıcı' }, { status: 400 });
+  }
+
+  if (DISABLED_CALLBACK_PROVIDERS.includes(provider)) {
+    return disabledProviderResponse(provider);
   }
 
   if (provider === 'mock' && !isMockPaymentAllowed()) {

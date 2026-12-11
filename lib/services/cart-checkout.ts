@@ -6,21 +6,22 @@ import {
 } from '@/lib/payments/config';
 import { startPaymentCheckout } from '@/lib/payments/process';
 import { assertPaidCheckoutEnabled } from '@/lib/payments/sales-lock';
+import { assertPaidCheckoutAllowed } from '@/lib/services/paid-checkout-guard';
+import { assertCheckoutProviderReady } from '@/lib/payments/checkout-provider-guard';
 import { createPaymentAccessToken } from '@/lib/payments/payment-access-token';
-import {
-  upsertUserBillingProfile,
-  type UserBillingInput
-} from '@/lib/services/user-billing';
+import { type UserBillingInput } from '@/lib/services/user-billing';
 import type { PaymentProviderName } from '@/lib/payments/types';
 import {
   fulfillFreeOrder,
   loadCheckoutContext,
   pendingExpiresAt,
+  prepareCheckoutBilling,
   resolveCheckoutUser,
   type CheckoutLineItem,
   type CheckoutResult
 } from '@/lib/services/orders';
 import { createSeatHoldsForOrder } from '@/lib/tickets/seat-hold';
+import { reserveStockForOrderItemsInTx } from '@/lib/tickets/stock-hold';
 
 export type CartCheckoutItemInput = {
   eventSlug: string;
@@ -151,16 +152,25 @@ export async function createCartCheckout(params: {
   // Satış kilidi: ücretli sepet sipariş veya koltuk tutma yazılmadan reddedilir.
   if (isPaidCheckout && grandTotal > 0) {
     assertPaidCheckoutEnabled();
+    // Sağlayıcı yapılandırması (R13): yazımdan önce.
+    assertCheckoutProviderReady();
+    // Tekli ödemeyle aynı kural (hazırlık + pilot); hazırlık yalnız ücretli
+    // etkinlik satırlarına uygulanır. Pilot açıkken ücretli sepet reddedilir.
+    await assertPaidCheckoutAllowed({
+      kind: 'cart',
+      authenticated: Boolean(params.firebaseUid) && user.firebaseUid === params.firebaseUid,
+      events: prepared
+        .filter((p) => p.subtotal > 0 && !p.event.isFree)
+        .map((p) => ({ eventId: p.event.id, lines: p.lines }))
+    });
   }
 
-  if (isPaidCheckout) {
-    if (!params.billing) {
-      throw new Error('Ücretli siparişler için fatura bilgileri zorunludur');
-    }
-    await upsertUserBillingProfile(user.id, params.billing);
-  } else if (params.billing) {
-    await upsertUserBillingProfile(user.id, params.billing);
-  }
+  const billingSnapshot = await prepareCheckoutBilling({
+    user,
+    firebaseUid: params.firebaseUid,
+    billing: params.billing,
+    isPaidCheckout
+  });
 
   const cartGroupId = randomUUID();
 
@@ -175,7 +185,8 @@ export async function createCartCheckout(params: {
         lines: p.lines,
         attendeeName,
         attendeeEmail,
-        attendeePhone
+        attendeePhone,
+        billingSnapshot
       });
       await prisma.order.update({
         where: { id: orderId },
@@ -206,15 +217,6 @@ export async function createCartCheckout(params: {
     }> = [];
 
     for (const p of prepared) {
-      for (const line of p.lines) {
-        const freshType = await tx.ticketType.findUnique({
-          where: { id: line.ticketTypeId }
-        });
-        if (!freshType || freshType.sold + line.quantity > freshType.capacity) {
-          throw new Error(`"${line.name}" için yeterli bilet kalmadı`);
-        }
-      }
-
       const total = Math.max(0, Math.round(p.subtotal * 100) / 100);
       const order = await tx.order.create({
         data: {
@@ -232,6 +234,7 @@ export async function createCartCheckout(params: {
           attendeeName,
           attendeeEmail,
           attendeePhone,
+          billingSnapshot,
           items: {
             create: p.lines.map((line) => ({
               ticketTypeId: line.ticketTypeId,
@@ -239,7 +242,20 @@ export async function createCartCheckout(params: {
               unitPrice: line.unitPrice
             }))
           }
-        }
+        },
+        include: { items: true }
+      });
+
+      // Atomik stok rezervasyonu; bir etkinlikte yer yoksa tüm sepet geri alınır
+      const names = new Map(p.lines.map((line) => [line.ticketTypeId, line.name]));
+      await reserveStockForOrderItemsInTx(tx, {
+        orderId: order.id,
+        items: order.items.map((item) => ({
+          id: item.id,
+          ticketTypeId: item.ticketTypeId,
+          quantity: item.quantity,
+          name: names.get(item.ticketTypeId)
+        }))
       });
 
       await tx.transaction.create({

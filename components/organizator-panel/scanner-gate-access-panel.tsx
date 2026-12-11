@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { getGirisUrl } from '@/lib/config/domain';
 
 type GateCodeRow = {
+  id?: string;
   pin: string;
   redeemCode?: string;
   expiresAt: string;
@@ -35,6 +36,7 @@ export function ScannerGateAccessPanel({
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [pruning, setPruning] = useState(false);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState<'code' | 'link' | null>(null);
   const [showQr, setShowQr] = useState(false);
@@ -118,6 +120,7 @@ export function ScannerGateAccessPanel({
         body: JSON.stringify({ eventId: selectedEventId })
       });
       const data = (await res.json().catch(() => ({}))) as {
+        id?: string;
         pin?: string;
         redeemCode?: string;
         code?: string;
@@ -135,6 +138,7 @@ export function ScannerGateAccessPanel({
       if (data.pin && data.expiresAt) {
         setCodes((prev) => [
           {
+            id: data.id,
             pin: data.pin!,
             redeemCode,
             expiresAt: data.expiresAt!,
@@ -179,6 +183,46 @@ export function ScannerGateAccessPanel({
       setPruning(false);
     }
   }
+
+  async function revokeCode(row: GateCodeRow) {
+    if (!row.id) return;
+    if (
+      !window.confirm(
+        `${row.pin} kodu iptal edilsin mi? Bu kodla giriş yapmış tüm kapı cihazlarının oturumu hemen kapanır.`
+      )
+    ) {
+      return;
+    }
+    setRevokingId(row.id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/organizer/scanner-gate?id=${encodeURIComponent(row.id)}`, {
+        method: 'DELETE',
+        credentials: 'include'
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        codes?: GateCodeRow[];
+        error?: string;
+      };
+      if (!res.ok) {
+        setError(data.error ?? 'Kod iptal edilemedi');
+        return;
+      }
+      setShowQr(false);
+      setCodes(
+        (data.codes ?? []).map((c) => ({
+          ...c,
+          eventTitle: c.eventTitle ?? events.find((e) => e.id === c.eventId)?.title
+        }))
+      );
+    } catch {
+      setError('Bağlantı hatası');
+    } finally {
+      setRevokingId(null);
+    }
+  }
+
+  const otherCodes = codes.slice(1);
 
   return (
     <div className="border-b border-white/10 bg-[#11151c] px-4 py-3">
@@ -312,7 +356,56 @@ export function ScannerGateAccessPanel({
                 {copied === 'link' ? 'Kopyalandı' : 'Giriş linki'}
               </Button>
             )}
+            {activeCode.id && (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="border-red-400/40 bg-transparent text-red-200 hover:bg-red-500/10"
+                onClick={() => void revokeCode(activeCode)}
+                disabled={revokingId !== null}
+              >
+                {revokingId === activeCode.id ? 'İptal ediliyor…' : 'Kodu iptal et'}
+              </Button>
+            )}
           </div>
+
+          {otherCodes.length > 0 && (
+            <div className="space-y-1.5 pt-1">
+              <p className="text-[11px] uppercase tracking-wide text-white/45">
+                Diğer aktif kodlar
+              </p>
+              {otherCodes.map((row) => (
+                <div
+                  key={row.id ?? row.pin}
+                  className="flex items-center justify-between gap-2 rounded-md border border-white/10 bg-[#0c1017] px-3 py-1.5"
+                >
+                  <div className="min-w-0">
+                    <p className="font-mono text-sm text-white">{row.pin}</p>
+                    <p className="truncate text-[11px] text-white/45">
+                      {row.eventTitle ?? 'Etkinlik'} · bitiş{' '}
+                      {new Date(row.expiresAt).toLocaleString('tr-TR', {
+                        dateStyle: 'short',
+                        timeStyle: 'short'
+                      })}
+                    </p>
+                  </div>
+                  {row.id && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      className="h-7 shrink-0 border-red-400/40 bg-transparent px-2 text-xs text-red-200 hover:bg-red-500/10"
+                      onClick={() => void revokeCode(row)}
+                      disabled={revokingId !== null}
+                    >
+                      {revokingId === row.id ? 'İptal ediliyor…' : 'İptal et'}
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
 
           {showQr && gateLink && (
             <div className="relative mt-2 flex flex-col items-center gap-2 rounded-lg border border-white/10 bg-[#0c1017] p-4">

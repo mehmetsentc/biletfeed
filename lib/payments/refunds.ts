@@ -38,6 +38,7 @@ import type {
 import { PaymentNotConfiguredError } from '@/lib/payments/types';
 import { LiveOperationBlockedError } from '@/lib/runtime/deployment-env';
 import { minorToNumber, sumMinor, toMinor, toMinorStrict } from '@/lib/payments/money';
+import { allocateTicketShares, resolveOrderCaptureItems } from '@/lib/payments/refund-allocation';
 import {
   isCaptureRefundEnabled,
   isIyzicoRefundV2Enabled,
@@ -103,10 +104,13 @@ export function __setRefundTimeoutForTests(ms: number | null): void {
 
 export class RefundRejectedError extends Error {
   readonly code: string;
-  constructor(code: string, message: string) {
+  /** Otomatik iade yapılmadı; kayıt manuel inceleme gerektiriyor (R5/R6) */
+  readonly manualReview: boolean;
+  constructor(code: string, message: string, opts: { manualReview?: boolean } = {}) {
     super(message);
     this.name = 'RefundRejectedError';
     this.code = code;
+    this.manualReview = opts.manualReview === true;
   }
 }
 
@@ -154,12 +158,15 @@ const RESERVING_REFUND_WHERE: Prisma.PaymentRefundWhereInput = {
 
 /**
  * Siparişin daha önce iade edilmiş / iadesi ayrılmış tutarı (kuruş).
- * Eski sistemde (defter öncesi) REFUNDED yapılmış biletler bilet payı üzerinden
- * sayılır — muhafazakârdır (iade edilebilir tutarı fazla değil, az gösterir).
+ * Eski sistemde (defter öncesi) REFUNDED yapılmış biletler, verilirse bilet
+ * başına gerçek ödenen pay (R5 `shares`) üzerinden, verilmezse yukarı
+ * yuvarlanmış eşit pay üzerinden sayılır — muhafazakârdır (iade edilebilir
+ * tutarı fazla değil, az gösterir).
  */
 export async function reservedRefundAmount(
   tx: Tx,
-  order: { id: string; total: number }
+  order: { id: string; total: number },
+  shares?: Map<string, number>
 ): Promise<{ reservedMinor: number; perTicketMinor: number; issued: number; totalMinor: number }> {
   const [ledger, tickets] = await Promise.all([
     tx.paymentRefund.findMany({
@@ -176,13 +183,9 @@ export async function reservedRefundAmount(
   // Yukarı yuvarlanmış pay: eski iadeleri fazla sayar (muhafazakâr)
   const perTicketMinor = issued > 0 ? Math.ceil(totalMinor / issued) : 0;
   const ledgerTicketIds = new Set(ledger.flatMap((r) => r.ticketIds));
-  const legacyRefunded = tickets.filter(
-    (t) => t.status === 'REFUNDED' && !ledgerTicketIds.has(t.id)
-  ).length;
-  const reservedMinor = Math.min(
-    totalMinor,
-    sumMinor(ledger.map((r) => r.amountMinor)) + legacyRefunded * perTicketMinor
-  );
+  const legacy = tickets.filter((t) => t.status === 'REFUNDED' && !ledgerTicketIds.has(t.id));
+  const legacyMinor = sumMinor(legacy.map((t) => shares?.get(t.id) ?? perTicketMinor));
+  const reservedMinor = Math.min(totalMinor, sumMinor(ledger.map((r) => r.amountMinor)) + legacyMinor);
   return { reservedMinor, perTicketMinor, issued, totalMinor };
 }
 
@@ -216,14 +219,22 @@ async function itemUsedMinor(tx: Tx, txIds: string[]): Promise<Map<string, numbe
  */
 export async function allocateRefundItems(
   tx: Tx,
-  params: { items: PaymentCaptureItem[]; amountMinor: number; providerPaymentId: string | null }
+  params: {
+    /** Kullanılabilir kırılımlar (biletli iadede YALNIZCA bu siparişe ait olanlar — R6) */
+    items: PaymentCaptureItem[];
+    amountMinor: number;
+    providerPaymentId: string | null;
+    /** Ödemenin toplam kırılım sayısı (çok kırılımlı ödeme bayrağı için); verilmezse items.length */
+    paymentItemCount?: number;
+  }
 ): Promise<{ rows: Array<{ paymentTransactionId: string; amountMinor: number }>; blockedCode?: string }> {
   if (isIyzicoRefundV2Enabled() && params.providerPaymentId) {
     return { rows: [{ paymentTransactionId: `payment:${params.providerPaymentId}`, amountMinor: params.amountMinor }] };
   }
   const items = params.items;
   if (items.length === 0) return { rows: [] };
-  if (items.length > 1 && !isMultiItemRefundEnabled()) {
+  const paymentItems = Math.max(params.paymentItemCount ?? items.length, items.length);
+  if (paymentItems > 1 && !isMultiItemRefundEnabled()) {
     return { rows: [], blockedCode: 'MULTI_ITEM_V1_UNSUPPORTED' };
   }
   const used = await itemUsedMinor(tx, items.map((i) => i.paymentTransactionId));
@@ -677,7 +688,17 @@ export async function openTicketRefund(params: {
     await lockOrder(tx, params.orderId);
     const order = await tx.order.findUnique({
       where: { id: params.orderId },
-      select: { id: true, status: true, total: true, paymentProvider: true, paymentId: true }
+      select: {
+        id: true,
+        status: true,
+        total: true,
+        subtotal: true,
+        discount: true,
+        paymentProvider: true,
+        paymentId: true,
+        cartGroupId: true,
+        items: { select: { ticketTypeId: true, quantity: true, unitPrice: true } }
+      }
     });
     if (!order) throw new RefundRejectedError('order_not_found', 'Sipariş bulunamadı');
     if (order.status !== 'paid') {
@@ -705,18 +726,50 @@ export async function openTicketRefund(params: {
     const capture = await findOrderCapture(tx, order);
     if (capture) await lockCapture(tx, capture.id);
 
+    // R5 — bilet başına gerçekten ödenen pay (satır fiyatı + kupon/BOGO,
+    // en büyük kalan yöntemi). Güvenilir kırılım yoksa tahmin yapılmaz.
+    const allTickets = await tx.purchasedTicket.findMany({
+      where: { orderId: order.id },
+      select: { id: true, ticketTypeId: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
+    });
+    const lineMinor = order.items.map((i) => ({
+      ticketTypeId: i.ticketTypeId,
+      quantity: i.quantity,
+      unitPriceMinor: toMinor(i.unitPrice) ?? -1
+    }));
+    const shareResult = allocateTicketShares({
+      totalMinor: toMinorStrict(order.total),
+      subtotalMinor: toMinor(order.subtotal) ?? -1,
+      discountMinor: toMinor(order.discount) ?? -1,
+      lines: lineMinor,
+      tickets: allTickets
+    });
+    if (!shareResult.ok) {
+      throw new RefundRejectedError(
+        'manual_review_required',
+        `Siparişin bilet bazlı ödeme kırılımı güvenilir değil (${shareResult.reason}); iade tutarı tahmin edilmedi. Manuel inceleme gerekli.`,
+        { manualReview: true }
+      );
+    }
+    const shares = shareResult.shares;
+
     // Tutar, sahiplenmeden ÖNCE hesaplanır (yeni sahiplenilen biletler eski
     // sistemde iade edilmiş gibi sayılmasın).
-    const { reservedMinor, perTicketMinor, totalMinor } = await reservedRefundAmount(tx, order);
+    const { reservedMinor, totalMinor } = await reservedRefundAmount(tx, order, shares);
 
+    // Koşullu sahiplenme: okutma (validateTicketInput) da VALID koşuluyla
+    // günceller → aynı bilette iade ve okutmadan yalnızca biri kazanır. Girişte
+    // okutulmuş (entryCount > 0, çok girişli politikada VALID kalır) bilet para
+    // iadesine alınmaz.
     const claim = await tx.purchasedTicket.updateMany({
-      where: { id: { in: params.ticketIds }, orderId: order.id, status: 'VALID', deletedAt: null },
+      where: { id: { in: params.ticketIds }, orderId: order.id, status: 'VALID', deletedAt: null, entryCount: 0 },
       data: { status: 'REFUNDED' }
     });
     if (claim.count !== params.ticketIds.length) {
       throw new RefundRejectedError(
         'tickets_not_refundable',
-        'Bu biletler için başka bir iade işlemi sürüyor veya tamamlandı'
+        'Bu biletler için başka bir iade işlemi sürüyor, tamamlandı veya bilet girişte okutuldu'
       );
     }
 
@@ -728,18 +781,47 @@ export async function openTicketRefund(params: {
     const remainingActive = await tx.purchasedTicket.count({
       where: { orderId: order.id, deletedAt: null, status: { in: ['VALID', 'USED'] } }
     });
+    const selectedMinor = sumMinor(params.ticketIds.map((id) => shares.get(id) ?? 0));
+    // Son aktif biletler iade ediliyorsa kalan tahsilatın tamamı; aksi hâlde
+    // seçilen biletlerin gerçek payları (kalan tahsilatla sınırlı)
     const amountMinor =
-      remainingActive === 0
-        ? refundableMinor
-        : Math.min(refundableMinor, perTicketMinor * params.ticketIds.length);
+      remainingActive === 0 ? refundableMinor : Math.min(refundableMinor, selectedMinor);
     if (!(amountMinor > 0)) {
       throw new RefundRejectedError('nothing_refundable', 'İade edilebilir tutar kalmadı');
     }
 
+    // R6 — yalnızca bu siparişin kendi satırlarına ait kırılımlar. Sepette
+    // aynı ödemeyi paylaşan diğer siparişlerin kırılımları hariç; eşleme
+    // kanıtlanamazsa iade başlatılmaz (manuel inceleme; transaction geri alınır).
+    const captureItems = parseCaptureItems(capture?.items);
+    const siblingWhere: Prisma.OrderWhereInput[] = [];
+    if (order.cartGroupId) siblingWhere.push({ cartGroupId: order.cartGroupId });
+    if (order.paymentId) siblingWhere.push({ paymentId: order.paymentId, paymentProvider: order.paymentProvider });
+    const siblings = siblingWhere.length
+      ? await tx.order.findMany({
+          where: { id: { not: order.id }, OR: siblingWhere },
+          select: { items: { select: { ticketTypeId: true } } }
+        })
+      : [];
+    const mapping = resolveOrderCaptureItems({
+      captureItems,
+      orderTicketTypeIds: order.items.map((i) => i.ticketTypeId),
+      otherOrderTicketTypeIds: siblings.flatMap((o) => o.items.map((i) => i.ticketTypeId)),
+      selectedTicketTypeIds: allTickets.filter((t) => params.ticketIds.includes(t.id)).map((t) => t.ticketTypeId)
+    });
+    if (!mapping.ok) {
+      throw new RefundRejectedError(
+        'manual_review_required',
+        `Ödeme kırılımlarının bu siparişe ait olduğu kanıtlanamadı (${mapping.reason}); iade başlatılmadı. Manuel inceleme gerekli.`,
+        { manualReview: true }
+      );
+    }
+
     const allocation = await allocateRefundItems(tx, {
-      items: parseCaptureItems(capture?.items),
+      items: mapping.items,
       amountMinor,
-      providerPaymentId: order.paymentId
+      providerPaymentId: order.paymentId,
+      paymentItemCount: captureItems.length
     });
 
     return tx.paymentRefund.create({
@@ -791,6 +873,10 @@ export async function openCaptureRefund(params: {
       (params.allowManualReview === true && capture.status === 'manual_review');
     if (!allowed) {
       throw new RefundRejectedError('capture_not_refundable', `Tahsilat durumu: ${capture.status}`);
+    }
+    if (capture.providerPaymentId.startsWith('unverified:')) {
+      // Mutabakatın belirsiz-durum işareti: PSP'de doğrulanmış ödeme yok, iade gönderilmez
+      throw new RefundRejectedError('capture_unverified', 'Doğrulanmamış ödeme işareti iade edilemez');
     }
     if (capture.currency !== 'TRY') {
       throw new RefundRejectedError('currency_unsupported', `Para birimi ${capture.currency}`);
@@ -980,10 +1066,83 @@ export async function markStaleRefunds(now = new Date()): Promise<{ unknown: num
 }
 
 /**
+ * Banka (EFT) devrinden ÖNCE sağlayıcı tarafı iade geçmişi doğrulaması.
+ * Kart iadesi kapalı olsa bile (CARD_REFUND_DISABLED / IYZICO_V1_REFUND_ENABLED
+ * kapalı) çalışır. Sağlayıcının doğrulama yöntemi yoksa, çağrı hata verirse veya
+ * zaman aşımına uğrarsa ok=false (fail-closed). Asla fırlatmaz; yeniden denemez.
+ * Ücretsiz/yerel sağlayıcılarda para hareketi olmadığından doğrulama gerekmez.
+ */
+export async function verifyProviderRefundHistory(refund: {
+  orderId: string;
+  provider: string;
+  providerPaymentId: string | null;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  if (refund.provider === 'free') return { ok: true };
+  if (!refund.providerPaymentId) return { ok: false, error: 'Ödeme kimliği yok; sağlayıcı iade geçmişi doğrulanamadı' };
+  let provider: PaymentProvider;
+  try {
+    provider = providerResolver(refund.provider as PaymentProviderName);
+  } catch {
+    return { ok: false, error: 'Sağlayıcı bulunamadı; iade geçmişi doğrulanamadı' };
+  }
+  if (!provider.verifyRefundHistory) {
+    return { ok: false, error: 'Sağlayıcı iade geçmişi sorgulanamıyor; banka iadesi otomatik açılmadı' };
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('history_timeout')), refundTimeoutMs);
+    });
+    const res = await Promise.race([
+      provider.verifyRefundHistory({ orderId: refund.orderId, paymentId: refund.providerPaymentId }),
+      timeout
+    ]);
+    return res && res.ok === true ? { ok: true } : { ok: false, error: res?.error ?? 'Sağlayıcı iade geçmişi doğrulanamadı' };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error && err.message === 'history_timeout'
+        ? 'Sağlayıcı iade geçmişi sorgusu zaman aşımına uğradı'
+        : 'Sağlayıcı iade geçmişi sorgulanamadı'
+    };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Banka devri yapılamayan (sağlayıcı geçmişi doğrulanamadı) iadeyi manuel
+ * incelemeye alır: biletler sahiplenilmiş kalır, açık iade yeni iade ve EFT
+ * açılmasını engeller. Admin sağlayıcı panelinden doğrulayıp
+ * resolveRefundManually ile kapatır.
+ */
+export async function markRefundManualReview(
+  refundId: string,
+  data: { errorCode: string; error: string; actorId?: string | null; actorRole?: string | null }
+): Promise<boolean> {
+  const moved = await prisma.paymentRefund.updateMany({
+    where: { id: refundId, status: 'processing' },
+    data: { status: 'manual_review', errorCode: data.errorCode, errorMessage: data.error.slice(0, 500), lastCheckedAt: new Date() }
+  });
+  if (moved.count === 0) return false;
+  await prisma.paymentRefundItem.updateMany({
+    where: { refundId, status: { in: ['pending', 'processing'] } },
+    data: { status: 'failed', errorCode: 'NOT_SENT_MANUAL_REVIEW' }
+  });
+  const row = await prisma.paymentRefund.findUnique({ where: { id: refundId } });
+  if (row) {
+    logPaymentAudit('refund_manual_review', { refundId, orderId: row.orderId, errorCode: data.errorCode });
+    await audit({ action: 'refund.manual_review', refund: row, actorId: data.actorId, actorRole: data.actorRole, after: { errorCode: data.errorCode } });
+  }
+  return true;
+}
+
+/**
  * PSP iadesi kesin başarısız ve İSTEK GÖNDERİLMEDİ/PSP reddetti (veya PSP iade
  * API'si yok) → banka EFT iadesine devret. Para borcu sürdüğü için satır tutarı
  * iade edilebilir tutardan düşülmeye devam eder (errorCode=bank_refund_requested).
- * Biletler iade edilmiş sayılır, stok geri eklenir (önceki banka iadesi davranışı).
+ * Biletler girişe kapanır, stok geri eklenir; sipariş/muhasebe EFT tamamlanana
+ * kadar "iade edildi" sayılmaz.
  */
 export async function handoffToBankRefund(params: {
   refundId: string;
@@ -997,6 +1156,16 @@ export async function handoffToBankRefund(params: {
     // Herhangi bir kırılım kartta iade edildiyse / belirsizse bankaya devredilmez
     if (refund.items.some((i) => i.status === 'succeeded' || i.status === 'unknown' || i.status === 'processing')) return null;
     await lockOrder(tx, refund.orderId);
+    // Siparişte sonucu belirsiz / incelemede başka bir iade varken EFT açılmaz
+    const otherOpen = await tx.paymentRefund.count({
+      where: {
+        orderId: refund.orderId,
+        id: { not: refund.id },
+        status: { in: OPEN_REFUND_STATUSES },
+        NOT: { errorCode: BANK_FALLBACK_CODE }
+      }
+    });
+    if (otherOpen > 0) return null;
     const moved = await tx.paymentRefund.updateMany({
       where: { id: refund.id, status: 'processing' },
       data: { status: 'failed', errorCode: BANK_FALLBACK_CODE, lastCheckedAt: new Date() }
@@ -1011,21 +1180,21 @@ export async function handoffToBankRefund(params: {
         reason: refund.reason,
         requestedBy: params.actorId ?? null,
         status: 'pending',
-        metadata: { provider: refund.provider, partial: params.partial, paymentRefundId: refund.id, amountMinor: refund.amountMinor }
+        // Yetkili admin iade akışından açılır → onaylı; EFT henüz gönderilmedi
+        metadata: {
+          provider: refund.provider,
+          partial: params.partial,
+          paymentRefundId: refund.id,
+          amountMinor: refund.amountMinor,
+          stage: 'approved',
+          history: [{ to: 'approved', at: new Date().toISOString(), by: params.actorId ?? null }]
+        }
       }
     });
+    // Biletler girişe kapalı kalır (REFUNDED) ve stok geri eklenir. Sipariş ve
+    // muhasebe para iadesi tamamlanmış gibi İŞARETLENMEZ: EFT yetkili admin
+    // tarafından `completed` yapılınca (bank-refund.ts) sipariş refunded olur.
     await restoreStock(tx, refund.ticketIds);
-    const remaining = await tx.purchasedTicket.count({
-      where: { orderId: refund.orderId, deletedAt: null, status: { in: ['VALID', 'USED'] } }
-    });
-    if (remaining === 0) {
-      await tx.order.update({ where: { id: refund.orderId }, data: { status: 'refunded' } });
-      await tx.transaction.updateMany({ where: { orderId: refund.orderId }, data: { status: 'refunded' } });
-    }
-    if (refund.ticketIds.length > 0) {
-      // Banka iadesine devredilen iade de muhasebeye yansır (önceki davranış)
-      await enqueueRefundAccounting(tx, refund, 'bank_refund');
-    }
     return bank.id;
   });
 }

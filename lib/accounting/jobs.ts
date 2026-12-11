@@ -21,6 +21,7 @@
  * admin finans kuyruğunda listelenir.
  */
 import type { AccountingJob, Prisma, PrismaClient } from '@prisma/client';
+import { resolveOrderInvoiceBilling } from '@/lib/accounting/order-billing';
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { logAccountingAudit } from '@/lib/accounting/audit';
 import {
@@ -46,6 +47,33 @@ const BASE_BACKOFF_MS = 5 * 60 * 1000;
 const MAX_BACKOFF_MS = 6 * 60 * 60 * 1000;
 /** Banka (EFT) iadesine devredilen iade de muhasebeye yansır (lib/payments/refunds.ts) */
 const BANK_FALLBACK_CODE = 'bank_refund_requested';
+/**
+ * Banka (EFT) iadesine devredilen iade ancak admin EFT'yi `completed` yaptığında
+ * kesinleşir (lib/services/bank-refund.ts bu geçişte iade satırına
+ * resolutionNote='bank_completed:<ref>' yazar). Devir anında muhasebe açılmaz.
+ */
+const BANK_COMPLETED_NOTE_PREFIX = 'bank_completed:';
+
+/** Muhasebeye yansıyacak (para gerçekten iade edilmiş) iade satırı koşulu */
+export const SETTLED_REFUND_WHERE: Prisma.PaymentRefundWhereInput = {
+  OR: [
+    { status: 'succeeded' },
+    {
+      status: 'failed',
+      errorCode: BANK_FALLBACK_CODE,
+      resolutionNote: { startsWith: BANK_COMPLETED_NOTE_PREFIX }
+    }
+  ]
+};
+
+function isRefundSettled(refund: { status: string; errorCode: string | null; resolutionNote: string | null }): boolean {
+  return (
+    refund.status === 'succeeded' ||
+    (refund.status === 'failed' &&
+      refund.errorCode === BANK_FALLBACK_CODE &&
+      (refund.resolutionNote ?? '').startsWith(BANK_COMPLETED_NOTE_PREFIX))
+  );
+}
 /** Fatura kesilmeyen ödeme türleri (davetiye, baskı) */
 const NON_INVOICED_PROVIDERS = ['invitation', 'print'];
 
@@ -412,9 +440,7 @@ async function runRefund(ctx: Ctx): Promise<void> {
     ctx.review.push('refund_missing');
     return;
   }
-  const settled =
-    refund.status === 'succeeded' ||
-    (refund.status === 'failed' && refund.errorCode === BANK_FALLBACK_CODE);
+  const settled = isRefundSettled(refund);
   if (!settled) {
     // Belirsiz/açık iade muhasebeye yansıtılmaz (iade sonuçlanınca yeniden kuyruğa alınır)
     ctx.review.push(`refund_not_settled:${refund.status}`);
@@ -662,9 +688,9 @@ export async function runAccountingSweep(params: {
   const refundGaps = await prisma.paymentRefund.findMany({
     where: {
       ...(scope ? { orderId: scope } : {}),
-      createdAt: { gte: since },
       ticketIds: { isEmpty: false },
-      OR: [{ status: 'succeeded' }, { status: 'failed', errorCode: BANK_FALLBACK_CODE }],
+      // EFT iadesi devirden günler sonra tamamlanabilir: tamamlanma (resolvedAt) da pencereye girer
+      AND: [SETTLED_REFUND_WHERE, { OR: [{ createdAt: { gte: since } }, { resolvedAt: { gte: since } }] }],
       accountingJobs: { none: {} },
       creditNote: null,
       // Eski akışla (refund_id'siz) iade faturası kesilmiş siparişe dokunma
@@ -728,36 +754,39 @@ type SaleOrder = Prisma.OrderGetPayload<{
   };
 }>;
 
-function isCorporateBuyer(order: SaleOrder): boolean {
-  const profile = order.user.billingProfile;
-  return profile?.isCorporate === true && (profile.taxNumber ?? '').replace(/\D/g, '').length === 10;
+/**
+ * Alıcı fatura bilgisi: sipariş snapshot'ı → (legacy) kullanıcı profili → boş.
+ * Kullanıcı profili doğrudan okunmaz (resolveOrderInvoiceBilling).
+ */
+function isCorporateBuyer(billing: ReturnType<typeof resolveOrderInvoiceBilling>): boolean {
+  return billing.isCorporate === true && (billing.taxNumber ?? '').replace(/\D/g, '').length === 10;
 }
 
 function buildBuyerName(order: SaleOrder): string {
-  const profile = order.user.billingProfile;
-  return isCorporateBuyer(order)
-    ? profile?.companyName?.trim() ||
+  const billing = resolveOrderInvoiceBilling(order);
+  return isCorporateBuyer(billing)
+    ? billing.companyName?.trim() ||
         order.attendeeName?.trim() ||
         order.user.displayName?.trim() ||
         'Kurumsal Müşteri'
     : order.attendeeName?.trim() ||
-        profile?.companyName?.trim() ||
+        billing.companyName?.trim() ||
         order.user.displayName?.trim() ||
         'Bireysel Müşteri';
 }
 
 /** Satış faturası girdisi (önceki processOrderAccounting ile aynı kurallar) */
 function buildSaleInvoiceInput(order: SaleOrder) {
-  const profile = order.user.billingProfile;
-  const isCorporate = isCorporateBuyer(order);
+  const billing = resolveOrderInvoiceBilling(order);
+  const isCorporate = isCorporateBuyer(billing);
   // Bireysel / nihai tüketici: vergi no DB'de null; GİB katmanı 11111111111 kullanır
   return {
     orderId: order.id,
     userId: order.userId,
     buyerName: buildBuyerName(order),
-    buyerTaxNumber: isCorporate ? profile?.taxNumber : null,
-    buyerTaxOffice: isCorporate ? profile?.taxOffice : null,
-    buyerAddress: profile?.billingAddress ?? null,
+    buyerTaxNumber: isCorporate ? billing.taxNumber : null,
+    buyerTaxOffice: isCorporate ? billing.taxOffice : null,
+    buyerAddress: billing.billingAddress ?? null,
     totalGross: order.total,
     currency: 'TRY' as const,
     lines: order.items.map((item) => ({

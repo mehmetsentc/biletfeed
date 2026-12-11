@@ -51,7 +51,7 @@ export async function POST(request: NextRequest) {
       id: parsed.data.id,
       approve: parsed.data.approve,
       reviewNote: parsed.data.reviewNote,
-      reviewedBy: guard.ctx.session.uid,
+      actor: guard.ctx.access,
       bankDetails: parsed.data.bankDetails
     });
     if (!result.ok) {

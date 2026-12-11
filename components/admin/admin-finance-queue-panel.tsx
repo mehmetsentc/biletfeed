@@ -2,12 +2,21 @@
 
 /**
  * GÖREV 02 — Finansal inceleme kuyruğu (İade işlemleri sayfasının parçası).
+ * GÖREV 03 — üstte finansal kontrol merkezi (metrik, filtre, mutabakat).
  * Biletsiz tahsilatlar, açık/sonucu belirsiz iadeler ve özet sayılar.
  * Kişisel veri göstermez; işlemler `orders.refund` yetkisi ister ve audit'e yazılır.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
+import {
+  FinanceControlCenter,
+  formatMinorTry,
+  type ControlMetrics,
+  type FinanceFilterValues,
+  type Finding,
+  type ReconRun
+} from '@/components/admin/admin-finance-control-center';
 
 type Summary = {
   capturesFulfilled30d: number;
@@ -44,6 +53,8 @@ type Flags = {
   refundV2: boolean;
   multiItemRefund: boolean;
   signatureMode: 'log' | 'enforce';
+  reconCronMode?: string;
+  reconRepair?: boolean;
 };
 
 type CaptureRow = {
@@ -87,6 +98,8 @@ type Overview = {
   refunds: RefundRow[];
   recentRefunds: RefundRow[];
   accountingJobs?: AccountingJobRow[];
+  control?: ControlMetrics;
+  reconciliation?: { findings: Finding[]; runs: ReconRun[] };
 };
 
 const JOB_STATUS_LABEL: Record<string, string> = {
@@ -117,8 +130,7 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 /** Kuruş → ₺ gösterimi (tam sayıdan; Float hesap yok) */
-const money = (minor: number) =>
-  `₺${Math.trunc(minor / 100).toLocaleString('tr-TR')},${String(Math.abs(minor) % 100).padStart(2, '0')}`;
+const money = formatMinorTry;
 const date = (s: string | null) => (s ? new Date(s).toLocaleString('tr-TR') : '—');
 
 function StatusBadge({ status }: { status: string }) {
@@ -135,12 +147,14 @@ export function AdminFinanceQueuePanel() {
   const [data, setData] = useState<Overview | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [filters, setFilters] = useState<FinanceFilterValues>({});
 
   const load = useCallback(async () => {
-    const res = await fetch('/api/admin/finance', { credentials: 'same-origin' });
+    const qs = new URLSearchParams(filters as Record<string, string>).toString();
+    const res = await fetch(`/api/admin/finance${qs ? `?${qs}` : ''}`, { credentials: 'same-origin' });
     if (res.ok) setData((await res.json()) as Overview);
     else setMsg('Finansal kuyruk yüklenemedi');
-  }, []);
+  }, [filters]);
 
   useEffect(() => {
     void load();
@@ -158,10 +172,18 @@ export function AdminFinanceQueuePanel() {
       const out = (await res.json().catch(() => ({}))) as {
         error?: string;
         outcome?: string;
+        status?: string;
+        mode?: string;
+        findingsCount?: number;
+        pagesFetched?: number;
+        errorCode?: string;
       };
+      const run = out.mode && out.status
+        ? ` — mutabakat ${out.mode}: ${out.status}, ${out.pagesFetched ?? 0} sayfa, ${out.findingsCount ?? 0} bulgu${out.errorCode ? ` (${out.errorCode})` : ''}`
+        : '';
       setMsg(
         res.ok
-          ? `Tamam${out.outcome ? ` (${out.outcome})` : ''}`
+          ? `Tamam${out.outcome ? ` (${out.outcome})` : ''}${run}`
           : `${out.error ?? 'İşlem başarısız'}${out.outcome ? ` (${out.outcome})` : ''}`
       );
       await load();
@@ -238,11 +260,22 @@ export function AdminFinanceQueuePanel() {
 
   return (
     <div className="space-y-6">
+      {msg ? <p className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">{msg}</p> : null}
+      {data.control && data.reconciliation ? (
+        <FinanceControlCenter
+          metrics={data.control}
+          findings={data.reconciliation.findings}
+          runs={data.reconciliation.runs}
+          repairEnabled={Boolean(data.flags?.reconRepair)}
+          cronMode={data.flags?.reconCronMode ?? 'dry_run'}
+          filters={filters}
+          busy={busy}
+          onFilters={setFilters}
+          onPost={post}
+        />
+      ) : null}
       <section className="space-y-3">
         <h2 className="text-lg font-semibold">Finansal inceleme</h2>
-        {msg ? (
-          <p className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">{msg}</p>
-        ) : null}
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
           {tiles.map(([label, value]) => (
             <div key={label} className="rounded-lg border p-3">
