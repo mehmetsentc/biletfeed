@@ -189,6 +189,21 @@ enum PaymentRefundStatus {
   manual_review
 }
 
+/// RC muhasebe — ödeme/iade sonrası muhasebe işi türü
+enum AccountingJobKind {
+  sale
+  refund
+}
+
+/// RC muhasebe — pending → processing → succeeded | failed (yeniden denenir) | manual_review (yeniden denenmez)
+enum AccountingJobStatus {
+  pending
+  processing
+  succeeded
+  failed
+  manual_review
+}
+
 enum ReconciliationStatus {
   pending
   reconciled
@@ -683,6 +698,7 @@ model Order {
   couponRedemption   CouponRedemption?
   paymentCaptures    PaymentCapture[]
   paymentRefunds     PaymentRefund[]
+  accountingJobs     AccountingJob[]
 
   @@index([userId])
   @@index([eventId])
@@ -1015,11 +1031,19 @@ model Invoice {
   metadata        Json          @default("{}")
   createdAt       DateTime      @default(now()) @map("created_at")
   updatedAt       DateTime      @updatedAt @map("updated_at")
+  /// RC muhasebe: e-belge sonucunu kaydeden sağlayıcı (mock | parasut | gib | gib-efatura | http | none).
+  /// Yalnızca bu sürümden sonra gönderilen belgelerde dolar; NULL = eski kayıt ("doğrulanmadı").
+  einvoiceProvider String?      @map("einvoice_provider")
+  /// RC muhasebe: iade faturasının (credit_note) ait olduğu iade kaydı. İade başına tek belge.
+  refundId        String?       @unique @map("refund_id") @db.Uuid
 
   order  Order         @relation(fields: [orderId], references: [id])
   user   User          @relation(fields: [userId], references: [id])
+  refund PaymentRefund? @relation(fields: [refundId], references: [id])
   lines  InvoiceLine[]
 
+  /// Kısmi tekil indeks (Prisma şemasında ifade edilemez; migration 20261212000200):
+  /// invoices_one_active_sale_per_order ON (order_id) WHERE type <> 'credit_note' AND status <> 'cancelled'
   @@index([orderId])
   @@index([userId])
   @@index([status])
@@ -1061,6 +1085,7 @@ model PaymentReconciliation {
 
   order Order @relation(fields: [orderId], references: [id])
 
+  /// Kısmi tekil indeks (migration 20261212000200): payment_reconciliations_one_per_order ON (order_id)
   @@index([orderId])
   @@index([provider])
   @@index([status])
@@ -1114,6 +1139,8 @@ model OrganizerPayout {
   event     Event     @relation(fields: [eventId], references: [id])
   order     Order     @relation(fields: [orderId], references: [id])
 
+  /// Kısmi tekil indeks (migration 20261212000200): organizer_payouts_one_active_per_order
+  /// ON (order_id) WHERE status <> 'cancelled'
   @@index([organizerId])
   @@index([eventId])
   @@index([orderId])
@@ -1237,6 +1264,8 @@ model PaymentRefund {
   order   Order               @relation(fields: [orderId], references: [id])
   capture PaymentCapture?     @relation(fields: [captureId], references: [id])
   items   PaymentRefundItem[]
+  creditNote     Invoice?
+  accountingJobs AccountingJob[]
 
   @@index([orderId])
   @@index([status])
@@ -1279,10 +1308,57 @@ model RevenueRecognition {
 
   order Order @relation(fields: [orderId], references: [id])
 
+  /// Kısmi tekil indeks (migration 20261212000200): revenue_recognitions_one_active_per_order
+  /// ON (order_id) WHERE status <> 'reversed'
   @@index([orderId])
   @@index([status])
   @@index([eventDate])
   @@map("revenue_recognitions")
+}
+
+/// RC muhasebe — ödeme/iade sonrası muhasebe işinin kalıcı takibi (outbox).
+/// Tahsilat başarısı (payment_captures) ile fatura başarısı (bu tablo) ayrı görünür.
+/// Dış sağlayıcı (e-belge) sonucu bilinmiyorsa iş otomatik yeniden denenmez: manual_review.
+model AccountingJob {
+  id                 String              @id @default(uuid()) @db.Uuid
+  /// 'sale:<orderId>' | 'refund:<refundId>' — iş başına tek satır
+  dedupeKey          String              @unique @map("dedupe_key")
+  kind               AccountingJobKind
+  orderId            String              @map("order_id") @db.Uuid
+  refundId           String?             @map("refund_id") @db.Uuid
+  status             AccountingJobStatus @default(pending)
+  attempts           Int                 @default(0)
+  nextAttemptAt      DateTime            @default(now()) @map("next_attempt_at")
+  lockedAt           DateTime?           @map("locked_at")
+  lastError          String?             @map("last_error")
+  manualReviewReason String?             @map("manual_review_reason")
+  /// Adım durumları: { invoice, einvoice, reconciliation, payout, revenue, email, ... }
+  steps              Json                @default("{}")
+  invoiceId          String?             @map("invoice_id") @db.Uuid
+  source             String              @default("fulfillment")
+  resolvedAt         DateTime?           @map("resolved_at")
+  resolvedBy         String?             @map("resolved_by")
+  resolutionNote     String?             @map("resolution_note")
+  createdAt          DateTime            @default(now()) @map("created_at")
+  updatedAt          DateTime            @updatedAt @map("updated_at")
+
+  order  Order          @relation(fields: [orderId], references: [id])
+  refund PaymentRefund? @relation(fields: [refundId], references: [id])
+
+  @@index([status, nextAttemptAt])
+  @@index([orderId])
+  @@index([refundId])
+  @@map("accounting_jobs")
+}
+
+/// RC muhasebe — yarışsız fatura numarası sayacı (önek başına satır kilidi).
+/// İlk kullanımda mevcut en büyük numaradan devam eder; mevcut numaralar değişmez.
+model InvoiceNumberCounter {
+  prefix     String   @id
+  lastNumber Int      @map("last_number")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@map("invoice_number_counters")
 }
 
 model AccountingAuditLog {

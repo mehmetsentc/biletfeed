@@ -209,6 +209,8 @@ export async function getFinanceOverview(now = new Date(), filters: FinanceFilte
     refundQueue,
     recentRefunds,
     refundCounts,
+    accountingQueue,
+    accountingCounts,
     control,
     recon
   ] = await Promise.all([
@@ -252,6 +254,19 @@ export async function getFinanceOverview(now = new Date(), filters: FinanceFilte
       _count: { _all: true },
       _sum: { amountMinor: true }
     }),
+    // RC muhasebe: tahsilattan AYRI fatura/muhasebe durumu (lib/accounting/jobs.ts)
+    prisma.accountingJob.findMany({
+      where: { status: { in: ['pending', 'processing', 'failed', 'manual_review'] } },
+      include: { order: { select: { id: true, total: true, status: true, event: { select: { title: true } } } } },
+      // Enum sırası pending < processing < succeeded < failed < manual_review:
+      // desc → önce manuel inceleme ve hatalar; çok sayıda bekleyen iş sorunları gizlemesin
+      orderBy: [{ status: 'desc' }, { createdAt: 'asc' }],
+      take: 100
+    }),
+    prisma.accountingJob.groupBy({
+      by: ['status'],
+      _count: { _all: true }
+    }),
     controlCenterMetrics(filters, now),
     listReconciliation({ ...filters, status: filters.reconStatus })
   ]);
@@ -274,7 +289,10 @@ export async function getFinanceOverview(now = new Date(), filters: FinanceFilte
         status: g.status,
         count: (g._count as { _all: number })._all,
         amountMinor: g._sum?.amountMinor ?? 0
-      }))
+      })),
+      accountingJobs: Object.fromEntries(
+        accountingCounts.map((g) => [g.status, (g._count as { _all: number })._all])
+      ) as Record<string, number>
     },
     flags: financialFlagsSummary(),
     control: { ...control, paidWithoutTickets: paidWithoutTickets.length },
@@ -313,6 +331,25 @@ export async function getFinanceOverview(now = new Date(), filters: FinanceFilte
       captureId: r.captureId,
       createdAt: r.createdAt
     })),
+    accountingJobs: accountingQueue.map((j) => {
+      const steps = (j.steps ?? {}) as Record<string, { status?: string }>;
+      return {
+        id: j.id,
+        kind: j.kind,
+        orderId: j.orderId,
+        orderRef: ref(j.order),
+        event: j.order.event?.title ?? null,
+        orderStatus: j.order.status,
+        status: j.status,
+        attempts: j.attempts,
+        reason: j.manualReviewReason,
+        lastError: j.lastError,
+        nextAttemptAt: j.nextAttemptAt,
+        invoiceStep: steps.invoice?.status ?? steps.creditNote?.status ?? null,
+        einvoiceStep: steps.einvoice?.status ?? steps.creditNoteEinvoice?.status ?? null,
+        createdAt: j.createdAt
+      };
+    }),
     recentRefunds: recentRefunds.map((r) => ({
       id: r.id,
       orderRef: ref(r.order),

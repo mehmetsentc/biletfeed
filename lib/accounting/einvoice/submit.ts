@@ -130,7 +130,8 @@ export async function submitInvoiceToGib(params: {
       channel: isEfatura ? 'none' : 'none',
       dispatchStatus: isEfatura ? 'pending_channel' : undefined
     };
-    await persistEInvoiceState(invoice, skippedMeta, 'leave');
+    // Kanal kapalı: mali belge düzenlenmedi (einvoice_provider='none')
+    await persistEInvoiceState(invoice, skippedMeta, 'leave', undefined, 'none');
     if (isEfatura) {
       return {
         ok: false,
@@ -283,11 +284,14 @@ export async function submitInvoiceToGib(params: {
     }
   }
 
+  // einvoice_provider: sonucu üreten gerçek sağlayıcı adı (mock dahil) —
+  // UI/API "mali belge" ayrımını buna dayandırır (legal-status.ts)
   await persistEInvoiceState(
     invoice,
     nextMeta,
     uuidMode,
-    result.ok ? result.uuid : undefined
+    result.ok ? result.uuid : undefined,
+    nextMeta.mock ? 'mock' : provider.name
   );
 
   await logAccountingAudit({
@@ -327,7 +331,9 @@ async function persistEInvoiceState(
   invoice: InvoiceWithLines | Invoice,
   einvoice: InvoiceEInvoiceMeta,
   uuidMode: 'set' | 'clear' | 'leave' = 'leave',
-  uuid?: string
+  uuid?: string,
+  /** Bu gönderimin sonucunu üreten sağlayıcı; verilmezse kolon değişmez */
+  einvoiceProvider?: string
 ) {
   const meta = asRecord(invoice.metadata);
   meta.einvoice = einvoice;
@@ -335,6 +341,10 @@ async function persistEInvoiceState(
   const data: Prisma.InvoiceUpdateInput = {
     metadata: meta as Prisma.InputJsonValue
   };
+
+  if (einvoiceProvider) {
+    data.einvoiceProvider = einvoiceProvider;
+  }
 
   if (uuidMode === 'set' && uuid) {
     data.eInvoiceUuid = uuid;

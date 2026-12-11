@@ -1,4 +1,5 @@
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
+import { describeInvoiceLegalStatus } from '@/lib/accounting/einvoice/legal-status';
 import { getEInvoiceConfig } from '@/lib/accounting/einvoice/config';
 import { resolveProviderForKind } from '@/lib/accounting/einvoice/provider';
 import { readEInvoiceMeta } from '@/lib/accounting/einvoice/meta';
@@ -109,6 +110,7 @@ export async function downloadInvoicePdf(
     einvoice: einv,
     eInvoiceUuid: invoice.eInvoiceUuid
   });
+  const legal = describeInvoiceLegalStatus(invoice);
 
   const pdfInput: InvoicePdfInput = {
     invoiceNumber: invoice.invoiceNumber,
@@ -130,6 +132,7 @@ export async function downloadInvoicePdf(
     envelopeUuid:
       typeof einv.envelopeUuid === 'string' ? einv.envelopeUuid : null,
     lifecycleLabel: LIFECYCLE_LABELS[lifecycle],
+    notFiscalLabel: legal.isFiscalDocument ? null : legal.legalLabel,
     originalInvoiceNumber:
       typeof asRecord(invoice.metadata).originalInvoiceNumber === 'string'
         ? (asRecord(invoice.metadata).originalInvoiceNumber as string)

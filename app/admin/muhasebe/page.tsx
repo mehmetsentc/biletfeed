@@ -47,6 +47,7 @@ import { evaluateGibSendEligibility } from '@/lib/accounting/einvoice/gib-send-g
 import { getEInvoiceConfig } from '@/lib/accounting/einvoice/config';
 import { describeParasutChannel } from '@/lib/accounting/einvoice/parasut/config';
 import { resolveLifecycleStatus } from '@/lib/accounting/einvoice/lifecycle';
+import { describeInvoiceLegalStatus } from '@/lib/accounting/einvoice/legal-status';
 import {
   canEditInvoiceIssuedAt,
   suggestedDocumentType
@@ -167,6 +168,7 @@ function toGibRows(
       channelId: 'parasut',
       efaturaChannelReady: parasut.ready,
       mock: Boolean(einv.mock),
+      ...describeInvoiceLegalStatus(inv),
       isCreditNote: inv.type === 'credit_note',
       originalInvoiceNumber:
         typeof meta.originalInvoiceNumber === 'string'

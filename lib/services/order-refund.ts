@@ -131,11 +131,23 @@ export async function cancelTicketsWithoutRefund(params: {
 }
 
 /**
- * Para iadesi KESİNLEŞTİKTEN sonra muhasebe ters kayıtları (tek yer):
- *  - tam iade: credit note + e-belge iptali + bekleyen hakediş iptali + gelir ters kaydı
- *  - kısmi iade: mevcut davranış (credit note denemesi)
- * Kart iadesinde `succeeded` sonrası, banka iadesinde yalnızca EFT `completed`
- * geçişinde çağrılır. Hata fırlatabilir; çağıran yakalar.
+ * Para iadesi KESİNLEŞTİKTEN sonra muhasebe ters kayıtları (tek yer). Kart
+ * iadesinde `succeeded` sonrası, banka iadesinde yalnızca EFT `completed`
+ * geçişinde çağrılır; banka devrinde ÇAĞRILMAZ.
+ *
+ * RC muhasebe: iade bir `payment_refunds` satırına bağlıysa muhasebe kalıcı
+ * iş (`accounting_jobs`, `refund:<paymentRefundId>`) olarak çalışır — iade
+ * başına tek iade faturası, tutar iade tutarı kadar; tam iadede orijinal
+ * e-belge iptali + bekleyen hakediş iptali + gelir ters kaydı. Hata iş
+ * satırına yazılır ve cron yeniden dener; sonuç bilinmeyen e-belge yeniden
+ * gönderilmez (manual_review). İş başarıyla bitmediyse bu fonksiyon hata
+ * fırlatır (çağıran "muhasebe tamamlandı" işaretlemesin).
+ *
+ * İade satırı olmayan bağımsız EFT talebinde (createBankRefundRequest) iş
+ * açılamaz: yalnız iade tutarı kadar iade faturası (DB) kesilir, tam iadede
+ * hakediş/gelir/mutabakat ters kaydı yapılır; e-belgesi admin'den gönderilir.
+ *
+ * Ardından hakediş düzeltmesi inceleme kuyruğuna yazılır (idempotent anahtar).
  */
 export async function runRefundAccounting(params: {
   orderId: string;
@@ -143,14 +155,31 @@ export async function runRefundAccounting(params: {
   /** Tekillik anahtarı (refund:<id> | bank:<id>) — hakediş düzeltmesi için */
   refundKey: string;
   refundedMinor: number;
+  /** Bağlı `payment_refunds` satırı (kart iadesi veya karttan devredilen EFT) */
+  paymentRefundId?: string | null;
 }): Promise<void> {
-  if (!params.partial) {
-    const { processOrderRefundAccounting } = await import('@/lib/accounting/refund');
-    await processOrderRefundAccounting(params.orderId);
+  if (params.paymentRefundId) {
+    const { runRefundAccountingNow } = await import('@/lib/accounting/jobs');
+    const r = await runRefundAccountingNow(
+      { id: params.paymentRefundId, orderId: params.orderId },
+      params.refundKey.startsWith('bank:') ? 'bank_refund_completed' : 'refund'
+    );
+    if (!r || r.status !== 'succeeded') {
+      throw new Error(
+        `İade muhasebe işi tamamlanmadı (${r?.status ?? 'iş yok'}${r?.reason ? `: ${r.reason}` : ''}); muhasebe işleri listesine bakın`
+      );
+    }
   } else {
-    // Kısmi: credit note tutarı için metadata ile dene (tam zincir yerine fatura notu)
     const { createCreditNoteForRefund } = await import('@/lib/accounting/invoice');
-    await createCreditNoteForRefund(params.orderId);
+    await createCreditNoteForRefund(params.orderId, { amount: params.refundedMinor / 100 });
+    if (!params.partial) {
+      const { cancelPayoutsForOrder } = await import('@/lib/accounting/commission');
+      const { reverseRevenueForOrder } = await import('@/lib/accounting/revenue');
+      const { markReconciliationRefunded } = await import('@/lib/accounting/reconciliation');
+      await cancelPayoutsForOrder(params.orderId, 'order_refund');
+      await reverseRevenueForOrder(params.orderId);
+      await markReconciliationRefunded(params.orderId);
+    }
   }
   // Hakediş düzeltmesi → inceleme kuyruğu (kısmi iade; tam iadede bekleyen
   // hakediş yukarıda iptal edildiğinden yalnızca ÖDENMİŞ hakediş kaydedilir).
@@ -419,7 +448,13 @@ export async function processOrderRefund(
     // fonksiyon bu iş bitene kadar canlı tutulur (bkz. lib/services/orders.ts).
     after(async () => {
       try {
-        await runRefundAccounting({ orderId: order.id, partial, refundKey: `refund:${refundRow.id}`, refundedMinor });
+        await runRefundAccounting({
+          orderId: order.id,
+          partial,
+          refundKey: `refund:${refundRow.id}`,
+          refundedMinor,
+          paymentRefundId: refundRow.id
+        });
       } catch (err) {
         console.error('[accounting] refund', order.id, err);
       }

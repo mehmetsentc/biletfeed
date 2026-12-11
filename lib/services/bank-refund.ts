@@ -348,7 +348,9 @@ export async function transitionBankRefundRequest(params: {
       orderId: result.row.orderId,
       partial: !result.fullRefund,
       refundKey: `bank:${result.row.id}`,
-      refundedMinor: amountMinor
+      refundedMinor: amountMinor,
+      // Karttan devredilen EFT: iade satırına bağlı kalıcı muhasebe işi
+      paymentRefundId: typeof meta.paymentRefundId === 'string' ? meta.paymentRefundId : null
     });
   } catch (err) {
     console.error('[bank-refund] accounting', result.row.id, err instanceof Error ? err.message : err);

@@ -23,6 +23,12 @@ export interface InvoiceEmailParams {
   issuedAt?: Date;
   gibSigned?: boolean;
   gibStatusNote?: string;
+  /**
+   * Belge mali belge (yasal e-Arşiv/e-Fatura) DEĞİLSE gösterilecek açıklama
+   * (mock/test kanalı veya e-belge düzenlenmedi). Verilirse e-posta "fatura"
+   * olarak değil "sipariş belgesi" olarak başlıklanır.
+   */
+  notFiscalNotice?: string;
 }
 
 /** e-Arşiv / e-Fatura bildirim e-postası — profesyonel HTML */
@@ -40,7 +46,7 @@ export function buildInvoiceEmail(params: InvoiceEmailParams): string {
   const preheader = `Fatura ${params.invoiceNumber} — ${amountLabel}`;
 
   const infoRows: Array<{ label: string; value: string }> = [
-    { label: 'Fatura No', value: params.invoiceNumber },
+    { label: params.notFiscalNotice ? 'Belge No' : 'Fatura No', value: params.invoiceNumber },
     { label: 'Tutar (KDV dahil)', value: amountLabel },
     { label: 'Düzenleme tarihi', value: issuedLabel }
   ];
@@ -56,15 +62,26 @@ export function buildInvoiceEmail(params: InvoiceEmailParams): string {
     ${emailAccentBar()}
     <tr>
       <td style="padding:28px 28px 8px;">
-        ${emailSectionLabel('Fatura')}
+        ${emailSectionLabel(params.notFiscalNotice ? 'Sipariş belgesi' : 'Fatura')}
         <h1 style="margin:0 0 10px;font-size:24px;font-weight:800;color:${EMAIL_BRAND.text};line-height:1.25;">
-          Faturanız hazır
+          ${params.notFiscalNotice ? 'Sipariş belgeniz' : 'Faturanız hazır'}
         </h1>
         <p style="margin:0;font-size:15px;color:${EMAIL_BRAND.textSecondary};line-height:1.65;">
-          Merhaba ${esc(params.buyerName || 'Değerli Müşterimiz')}, bilet satın alımınıza ait fatura bilgileri aşağıdadır.
+          Merhaba ${esc(params.buyerName || 'Değerli Müşterimiz')}, bilet satın alımınıza ait ${params.notFiscalNotice ? 'sipariş belgesi' : 'fatura'} bilgileri aşağıdadır.
         </p>
       </td>
     </tr>
+    ${
+      params.notFiscalNotice
+        ? `<tr>
+      <td style="padding:8px 28px 0;">
+        <p style="margin:0;padding:12px 14px;border-radius:10px;background:#fef2f2;font-size:13px;font-weight:600;color:${EMAIL_BRAND.text};line-height:1.6;">
+          ${esc(params.notFiscalNotice)}
+        </p>
+      </td>
+    </tr>`
+        : ''
+    }
     <tr>
       <td style="padding:8px 28px 20px;">
         ${emailSummaryBox(emailInfoGrid(infoRows))}
@@ -100,7 +117,9 @@ export function buildInvoiceEmail(params: InvoiceEmailParams): string {
       </td>
     </tr>
     ${emailFooter({
-      note: params.gibSigned
+      note: params.notFiscalNotice
+        ? 'Bu e-posta bilgilendirme amaçlıdır; mali belge (e-Arşiv/e-Fatura) değildir.'
+        : params.gibSigned
         ? 'Bu e-posta GİB e-Arşiv onayı sonrası bilgilendirme amaçlıdır.'
         : 'Bu e-posta bilgilendirme amaçlıdır; resmi e-Arşiv onayı muhasebe sürecinde tamamlanır.'
     })}`;

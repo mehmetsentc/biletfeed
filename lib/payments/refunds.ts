@@ -25,6 +25,7 @@
  */
 import type { PaymentRefund, Prisma, PaymentRefundStatus } from '@prisma/client';
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
+import { enqueueRefundAccounting } from '@/lib/accounting/jobs';
 import { logPaymentAudit } from '@/lib/payments/payment-audit';
 import { getPaymentProvider } from '@/lib/payments/provider';
 import type {
@@ -383,6 +384,9 @@ async function finalizeSucceeded(
     if (refund.ticketIds.length > 0) {
       // Biletler zaten REFUNDED olarak sahiplenilmiş durumda; stok iadesi burada.
       await restoreStock(tx, refund.ticketIds);
+      // İade muhasebesi (iade faturası, hakediş/gelir ters kaydı) iade ile
+      // atomik kuyruğa alınır; manuel sonuçlandırılan iadeler de kapsanır.
+      await enqueueRefundAccounting(tx, refund, 'refund');
     }
 
     if (refund.captureId && refund.ticketIds.length === 0) {

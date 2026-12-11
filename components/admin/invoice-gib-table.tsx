@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { GibErrorCategory } from '@/lib/accounting/einvoice/gib-errors';
 import type { InvoiceLifecycleStatus } from '@/lib/accounting/einvoice/lifecycle';
+import type { InvoiceLegalStatus } from '@/lib/accounting/einvoice/legal-status';
 import {
   LIFECYCLE_LABELS,
   lifecycleBadgeVariant
@@ -72,6 +73,10 @@ export type InvoiceGibRow = {
   channelId: string | null;
   efaturaChannelReady: boolean;
   mock: boolean;
+  /** Mali belge niteliği (lib/accounting/einvoice/legal-status.ts) */
+  legalStatus: InvoiceLegalStatus;
+  legalLabel: string;
+  isFiscalDocument: boolean;
   isCreditNote: boolean;
   originalInvoiceNumber: string | null;
   subtotalNet: number;
@@ -636,6 +641,15 @@ export function InvoiceGibTable({
                     <Badge variant={lifecycleVariant}>
                       {lifecycleLabel}
                     </Badge>
+                    {!row.isFiscalDocument ? (
+                      <Badge
+                        variant={row.legalStatus === 'not_fiscal_test' ? 'destructive' : 'outline'}
+                        className="ml-1"
+                        title="Gerçek e-belge sağlayıcısı tarafından kabul edilmiş yasal belge değil"
+                      >
+                        {row.legalLabel}
+                      </Badge>
+                    ) : null}
                     {row.errorTitle && (
                       <div className="mt-1.5 max-w-[220px] space-y-0.5">
                         <p className="text-[11px] font-medium text-destructive">
@@ -928,6 +942,10 @@ function DetailBody({
         <dd>{typeLabel(String(data.type ?? ''))}</dd>
         <dt className="text-muted-foreground">Durum</dt>
         <dd>{String(data.lifecycleLabel ?? data.status ?? '')}</dd>
+        <dt className="text-muted-foreground">Mali belge</dt>
+        <dd className={data.isFiscalDocument ? undefined : 'font-medium text-destructive'}>
+          {String(data.legalLabel ?? 'Doğrulanmadı')}
+        </dd>
         <dt className="text-muted-foreground">Alıcı</dt>
         <dd>{String(data.buyerName ?? '')}</dd>
         <dt className="text-muted-foreground">VKN/TCKN</dt>
@@ -1028,6 +1046,8 @@ function DetailBodyFromRow({
         buyerTaxNumber: row.buyerTaxNumber,
         channel: row.channelId,
         mock: row.mock,
+        legalLabel: row.legalLabel,
+        isFiscalDocument: row.isFiscalDocument,
         eInvoiceUuid: row.eInvoiceUuid,
         ettn: row.ettn,
         envelopeUuid: row.envelopeUuid,

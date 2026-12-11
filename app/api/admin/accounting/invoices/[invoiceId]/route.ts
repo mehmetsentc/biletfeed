@@ -7,6 +7,7 @@ import {
   resolveLifecycleStatus
 } from '@/lib/accounting/einvoice/lifecycle';
 import { suggestedDocumentType } from '@/lib/accounting/invoice';
+import { describeInvoiceLegalStatus } from '@/lib/accounting/einvoice/legal-status';
 
 interface RouteParams {
   params: Promise<{ invoiceId: string }>;
@@ -54,6 +55,9 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     status: invoice.status,
     lifecycle,
     lifecycleLabel: LIFECYCLE_LABELS[lifecycle],
+    // Mali belge niteliği: mock / kanal kapalı / eski kayıt yasal belge gibi gösterilmez
+    ...describeInvoiceLegalStatus(invoice),
+    einvoiceProvider: invoice.einvoiceProvider ?? null,
     issuedAt: invoice.issuedAt.toISOString(),
     cancelledAt: invoice.cancelledAt?.toISOString() ?? null,
     buyerName: invoice.buyerName,

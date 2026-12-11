@@ -10,6 +10,21 @@ import { buildInvoiceEmail } from '@/lib/email/invoice-template';
 import { isDeliverableEmail } from '@/lib/email/deliverable';
 import { sendEmail } from '@/lib/email/resend';
 import { logAccountingAudit } from '@/lib/accounting/audit';
+import {
+  resolveInvoiceLegalStatus,
+  type InvoiceLegalStatus
+} from '@/lib/accounting/einvoice/legal-status';
+
+/** Mali belge olmayan belgeler müşteriye fatura gibi sunulmaz */
+export function notFiscalNoticeFor(status: InvoiceLegalStatus): string | undefined {
+  if (status === 'not_fiscal_test') {
+    return 'Mali belge değil (test): bu belge test/simülasyon e-belge kanalında oluşturuldu; yasal e-Arşiv/e-Fatura yerine geçmez.';
+  }
+  if (status === 'not_fiscal' || status === 'unverified') {
+    return 'Mali belge değil: bu e-posta sipariş bilgilendirmesidir; yasal e-Arşiv/e-Fatura henüz düzenlenmedi.';
+  }
+  return undefined;
+}
 
 const NON_DELIVERABLE_NOTE =
   'Alıcı adresi geçersiz (sistem içi placeholder — e-posta gönderilmedi)';
@@ -143,8 +158,11 @@ export async function sendInvoiceEmail(params: {
   issuedAt?: Date;
   gibSigned?: boolean;
   gibStatusNote?: string;
+  /** Mali belge değilse müşteriye gösterilecek açıklama (legal-status.ts) */
+  notFiscalNotice?: string;
 }) {
   const html = buildInvoiceEmail({
+    notFiscalNotice: params.notFiscalNotice,
     buyerName: params.buyerName ?? 'Değerli Müşterimiz',
     invoiceNumber: params.invoiceNumber,
     totalGross: params.totalGross,
@@ -153,22 +171,67 @@ export async function sendInvoiceEmail(params: {
     orderNumber: params.orderId.slice(0, 8).toUpperCase(),
     issuedAt: params.issuedAt,
     gibSigned: params.gibSigned,
-    gibStatusNote:
-      params.gibStatusNote ??
-      (params.gibSigned
-        ? undefined
-        : 'Faturanız sistemimizde oluşturuldu; GİB e-Arşiv onayı muhasebe sürecinde tamamlanır.')
+    gibStatusNote: params.notFiscalNotice
+      ? undefined
+      : (params.gibStatusNote ??
+        (params.gibSigned
+          ? undefined
+          : 'Faturanız sistemimizde oluşturuldu; GİB e-Arşiv onayı muhasebe sürecinde tamamlanır.'))
   });
 
   return queueEmail({
     to: params.to,
-    subject: params.gibSigned
-      ? `e-Arşiv onaylandı — ${params.invoiceNumber}`
-      : `Faturanız — ${params.invoiceNumber}`,
-    template: params.gibSigned ? 'invoice_gib_signed' : 'invoice_issued',
+    subject: params.notFiscalNotice
+      ? `Sipariş belgeniz — ${params.invoiceNumber} (mali belge değil)`
+      : params.gibSigned
+        ? `e-Arşiv onaylandı — ${params.invoiceNumber}`
+        : `Faturanız — ${params.invoiceNumber}`,
+    template: params.notFiscalNotice
+      ? 'invoice_not_fiscal'
+      : params.gibSigned
+        ? 'invoice_gib_signed'
+        : 'invoice_issued',
     html,
     orderId: params.orderId,
     invoiceId: params.invoiceId,
     sender: 'invoice'
+  });
+}
+
+/**
+ * Muhasebe işi (lib/accounting/jobs.ts) için: faturayı DB'den okuyup e-postasını
+ * gönderir. Sonuç `email_deliveries` satırındadır.
+ */
+export async function sendInvoiceEmailForInvoice(params: {
+  invoiceId: string;
+  to: string;
+  buyerName: string;
+  eventTitle: string;
+  orderId: string;
+}) {
+  const invoice = await prisma.invoice.findUnique({
+    where: { id: params.invoiceId },
+    select: {
+      invoiceNumber: true,
+      totalGross: true,
+      currency: true,
+      issuedAt: true,
+      einvoiceProvider: true,
+      metadata: true
+    }
+  });
+  if (!invoice) return { id: '', status: 'failed', error: 'Fatura bulunamadı' };
+  const legal = resolveInvoiceLegalStatus(invoice);
+  return sendInvoiceEmail({
+    notFiscalNotice: notFiscalNoticeFor(legal),
+    to: params.to,
+    invoiceNumber: invoice.invoiceNumber,
+    totalGross: invoice.totalGross,
+    currency: invoice.currency,
+    orderId: params.orderId,
+    invoiceId: params.invoiceId,
+    buyerName: params.buyerName,
+    eventTitle: params.eventTitle,
+    issuedAt: invoice.issuedAt
   });
 }
