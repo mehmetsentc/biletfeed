@@ -289,7 +289,7 @@ Not: Kısmi iadede sipariş `paid` kalır; `refunded` yalnız tüm aktif biletle
 | R3 | **Ödendi-ama-bilet-yok yolları** | (a) R2; (b) stok pending'de rezerve edilmediği için fulfil anında `issueTickets` "Yeterli bilet kalmadı" atar (`orders.ts:889-891`) → TX rollback → catch → 302 başarısız (`route.ts:131-137`), sipariş `pending` kalır, sonra iptal; (c) koltuk çakışması `assertSeatFreeInTx` (`seat-hold.ts:147-162`) aynı sonuç; (d) tutar uyuşmazlığında sipariş fail edilmez, sadece başarısız sayfası (`route.ts:102-105`); (e) `cancelled` siparişe geç ödeme gelirse ve kullanıcının aynı etkinlikte başka `paid` siparişi varsa **diğerinin ID'si döner**, ikinci ödeme kayıtsız kalır (`orders.ts:1135-1153`). Hiçbirinde otomatik iade yok. | Para tahsil, bilet yok, manuel müdahale gerekir. |
 | R4 | **İade yarışı** | `processOrderRefund` siparişi kilitsiz okur (`order-refund.ts:65-80`), PSP iadesini **transaction dışında** çağırır (:178), sonra biletleri koşulsuz `REFUNDED` yapar (:228-231 — `where status: 'VALID'` yok). `reviewOrganizerRefundRequest` `pending` kontrolü atomik değil (`bank-refund.ts:139-144` → :169). | Eşzamanlı iki admin isteği → çift PSP iadesi / çift `sold` azaltımı. |
 | R5 | **Kısmi iade fazla ödeme** | `amountShare = order.total × cancel / allActive` (`order-refund.ts:118-127`); `allActive` önceki iadelerde `REFUNDED/CANCELLED` olanları dışlar. Örn. 4 bilet/400₺: 1. kısmi iade 100₺, 2. kısmi iade 400×1/3=133.33₺. | Ardışık kısmi iadelerde toplam iade > tahsilat (iyzico reddedebilir — olası). |
-| R6 | **iyzico iadesi tek basket item** (olası) | `refundPayment` yalnız `paymentItems[0].paymentTransactionId` kullanır (`iyzico.ts:351-357`). iyzico iadesi kalem bazlıdır. | Çok satırlı sepette tam/kısmi iade ilk kalemin tutarını aşarsa başarısız olabilir; sepet grubunda (`cartGroupId`) `paymentSessionId` ortak olduğundan başka etkinliğin kalemi iade edilebilir. Sandbox'ta doğrulanmalı. |
+| R6 | **iyzico iadesi tek basket item** (olası; GÖREV 02 dalında çok kalemlide istek gönderilmiyor) | `refundPayment` yalnız `paymentItems[0].paymentTransactionId` kullanır (`iyzico.ts:351-357`). iyzico iadesi kalem bazlıdır. | Çok satırlı sepette tam/kısmi iade ilk kalemin tutarını aşarsa başarısız olabilir; sepet grubunda (`cartGroupId`) `paymentSessionId` ortak olduğundan başka etkinliğin kalemi iade edilebilir. Sandbox'ta doğrulanmalı. |
 | R7 | **Organizatör parasız iptal** | `cancel_tickets` admin onayı olmadan `cancelOnly:true` çalıştırır (`organizer/orders/refund/route.ts:52-59`); parasız iptal dalı muhasebe/hakediş tetiklemez (`order-refund.ts:132-161`). | Ücretli bileti para iadesiz iptal edebilir; hakediş `scheduled` kalır. |
 | R8 | **Tosla hash doğrulaması** (Tosla pasif) | `HashParameters` listesi callback'in kendisinden okunur (`tosla.ts:63-73`); `BankResponseCode/RequestStatus/MdStatus/Amount/echo` alanlarının listede olması zorunlu tutulmaz; karşılaştırma `===` (sabit zamanlı değil) (:81). `orderId` önce `echo`'dan alınır (:217); `Amount` yoksa tutar kontrolü atlanır (`verify-order-payment.ts:13-17`); kısa ID `ILIKE prefix%` ile **ilk eşleşen** siparişe çözülür (`orders.ts:1071-1084`). | Hash'e dahil olmayan alanlar değiştirilebilir (ör. `echo` ile başka siparişe yönlendirme). Tosla'yı açmadan önce zorunlu alan listesi + `timingSafeEqual` eklenmeli. |
 | R9 | Mock callback auth | `MOCK_PAYMENT_SECRET`/`CRON_SECRET` yoksa `/api/payments/callback/mock` herkese açık (`mock.ts:18`), tutar opsiyonel. | Yalnız dev/preview (prod'da kapalı). Preview deploy'larda `NODE_ENV=production` olduğundan güvenli; staging'i dev modda açmayın. |
@@ -338,7 +338,7 @@ PR başlığı: *"fix(checkout): ECONNRESET ham hatasını gizle, kopan bağlant
 6. **Ortam koruması (GÖREV 01.2):** canlı PSP çağrıları (oturum, callback doğrulama, iade) yalnızca `VERCEL_ENV=production`'da yapılır (`lib/runtime/deployment-env.ts`, `getPaymentProvider` sarmalayıcısı + iyzico `createClient`). Preview ve yerelde `IYZICO_BASE_URL` sandbox değilse istek `BF_LIVE_OPERATION_BLOCKED` ile reddedilir; tosla/paytr/stripe production dışında reddedilir.
    **iyzico sandbox kurulumu (BLOCKED — kullanıcı işlemi):** (1) https://sandbox-merchant.iyzipay.com adresinden ayrı sandbox üye işyeri hesabı açın; (2) sandbox API/secret anahtarlarını alın (canlı anahtarlarla asla aynı değildir); (3) Vercel'de **yalnızca Preview** kapsamında `IYZICO_API_KEY`, `IYZICO_SECRET_KEY` (sandbox) ve `IYZICO_BASE_URL=https://sandbox-api.iyzipay.com` tanımlayın — Preview'daki mevcut (production ile aynı kapsamdaki) iyzico değişkenlerini sandbox değerleriyle değiştirin; production kapsamına dokunmayın; (4) Preview'a izole DB bağlanmadan (`PREVIEW_DB_ISOLATED`) uçtan uca ödeme testi yapılamaz (sipariş yazması engelli); (5) iyzico test kartları resmi dokümandaki listeden kullanılır; gerçek kart kullanılmaz. Anahtarlar sohbete yazılmaz.
 7. **iyzico sandbox**: `PAYMENT_PROVIDER=iyzico`, `IYZICO_API_KEY`, `IYZICO_SECRET_KEY` (sandbox anahtarları), `IYZICO_BASE_URL=https://sandbox-api.iyzipay.com`. Callback iyzico'dan tarayıcı ile `NEXT_PUBLIC_APP_URL`'e döndüğü için localhost'ta tarayıcı aynı makinedeyse çalışır; mobil/başka cihaz için tünel URL'si kullanın. Ödeme sayfası `sandbox-cpp.iyzipay.com` yedeğini kullanır (`payment-page.ts:162-164`). Prod anahtarlarını asla yerelde kullanmayın.
-8. Birim testleri: `npm test` (vitest) — `lib/payments/providers/iyzico.test.ts` (request builder + retrieve mapping), `lib/payments/checkout-basket.test.ts`, `lib/services/coupons.test.ts`, `lib/services/event-sale-discount-bogo.test.ts`. Ödeme tamamlama/başarısızlık için gerçek DB entegrasyon testi: `lib/services/orders.integration.test.ts` (`npm run test:integration`, yalnızca yerel DB); ortam koruması: `lib/runtime/deployment-env.test.ts`. İade ve iyzico sandbox uçtan uca testi **yok**.
+8. Birim testleri: `npm test` (vitest) — `lib/payments/providers/iyzico.test.ts` (request builder + retrieve mapping), `lib/payments/checkout-basket.test.ts`, `lib/services/coupons.test.ts`, `lib/services/event-sale-discount-bogo.test.ts`. Ödeme tamamlama/başarısızlık için gerçek DB entegrasyon testi: `lib/services/orders.integration.test.ts` (`npm run test:integration`, yalnızca yerel DB); ortam koruması: `lib/runtime/deployment-env.test.ts`. iyzico sandbox uçtan uca testi **yok** (GÖREV 02 iade/tahsilat testleri sahte PSP ile; bkz. GÖREV 02 bölümü).
 
 ### `docs/PAYMENTS-TR.md` doğruluk denetimi
 
@@ -355,6 +355,71 @@ PR başlığı: *"fix(checkout): ECONNRESET ham hatasını gizle, kopan bağlant
 | Eksikler | Sepet checkout, iade akışları, expire cron, `TICKET_SECRET_KEY`/`MOCK_PAYMENT_SECRET`/`CRON_SECRET`/Redis, webhook olmadığı, bilinen riskler |
 
 ---
+
+## GÖREV 02 — Finansal bütünlük
+
+> Dal `claude/gorev-02-finansal-butunluk`. **Production'a alınmadı**; migration `20261208000000_payment_captures_and_refunds` onay bekliyor. Bu bölüm o dal için geçerlidir.
+
+### Hedef
+Tahsil edilmiş hiçbir ödeme sahipsiz kalmaz: ya bilet üretilir, ya iade edilir, ya da admin kuyruğunda görünür bir inceleme kaydı olur.
+
+### Bileşenler
+| Dosya | Görev |
+|---|---|
+| `lib/payments/captures.ts` | `handleVerifiedPayment`: tahsilatı kaydeder (`payment_captures`, `(provider, provider_payment_id)` tekil), `fulfillPaidOrder`'ı çağırır, sonucu tahsilat durumuna eşler. Asla iade başlatmaz |
+| `lib/payments/fulfillment-errors.ts` | `FulfillmentError` kodları: `insufficient_stock`, `seat_sold`, `ticket_type_missing`, `order_not_eligible` (kalıcı → `refund_required`); `seat_held` (geçici → `retry_later`); `order_not_found`, `duplicate_capture_for_order` (→ `manual_review`) |
+| `lib/payments/refunds.ts` | İade defteri (`payment_refunds`): `openTicketRefund`, `openCaptureRefund`, `executeRefund`, `markStaleRefunds`, `resolveRefundManually`, `handoffToBankRefund` |
+| `lib/payments/reconciliation.ts` | `runPaymentReconciliation` — `/api/cron/expire-orders` içinden |
+| `lib/services/admin-finance.ts` + `app/api/admin/finance/**` | Admin kuyruğu (İade işlemleri sayfası) |
+
+### Tahsilat durum makinesi (`PaymentCaptureStatus`)
+```
+captured ──(bilet üretildi)──────────────► fulfilled
+   │  ├─(geçici hata, deneme < 5)─► captured (attempts++; PSP tekrarı / cron yeniden dener)
+   │  ├─(kalıcı hata veya deneme ≥ 5)─► refund_required ──(iade başarılı)──► refunded
+   │  └─(tutar farkı / 2. tahsilat / sipariş yok)─► manual_review ──(admin iade, açık onay)──► refunded
+   └───────────────────────────────── refund_required | manual_review ──(admin notu)──► resolved
+```
+Terminal durumdaki tahsilat için tekrar gelen callback bilet üretmez (idempotent).
+
+### İade durum makinesi (`PaymentRefundStatus`)
+```
+pending ──(executeRefund: koşullu güncelleme)──► processing ──► succeeded
+   │                                                  ├──► failed  (PSP açıkça reddetti / istek hiç gönderilmedi)
+   │                                                  └──► unknown (zaman aşımı, ağ hatası, çözümlenemeyen yanıt)
+   └─(10 dk gönderilmeden kaldı)─► failed (STALE_PENDING_NOT_SENT)
+processing ──(10 dk takılı kaldı)──► unknown
+unknown | manual_review ──(admin PSP panelinden doğrular + not)──► succeeded | failed
+```
+- **Kilit politikası:** sipariş satırı (`FOR UPDATE`) yalnızca iade kaydı açılırken ve biletler sahiplenilirken tutulur; PSP çağrısı kilitsiz ve transaction dışında yapılır.
+- **Tutar:** `yakalanan − (başarılı + açık + banka iadesine devredilmiş iadeler + defter dışı eski REFUNDED biletler)`; aşılırsa `amount_exceeds_capture`, sıfırsa `nothing_refundable`. Sipariş başına aynı anda tek açık iade.
+- **`unknown` asla otomatik yeniden gönderilmez.** Biletler `REFUNDED` olarak kalır (tekrar iade edilemez).
+- `failed` → sahiplenilen biletler `VALID`'e döner (veya banka/EFT iadesine devredilir: `bank_refund_requests.metadata.paymentRefundId`).
+
+### Mutabakat cron'u (`runPaymentReconciliation`)
+1. Süresi dolan `pending` siparişler: iptalden önce PSP'ye sorulur (`retrieveCheckoutStatus`, çalıştırma başına en çok 20). Ödenmişse `handleVerifiedPayment` → asla iptal edilmez. PSP sorgusu hata verirse 48 saate kadar iptal edilmez.
+2. 2 dakikadan eski `captured` tahsilatlar yeniden denenir (deneme < 5).
+3. Takılı iadeler: `processing` > 10 dk → `unknown`; `pending` > 10 dk → `failed`.
+4. Otomatik iade: yalnızca `isAutoRefundEnabled()` (production + `AUTO_REFUND_ENABLED=true`), çalıştırma başına en çok 5, yalnızca `refund_required`. **Varsayılan kapalı.**
+
+### iyzico iade (doğrulanmamış noktalar)
+- SDK yüzeyi (iyzipay 2.0.71 kaynağından): `refund.create` v1 (`/payment/refund`, `paymentTransactionId`), `refundV2.create` (`/v2/payment/refund`, `paymentId`), `checkoutForm.retrieve`, `payment.retrieve`.
+- **Resmi doküman bu ortamdan erişilemedi:** iade idempotency'si, iade durumu sorgulama ucu ve kısmi iade kuralları doğrulanmadı. Bu yüzden `conversationId` (= iade kaydı id'si) yalnızca eşleştirme içindir ve belirsiz sonuç manuel incelemeye gider.
+- v1 yalnızca tek kalemli ödemede gönderilir; çok kalemlide `MULTI_ITEM_V1_UNSUPPORTED` (istek gönderilmez → banka iadesi veya doğrulanmış v2). `IYZICO_REFUND_API=v2` sandbox doğrulamasından önce production'da açılmaz.
+
+### Admin runbook (İade işlemleri → Finansal inceleme)
+| Kayıt | Ne yapılır |
+|---|---|
+| Tahsilat "Bilet bekliyor" | Genelde PSP tekrarı veya cron çözer. Uzun süre kalırsa "Yeniden dene" |
+| Tahsilat "İade gerekli" | Stok/koltuk yok. Müşteriyle iletişim → "İade et" (gerçek kart iadesi; açık onay ister) veya alternatif çözüm sonrası "Not ile kapat" |
+| Tahsilat "Manuel inceleme" | Tutar farkı / aynı siparişe ikinci tahsilat. iyzico panelinde ödemeyi kontrol edin; gerekiyorsa "İade et" (ek onay) veya "Not ile kapat" |
+| İade "Sonuç belirsiz" | **Yeniden iade göndermeyin.** iyzico panelinde iade var mı bakın → "Sonucu işle": `basarili` (stok iade edilir, sipariş güncellenir) veya `basarisiz` (biletler geri açılır). PSP referansını nota yazın |
+| İade "Başarısız" | PSP reddetti; sipariş detayından banka/EFT iadesi başlatılabilir |
+| "Ödendi, bilet yok" listesi | Eski (defter öncesi) kayıtlar dahil; otomatik işlem yok, sipariş detayından inceleyin |
+Tüm işlemler `orders.refund` izni gerektirir ve `accounting_audit_logs`'a yazılır.
+
+### Testler
+`lib/payments/financial.integration.test.ts` (25 senaryo, gerçek PostgreSQL + sahte PSP; `npm run test:integration`), `lib/payments/providers/iyzico-refund.test.ts` (7 birim testi).
 
 ## Hızlı referans: "X nerede?"
 

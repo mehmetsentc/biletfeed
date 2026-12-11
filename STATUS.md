@@ -2,6 +2,8 @@
 
 **Son güncelleme:** 2026-12-09 (LAUNCH EXECUTION 01). Önceki: 2026-12-07 (GÖREV 01 + 01.1 + 01.2 güvenlik/izolasyon, dal `claude/dazzling-gates-ob9pb1`, production'a ALINMADI — kullanıcı onayı bekliyor)
 
+> GÖREV 02 dalı: 2026-12-07 — GÖREV 01/01.1/01.2 **production'da** (`83f6044`, GÖREV 01.3). GÖREV 02 (finansal bütünlük) dal `claude/gorev-02-finansal-butunluk` üzerinde, **production'a ALINMADI** (ayrı onay + migration onayı gerekir).
+
 > **GÖREV 07.2 (2026-12-08, dallar `feat/gorev-07-2-editorial-recovery` + `fix/gorev-07-2-ssrf-dns-pinning`, production'a ALINMADI):** 720 haber kesin kapsamla doğrulandı (720/720 yayında, publishedAt eşleşiyor; A 706 / B 14). Dry-run + grup bazında onaylı toplu `review`'a alma hazır — **uygulanmadı, onay bekliyor**. Production'da herkese açık feed kapısında durum kısıtının ezildiği bir hata bulundu ve düzeltildi (release ile gelir). Kapsam dışı: aynı 06.12 toplu işleminden 548 haber daha (ayrı karar). DNS rebinding penceresi IP sabitleme ile kapatıldı. Ayrıntı: `docs/reports/feed-kurtarma-dry-run-2026-12-08.md`, `docs/security/ssrf-dns-pinning.md` (SSRF dalı).
 
 > **GÖREV 07.1 (2026-12-08):** Production'da `FEED_DAILY_AUTOPUBLISH=off` + main yeniden dağıtım ile onaysız otomatik yayın ve cron görsel aynalaması **durduruldu** (`dpl_5AtyK6GCNQ5hKGrxFYeeJoTqx6CX`). Önceki "72 haber" sayısı yanlıştı: yayında **720** onaysız haber var (706'sı 06.12'de admin toplu işlemiyle). Salt okunur inceleme: `docs/reports/feed-icerik-incelemesi-2026-12-08.md` — içerik değiştirilmedi, karar kullanıcıda. Kod sertleştirmesi dalda (AI yayın yasağı, onay parmak izi, hak matrisi, bütçe rezervasyonu, cron AI pasif, SSRF/prompt injection). Ayrıntı: KB 05 → GÖREV 07.1.
@@ -26,7 +28,30 @@ Durum etiketleri: **ÇALIŞIYOR (doğrulandı)** · **UYGULANDI, DOĞRULANMADI**
 - Feed içeriği Eylül'den beri yayınlanmamış (AI keşif taslakları admin onayı bekliyor olabilir; içeriden doğrulanmadı).
 - Runtime hataları: Prisma havuz zaman aşımı (P2024) ve bağlantı kopması (P1017), son 7 günde 13 olay.
 
-## GÖREV 01 — DB bağlantı stabilizasyonu (2026-12-07, Preview bekliyor)
+## GÖREV 01.3 — Production release (2026-12-07)
+| Konu | Sonuç |
+|---|---|
+| Release | `main` = `83f6044` (af01792'den fast-forward). Production deployment `dpl_DsJFRuDgxmx2PvQ8Hnap7Z4NiPsE`, READY, biletfeed.com'a atandı (~23:36 UTC) |
+| Rollback hedefi | `dpl_8JLwdRHpQseHy1Dxt3MJZkRYD3Qu` (af01792). Rollback kod geri alır; DB/finansal değişiklikleri geri almaz (bu sürümde migration yok) |
+| Sağlık | `/api/health` 200, `/api/health/ready` → `environment: production`, `database: ok`; ana sayfa, keşif, feed, giriş, organizatör ve admin rotaları 200/yönlendirme; ilk 30 dakikada runtime hatası 0, P1017/P2024 0; yanıt süreleri ~0,3–1,6 sn |
+| Feed görüntülenme sayım yöntemi | **2026-12-07 ~23:36 UTC** itibarıyla ziyaretçi sekmesi başına (POST ucu). Bu tarihten önceki ve sonraki sayılar karşılaştırılamaz |
+| Önceden var olan uyarılar | Upstash "url/token missing" (eski deployment'ta da var; `lib/redis.ts` eski `redis` export'u, rate limit bellek içine düşüyor) — ROADMAP P3. Loglarda bölge `iad1`, `vercel.json` `fra1` — doğrulanacak (ROADMAP P2) |
+| Durum | **GÖREV 01 kod teslimi TAMAMLANDI.** 7 günlük gözlem süresi AÇIK (2026-12-14'e kadar). Otomatik/sürekli izleme YOK; kontrol elle yapılmalı (Vercel runtime errors: P1017, P2024, 5xx) |
+
+## GÖREV 02 — Finansal bütünlük (dalda, production'a ALINMADI)
+Amaç: tahsil edilmiş hiçbir ödeme sahipsiz kalmasın. Mimari ve durum makinesi: [`docs/kb/02-odeme-sistemi.md`](docs/kb/02-odeme-sistemi.md#görev-02--finansal-bütünlük).
+| Konu | Durum |
+|---|---|
+| `payment_captures` / `payment_refunds` tabloları (additive migration `20261208000000_payment_captures_and_refunds`) | UYGULANDI; yerel prod-benzeri simülasyonda yalnızca bu migration uygulandı, drift yok. **Production'da çalıştırılmadı** |
+| Callback: her doğrulanmış tahsilat önce kaydedilir; bilet üretilemezse `refund_required` / `manual_review` / `retry_later` | UYGULANDI, yerel gerçek PostgreSQL ile doğrulandı |
+| İade defteri (ledger): tekil kayıt, tutar/para birimi/tavan kontrolü, önceki kısmi iadeler, eşzamanlılık kilidi, PSP çağrısı sırasında kilit yok, zaman aşımı = `unknown` (yeniden gönderilmez) | UYGULANDI, doğrulandı (yerel) |
+| Mutabakat cron'u (`/api/cron/expire-orders`): PSP'ye sorarak bekleyen siparişi iptal etmeden önce doğrular, `captured` tahsilatları yeniden dener, takılı iadeleri `unknown` yapar | UYGULANDI, yerel doğrulandı |
+| Otomatik iade | PASİF (`AUTO_REFUND_ENABLED` tanımsız; yalnızca production + `true` ile açılır). Açılması ayrı onay gerektirir |
+| Admin: İade işlemleri sayfasında finansal inceleme kuyruğu (özet, biletsiz tahsilat, açık/belirsiz iade, son iadeler) | UYGULANDI; `orders.refund` izni, audit log |
+| iyzico idempotency / iade sorgulama | **Doğrulanamadı** (resmi doküman bu ortamdan erişilemedi); bu yüzden belirsiz sonuçlar manuel incelemeye gider. Sandbox doğrulaması gerekir |
+| Testler | 25 finansal entegrasyon senaryosu + 7 iyzico iade birim testi; toplam entegrasyon 43/43, birim 264/264 |
+
+## GÖREV 01 — DB bağlantı stabilizasyonu (2026-12-07, production'da)
 Vercel runtime hataları (son 90 gün, 2 küme, 12 olay): P1017 ve P2024, çoğu `feedView.create` (rotalar `/`, `/etkinlik/[slug]`, `/mekanlar/[slug]`, `/feed/[slug]`...), ayrıca `event.groupBy` ve `ensureDbConnection` içindeki `$queryRaw`.
 | Kök neden | Kanıt | Çözüm | Durum |
 |---|---|---|---|
@@ -86,9 +111,9 @@ Ayrıntı: [`CHANGELOG.md`](CHANGELOG.md).
 | Gizli etkinlik / erişim şifresi | BOZUK | Yazılıyor ama okunmuyor; şifre düz metin |
 | Arama | KISMİ | 400 kayıt + istemci tarafı filtre |
 | Harici etkinlik kaynakları (scraper) | Devre dışı | `SCRAPER_ENABLED` kapalı |
-| Biletleme / stok | KISMİ | Ödeme sonrası stok yetmezse otomatik iade yok |
+| Biletleme / stok | KISMİ | Production'da: ödeme sonrası stok yetmezse otomatik iade yok. GÖREV 02 dalında tahsilat `refund_required` kuyruğuna düşer (otomatik iade pasif) |
 | Koltuk kilidi | KISMİ | Ücretsiz sipariş ve davetiyede kilit yok |
-| iyzico | UYGULANDI, DOĞRULANMADI | Mutabakat (reconciliation) cron'u yok |
+| iyzico | UYGULANDI, DOĞRULANMADI | Mutabakat cron'u GÖREV 02 dalında (production'da yok); sandbox doğrulaması yok |
 | Tosla | Pasif yedek | Callback doğrulaması sıkılaştırıldı |
 | e-Fatura (Paraşüt/GİB) | UYGULANDI, DOĞRULANMADI | Otomatik yeniden deneme yok |
 | QR imza / kapı doğrulama | UYGULANDI, DOĞRULANMADI | Birim testli |
@@ -98,8 +123,8 @@ Ayrıntı: [`CHANGELOG.md`](CHANGELOG.md).
 | Video yükleme (30 MB) | BOZUK | Vercel gövde sınırı 4,5 MB |
 | Wallet pass, PayTR/Stripe, AI asistan | PLANLI | |
 | Light tema | KISMİ | Logo/neon vurgular beyaz zeminde zayıf |
-| DB bağlantı dayanıklılığı | UYGULANDI, DOĞRULANMADI (prod) | GÖREV 01; yerel entegrasyon testleri yeşil |
-| Feed görüntülenme sayacı | UYGULANDI, DOĞRULANMADI (prod) | Artık ziyaretçi başına (sekme başına bir kez) |
+| DB bağlantı dayanıklılığı | UYGULANDI, production'da gözlemde | GÖREV 01; 7 günlük gözlem 2026-12-14'e kadar |
+| Feed görüntülenme sayacı | UYGULANDI (prod, 2026-12-07 ~23:36 UTC) | Ziyaretçi sekmesi başına bir kez; öncesiyle karşılaştırılamaz |
 
 ## Bilinen açık riskler
 - **Feed (GÖREV 07):** production'da AI haberleri editör onayı olmadan yayınlanıyor ve kaynak görselleri izin kontrolsüz kopyalanıyor (dal production'a alınınca kapanır; o zamana kadar `FEED_DAILY_AUTOPUBLISH=off` önerilir). Haber kaynaklarının kullanım izinleri değerlendirilmedi; tüm üçüncü taraf kaynaklar kapalı/sinyal. Sanatçı-etkinlik ilişkisi yalnızca tam ad eşleşmesiyle; AI maliyetleri tahmini.
@@ -111,8 +136,8 @@ Ayrıntı: [`CHANGELOG.md`](CHANGELOG.md).
 - `gate-open-reminders`: e-posta bildirimi kapalı kullanıcılar aynı etkinlik için 2 uygulama içi bildirim alabilir (20 dk pencere / 10 dk cron); `email_deliveries.order_id` index'i yok.
 - Her sayfada oturumsuz ziyaretçi için 2 adet 401 (`/api/auth/me`, `panel-me`) — API sözleşmesi değişmeden düzeltilemedi.
 - **24 saat hatırlatması kapsama boşluğu (main'de de var):** cron 07:00 ve 15:00 UTC'de, 23–25 saat penceresiyle çalışıyor → yalnızca ertesi gün 06–08 ve 14–16 UTC'de başlayan etkinlikler hatırlatma (e-posta + uygulama içi) alıyor. Ayrıca bildirim sipariş başına (aynı etkinlikte 2 siparişi olan kullanıcı 2 bildirim alır) ve `take` (200/100) üstü sessizce atlanır; yarıda kesilen çalıştırmanın kalanı telafi edilmez. ROADMAP P1.
-- **Ödeme — mutabakat gerektiren durumlar (GÖREV 02/03):** (a) `paid` ama biletsiz sipariş callback'te `alreadyFulfilled` + 0 bilet döner, otomatik onarılmaz; (b) iptal edilmiş sipariş PSP'de tahsil edilirse ve kullanıcının aynı etkinlikte başka ödenmiş siparişi varsa bilet üretilmez ve iade işaretlenmez. Entegrasyon testlerinde BELGELEME olarak sabitlendi.
-- **Preview ortamında IYZICO ve PARASUT değişkenleri tanımlı** ve Preview production DB'sini kullanıyor. GÖREV 01.2 kod korumaları (canlı işlem reddi + salt okunur DB + e-posta/push kapalı) bu dal production'a alındığında Preview'ı da korur; **mevcut main'den üretilen Preview'lar korumasızdır**. Kalıcı çözüm: Preview'a izole DB + sandbox anahtarları (ROADMAP P1).
+- **Ödeme — production'da hâlâ açık (GÖREV 02 dalında düzeltildi, yayımlanmadı):** ödeme alınıp bilet üretilemezse para sahipsiz kalır; iptal edilmiş sipariş tahsil edilir ve kullanıcının aynı etkinlikte başka ödenmiş siparişi varsa ödeme sessizce yutulur; aynı siparişe ikinci tahsilat yutulur; ikinci kısmi iade tavanı aşabilir; iade zaman aşımında bilet tekrar iade edilebilir hale gelir; v1 iade yalnızca ilk kalemi iade eder; kaybolan callback'te ödenmiş sipariş iptal edilebilir. **Canlı satış bu nedenle GÖREV 02 yayınına kadar güvenli kabul edilmemelidir.**
+- **Preview ortamında IYZICO ve PARASUT değişkenleri tanımlı** ve Preview production DB'sini kullanıyor. GÖREV 01.2 kod korumaları (canlı işlem reddi + salt okunur DB + e-posta/push kapalı) artık main'de; 83f6044'ten önceki commit'lerden üretilen Preview'lar korumasızdır. Kalıcı çözüm: Preview'a izole DB + sandbox anahtarları (ROADMAP P1, Neon erişimi BLOCKED).
 - **Bağımlılık açıkları:** kritik 0 (GÖREV 01.2). 17 advisory (high/moderate/low) ana sürüm yükseltmesi gerektiriyor ve production'da istek yoluyla erişilebilir değil; ROADMAP P1.
 - **Feed görüntülenme sayısı** artık ziyaretçi sekmesi başına bir kez; önceki sayaç yalnızca ISR yeniden üretiminde artıyordu → yayın sonrası sayılarda sıçrama beklenir (ürün davranışı değişikliği, kullanıcı onayı gerekir). Rate limit bellek içi (instance başına); başlık sahteleyen istemci sayacı/`trendingScore`'u şişirebilir. `feed_views.user_id` hiç doldurulmuyor (main'de de) → kişiselleştirmedeki "görülmüş" sıralaması fiilen çalışmıyor.
 - **DB readiness ucu var** (`/api/health/ready`) ama henüz bir uptime izleyicisine bağlı değil.

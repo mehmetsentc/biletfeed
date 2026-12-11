@@ -1,7 +1,9 @@
 import { prisma, ensureDbConnection } from '@/lib/db/prisma';
 import { logPaymentAudit } from '@/lib/payments/payment-audit';
+import { sumMinor, toMinor } from '@/lib/payments/money';
 
-const AMOUNT_TOLERANCE = 0.01;
+/** Kuruş toleransı (önceki 0.01 TL ile aynı); karşılaştırma tam sayıda */
+const AMOUNT_TOLERANCE_MINOR = 1;
 
 /** Callback sonrası ödenen tutarın sipariş (veya sepet grubu) toplamıyla eşleşmesini doğrular */
 export async function verifyOrderPaymentAmount(params: {
@@ -37,17 +39,18 @@ export async function verifyOrderPaymentAmount(params: {
     return { ok: false, reason: 'Para birimi uyuşmazlığı' };
   }
 
-  let expected = order.total;
+  let expectedMinor = toMinor(order.total) ?? 0;
   if (order.cartGroupId) {
     const siblings = await prisma.order.findMany({
       where: { cartGroupId: order.cartGroupId, deletedAt: null },
       select: { total: true }
     });
-    expected =
-      Math.round(siblings.reduce((sum, s) => sum + s.total, 0) * 100) / 100;
+    expectedMinor = sumMinor(siblings.map((s) => toMinor(s.total) ?? 0));
   }
+  const receivedMinor = toMinor(params.amount);
+  const expected = expectedMinor / 100;
 
-  if (Math.abs(params.amount - expected) > AMOUNT_TOLERANCE) {
+  if (receivedMinor === null || Math.abs(receivedMinor - expectedMinor) > AMOUNT_TOLERANCE_MINOR) {
     logPaymentAudit('callback_amount_mismatch', {
       orderId: params.orderId,
       provider: params.provider,

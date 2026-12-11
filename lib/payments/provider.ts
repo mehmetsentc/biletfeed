@@ -47,6 +47,16 @@ function withEnvironmentGuard(provider: PaymentProvider): PaymentProvider {
             return provider.refundPayment!(input);
           }
         }
+      : {}),
+    ...(provider.retrieveCheckoutStatus
+      ? {
+          retrieveCheckoutStatus: async (
+            order: Parameters<NonNullable<PaymentProvider['retrieveCheckoutStatus']>>[0]
+          ) => {
+            guard();
+            return provider.retrieveCheckoutStatus!(order);
+          }
+        }
       : {})
   };
 }
