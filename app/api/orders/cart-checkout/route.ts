@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { isSameOriginRequest } from '@/lib/auth/csrf';
 import { verifySessionCookie } from '@/lib/auth/session';
 import { createCartCheckout } from '@/lib/services/cart-checkout';
+import { RegisteredAccountLoginRequiredError } from '@/lib/services/guest-user';
 import { rateLimitOrNullAsync } from '@/lib/security/rate-limit';
 import { checkoutAttendeeSchema } from '@/lib/validation/checkout-attendee';
 import { checkoutBillingSchema } from '@/lib/validation/checkout-billing';
@@ -65,6 +66,12 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, ...result });
   } catch (err) {
+    if (err instanceof RegisteredAccountLoginRequiredError) {
+      return NextResponse.json(
+        { error: err.message, code: 'LOGIN_REQUIRED' },
+        { status: 409 }
+      );
+    }
     const message =
       err instanceof Error ? err.message : 'Sepet ödemesi oluşturulamadı';
     console.error('[cart-checkout] error:', message, err);
