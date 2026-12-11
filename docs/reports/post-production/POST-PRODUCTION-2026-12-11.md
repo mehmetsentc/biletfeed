@@ -178,7 +178,7 @@ Aynı kod yerelde sentetik veriyle doğrulandı. Production'da gerçek bilet kul
 - Ücretli ödeme yalnız `PAID_CHECKOUT_ENABLED=true` iken başlar; tanımsız = kapalı.
 - Production env'de değişken tanımlı değil (Vercel, salt okunur). **Production ortam değişikliği yapılmadı.**
 - Kilit noktaları: `createCheckout`, `createCartCheckout`, `startPaymentCheckout`, `/odeme/guvenli/[orderId]`.
-- Kapsam denetiminde bulunan açık: Tosla kart sayfası `/odeme/kart/[orderId]`. Düzeltme ve satın alma sayfalarındaki "Bu etkinlik için online bilet satışı şu anda aktif değildir." açıklaması **#30'da, production onayı bekliyor.**
+- Kapsam denetiminde bulunan açık: Tosla kart sayfası `/odeme/kart/[orderId]`. Düzeltme ve satın alma sayfalarındaki "Bu etkinlik için online bilet satışı şu anda aktif değildir." açıklaması **#30 ile production'a alındı (main `9d712b8`).**
 - Etkilenmeyenler: ödeme callback'i, iade, muhasebe, ücretsiz bilet, harici etkinlik, mevcut biletler ve QR.
 - `PAYMENT_PROVIDER` değiştirilmedi (`free` ücretli bileti bedelsiz verirdi).
 
@@ -244,6 +244,6 @@ Gerekçe: bu iki commit yalnız bir görsel oranını ve `vercel.json` başlıkl
 1. 24 saatlik kararlılık kontrolü (2026-12-11 22:00 UTC sonrası).
 2. Production'da oturumlu doğrulama: hesap, biletler, panel, admin, IBAN maskeleme, oturum iptali. Test hesabı gerekir.
 3. Fiziksel cihaz testleri (§7).
-4. #30 (Tosla kart sayfası kilidi + satın alma açıklaması) production onayı.
+4. ~~#30 production onayı~~ — merge edildi (main `9d712b8`).
 5. Ticari kabul: iyzico, Paraşüt, G02/G03 — talimat bekleniyor. Ticari satış NO-GO; `WALLET_ENABLED` kapalı.
 6. Production şema farkı (49 satır), #26 merge kararı, banner CDN doğrulaması (gerçek banner olduğunda).

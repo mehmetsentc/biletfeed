@@ -452,5 +452,5 @@ Bunlar en sona bırakıldı. Ticari belgeler (`docs/PROJECT_INSTRUCTIONS.md`, `S
 - #29 kullanıcı onayıyla production'a alındı: main `07aea5a`, dağıtım `dpl_52CKZQiLEgMrtF6EmLACnASoc5P4`.
 - `PAID_CHECKOUT_ENABLED` varsayılan kapalı; production env'de tanımlı değil, ortam değişikliği yapılmadı.
 - Gerçek ücretli siparişle production kilit testi yapılmadı; doğrulama yerel izole PG 18.7'de.
-- Tosla kart sayfası kilidi ve satın alma açıklaması #30'da, onay bekliyor.
+- Tosla kart sayfası kilidi ve satın alma açıklaması #30 ile production'da (main `9d712b8`).
 - Ticari satış NO-GO devam ediyor.

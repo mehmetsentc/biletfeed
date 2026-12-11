@@ -14,7 +14,7 @@
 > - Ücretli ödeme yalnız `PAID_CHECKOUT_ENABLED=true` iken başlar. Tanımsız = kapalı (fail-closed).
 > - Production env'de bu değişken **tanımlı değil**; production ortam değişikliği yapılmadı (2026-12-11, Vercel'den salt okunur doğrulandı).
 > - Kilit noktaları: `createCheckout`, `createCartCheckout`, `startPaymentCheckout`, `/odeme/guvenli/[orderId]`.
-> - Tosla kart sayfası (`/odeme/kart/[orderId]`) ve satın alma sayfalarındaki "online bilet satışı şu anda aktif değildir" açıklaması **#30'da, production onayı bekliyor.**
+> - Tosla kart sayfası (`/odeme/kart/[orderId]`) ve satın alma sayfalarındaki "online bilet satışı şu anda aktif değildir" açıklaması **#30 ile production'da (main `9d712b8`, 2026-12-11).**
 > - **Gerçek ücretli siparişle production kilit testi yapılmadı.** Kilit davranışı yalnız yerel izole PG 18.7'de doğrulandı; bu production doğrulaması değildir.
 > - Bekliyor: iyzico, Paraşüt, G02/G03 (talimat bekleniyor). `WALLET_ENABLED` production'da `false`. Gerçek cihaz kabulü bekliyor.
 > - **Oturumlu production doğrulaması** (hesap, panel, admin) ve **fiziksel cihaz testleri** yapılmadı.
@@ -134,7 +134,7 @@ Ayrıntı: [`CHANGELOG.md`](CHANGELOG.md).
 - **Bağımlılık açıkları:** kritik 0 (GÖREV 01.2). 17 advisory (high/moderate/low) ana sürüm yükseltmesi gerektiriyor ve production'da istek yoluyla erişilebilir değil; ROADMAP P1.
 - **Feed görüntülenme sayısı** artık ziyaretçi sekmesi başına bir kez; önceki sayaç yalnızca ISR yeniden üretiminde artıyordu → yayın sonrası sayılarda sıçrama beklenir (ürün davranışı değişikliği, kullanıcı onayı gerekir). Rate limit bellek içi (instance başına); başlık sahteleyen istemci sayacı/`trendingScore`'u şişirebilir. `feed_views.user_id` hiç doldurulmuyor (main'de de) → kişiselleştirmedeki "görülmüş" sıralaması fiilen çalışmıyor.
 - **DB readiness ucu var** (`/api/health/ready`, production'da 2026-12-11'de `ready`) ama henüz bir uptime izleyicisine bağlı değil.
-- **Satış kilidi (2026-12-11, #29):** ücretli ödeme `PAID_CHECKOUT_ENABLED=true` olmadan başlamaz. Açık kalan: Tosla kart sayfası #30'da (production'da Tosla sağlayıcısı seçili değil, bekleyen sipariş 0). Production'da gerçek siparişle denenmedi.
+- **Satış kilidi (2026-12-11, #29):** ücretli ödeme `PAID_CHECKOUT_ENABLED=true` olmadan başlamaz. Tosla kart sayfası da #30 ile kilitli (main `9d712b8`). Production'da gerçek siparişle denenmedi.
 - **Token URL'de:** `/bilet/<token>` yolu Vercel istek kayıtlarına ve tarayıcı geçmişine yazılır (Referer'dan ayrı risk).
 - `/profil/kayitlar` oturumsuz → girişten sonra `/profil`'e dönülüyor (alt yol korunmuyor; UX).
 - `pg_stat_statements` production'da kurulu değil; sorgu düzeyi yük ölçülemiyor.
