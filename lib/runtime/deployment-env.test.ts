@@ -6,6 +6,8 @@ import {
   isIyzicoSandboxCredential,
   getDeploymentEnv,
   isDatabaseWriteBlocked,
+  evaluatePreviewDatabaseTarget,
+  needsPreviewDatabaseTargetCheck,
   isLiveInvoicingAllowed,
   isEmailRecipientAllowed,
   isOutboundMessagingAllowed,
@@ -265,5 +267,34 @@ describe('Firebase Admin yazma koruması (L05)', () => {
     expect(() => assertFirebaseAdminWriteAllowed('storage.upload', prod, { VERCEL_ENV: 'preview' })).toThrow(
       LiveOperationBlockedError
     );
+  });
+});
+
+describe('Preview veritabanı hedef doğrulaması', () => {
+  const PROD = '58c682eafde9054a81c5ac6719b53a77';
+  const STAGING = 'af449a136ef6e04bb39edfad3298bac9';
+
+  it('yalnız PREVIEW_DB_ISOLATED=true Preview hedef kontrolü ister', () => {
+    expect(needsPreviewDatabaseTargetCheck({ VERCEL_ENV: 'preview', PREVIEW_DB_ISOLATED: 'true' })).toBe(true);
+    expect(needsPreviewDatabaseTargetCheck({ VERCEL_ENV: 'preview' })).toBe(false); // zaten salt okunur
+    expect(needsPreviewDatabaseTargetCheck({ VERCEL_ENV: 'production' })).toBe(false);
+    expect(needsPreviewDatabaseTargetCheck({})).toBe(false);
+  });
+
+  it('fail-closed: okunamayan, production veya beklenmeyen kimlikte yazma yok', () => {
+    expect(evaluatePreviewDatabaseTarget(null, {}).allowed).toBe(false);
+    expect(evaluatePreviewDatabaseTarget('  ', {}).allowed).toBe(false);
+    expect(evaluatePreviewDatabaseTarget(PROD, {})).toEqual({ allowed: false, reason: 'production_database' });
+    expect(evaluatePreviewDatabaseTarget(PROD.toUpperCase(), {}).allowed).toBe(false);
+    expect(evaluatePreviewDatabaseTarget(STAGING, { PREVIEW_FORBIDDEN_DB_TIMELINES: `x, ${STAGING}` }).allowed).toBe(false);
+    expect(evaluatePreviewDatabaseTarget(STAGING, { PREVIEW_EXPECTED_DB_TIMELINE: 'baska' }).reason).toBe('unexpected_database');
+  });
+
+  it('production olmayan kimlik serbest; beklenen kimlik eşleşirse serbest', () => {
+    expect(evaluatePreviewDatabaseTarget(STAGING, {})).toEqual({ allowed: true, reason: 'not_production' });
+    expect(evaluatePreviewDatabaseTarget(STAGING, { PREVIEW_EXPECTED_DB_TIMELINE: STAGING })).toEqual({
+      allowed: true,
+      reason: 'expected_database'
+    });
   });
 });
