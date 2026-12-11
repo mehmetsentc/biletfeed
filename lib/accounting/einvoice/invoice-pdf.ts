@@ -31,6 +31,8 @@ export type InvoicePdfInput = {
   envelopeUuid?: string | null;
   lifecycleLabel?: string | null;
   originalInvoiceNumber?: string | null;
+  /** Mali belge değilse başlık altında kırmızı uyarı (ör. "Mali belge değil (test)") */
+  notFiscalLabel?: string | null;
   lines: InvoicePdfLine[];
 };
 
@@ -100,6 +102,20 @@ export async function generateInvoicePdf(
         width: pageW
       });
     y = doc.y + 8;
+
+    if (input.notFiscalLabel) {
+      doc
+        .font(pdfFont(true))
+        .fontSize(11)
+        .fillColor('#b91c1c')
+        .text(
+          `${input.notFiscalLabel.toLocaleUpperCase('tr-TR')} — Bu belge yasal e-Arşiv/e-Fatura yerine geçmez.`,
+          48,
+          y,
+          { width: pageW }
+        );
+      y = doc.y + 8;
+    }
 
     const metaLeft = [
       `Fatura no: ${input.invoiceNumber}`,
