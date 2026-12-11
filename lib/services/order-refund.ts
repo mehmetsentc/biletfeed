@@ -42,27 +42,67 @@ export type ProcessOrderRefundResult = {
   outcome?: 'succeeded' | 'failed' | 'unknown' | 'manual_review';
 };
 
-async function restoreTicketStockForTickets(
-  ticketTypeIds: string[],
-  tx: {
-    ticketType: {
-      update: (args: {
-        where: { id: string };
-        data: { sold: { decrement: number } };
-      }) => Promise<unknown>;
-    };
-  } = prisma
-): Promise<void> {
-  const counts = new Map<string, number>();
-  for (const id of ticketTypeIds) {
-    counts.set(id, (counts.get(id) ?? 0) + 1);
-  }
-  for (const [ticketTypeId, n] of counts) {
-    await tx.ticketType.update({
-      where: { id: ticketTypeId },
-      data: { sold: { decrement: n } }
+/**
+ * R4 — Parasız iptal (cancelOnly) tek transaction'da:
+ *  - sipariş satırı `FOR UPDATE` ile kilitlenir (iade sahiplenmesi
+ *    `openTicketRefund` aynı kilidi alır → ikisi sıralanır);
+ *  - yalnızca VALID/USED ve silinmemiş biletler CANCELLED'a geçer (koşullu);
+ *  - hedeflerden biri bu arada iade için sahiplenildiyse / iptal edildiyse
+ *    işlem tümüyle reddedilir (kısmi iptal yok);
+ *  - stok yalnızca gerçekten geçiş yapan biletler için, bir kez geri eklenir.
+ * Dönüş: iptal edilen bilet sayısı.
+ */
+export async function cancelTicketsWithoutRefund(params: {
+  orderId: string;
+  ticketIds: string[];
+}): Promise<number> {
+  const ids = [...new Set(params.ticketIds)];
+  if (ids.length === 0) throw new RefundRejectedError('no_tickets', 'İşlenecek bilet yok');
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM orders WHERE id = ${params.orderId}::uuid FOR UPDATE`;
+    const fresh = await tx.order.findUnique({
+      where: { id: params.orderId },
+      select: { status: true, deletedAt: true }
     });
-  }
+    if (!fresh || fresh.deletedAt || fresh.status !== 'paid') {
+      throw new RefundRejectedError('order_not_paid', 'Yalnızca ödenmiş siparişler iptal edilebilir');
+    }
+    const rows = await tx.purchasedTicket.findMany({
+      where: {
+        id: { in: ids },
+        orderId: params.orderId,
+        deletedAt: null,
+        status: { in: ['VALID', 'USED'] }
+      },
+      select: { id: true, ticketTypeId: true, status: true }
+    });
+    if (rows.length !== ids.length) {
+      throw new RefundRejectedError(
+        'tickets_not_cancellable',
+        'Seçilen biletlerden biri iade sürecinde, iade edilmiş veya zaten iptal edilmiş; iptal yapılmadı'
+      );
+    }
+    const moved = await tx.purchasedTicket.updateMany({
+      where: { id: { in: ids }, deletedAt: null, status: { in: ['VALID', 'USED'] } },
+      data: { status: 'CANCELLED', deletedAt: new Date() }
+    });
+    if (moved.count !== rows.length) {
+      // Kilit altında olmamalı; yine de yarım iptal bırakma (rollback)
+      throw new RefundRejectedError('tickets_not_cancellable', 'Bilet durumu değişti; iptal yapılmadı');
+    }
+    const counts = new Map<string, number>();
+    for (const r of rows) counts.set(r.ticketTypeId, (counts.get(r.ticketTypeId) ?? 0) + 1);
+    for (const [ticketTypeId, n] of counts) {
+      await tx.ticketType.update({ where: { id: ticketTypeId }, data: { sold: { decrement: n } } });
+    }
+    const remaining = await tx.purchasedTicket.count({
+      where: { orderId: params.orderId, deletedAt: null, status: { in: ['VALID', 'USED'] } }
+    });
+    if (remaining === 0) {
+      await tx.order.update({ where: { id: params.orderId }, data: { status: 'cancelled' } });
+    }
+    return rows.length;
+  });
 }
 
 /**
@@ -141,34 +181,20 @@ export async function processOrderRefund(
 
   // ── Parasız iptal ────────────────────────────────────────────
   if (params.cancelOnly || !hasMoney || providerName === 'invitation') {
-    await prisma.$transaction(async (tx) => {
-      await tx.purchasedTicket.updateMany({
-        where: { id: { in: cancelTargets.map((t) => t.id) } },
-        data: { status: 'CANCELLED', deletedAt: new Date() }
+    try {
+      const cancelled = await cancelTicketsWithoutRefund({
+        orderId: order.id,
+        ticketIds: cancelTargets.map((t) => t.id)
       });
-      await restoreTicketStockForTickets(
-        cancelTargets.map((t) => t.ticketTypeId),
-        tx
-      );
-      const remaining = await tx.purchasedTicket.count({
-        where: {
-          orderId: order.id,
-          deletedAt: null,
-          status: { in: ['VALID', 'USED'] }
-        }
-      });
-      if (remaining === 0) {
-        await tx.order.update({
-          where: { id: order.id },
-          data: { status: 'cancelled' }
-        });
-      }
-    });
-    return {
-      ok: true,
-      message: `${cancelTargets.length} bilet iptal edildi (para iadesi yok)`,
-      mode: 'tickets_only'
-    };
+      return {
+        ok: true,
+        message: `${cancelled} bilet iptal edildi (para iadesi yok)`,
+        mode: 'tickets_only'
+      };
+    } catch (err) {
+      if (err instanceof RefundRejectedError) return { ok: false, message: err.message };
+      throw err;
+    }
   }
 
   // ── PSP iade (GÖREV 02: iade defteri) ─────────────────────────
