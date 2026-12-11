@@ -761,4 +761,83 @@ suite('iade bütünlüğü R4–R8 (gerçek PostgreSQL)', () => {
     ]);
     expect(p.status).toBe('scheduled');
   }, 30_000);
+
+  // ── R8: iade sahiplenmesi ↔ QR okutma yarışı ─────────────────────
+
+  async function scan(ticketCode: string) {
+    const { validateTicketInput } = await import('@/lib/services/ticket-validation');
+    return validateTicketInput({ ticketCode, scannerUid: `${tag}-scanner`, scannerOrganizerId: base.organizer, markUsed: true });
+  }
+
+  it('R8 aynı bilette eşzamanlı iade ve kapı okutması: tek tutarlı sonuç (giriş XOR iade)', async () => {
+    const { processOrderRefund } = await import('@/lib/services/order-refund');
+    const seen = { scan: 0, refund: 0 };
+    for (let i = 0; i < 8; i++) {
+      const fake = await useFake({
+        refund: async () => {
+          await new Promise((res) => setTimeout(res, 20));
+          return { ok: true, outcome: 'succeeded', providerRefundId: 'x' };
+        }
+      });
+      const { order, tickets } = await paidOrder(1);
+      const t0 = tickets[0];
+      const [refund, gate] = await Promise.all([
+        processOrderRefund({ orderId: order.id, ticketIds: [t0.id], actorRole: 'admin' })
+          .catch((e: Error) => ({ ok: false, message: e.message, outcome: undefined })),
+        scan(t0.ticketCode)
+      ]);
+      const t = await admin.purchasedTicket.findUniqueOrThrow({ where: { id: t0.id } });
+      const succeeded = await admin.paymentRefund.count({ where: { orderId: order.id, status: 'succeeded' } });
+      if (gate.status === 'VALID') {
+        seen.scan += 1;
+        expect(refund.ok).toBe(false);
+        expect(t.status).toBe('USED');
+        expect(t.entryCount).toBe(1);
+        expect(succeeded).toBe(0);
+        expect(fake.refundCalls).toHaveLength(0);
+      } else {
+        seen.refund += 1;
+        expect(gate.status).toBe('REFUNDED');
+        expect(refund.ok).toBe(true);
+        expect(t.status).toBe('REFUNDED');
+        expect(t.entryCount).toBe(0);
+        expect(succeeded).toBe(1);
+        expect(fake.refundCalls).toHaveLength(1);
+      }
+    }
+    expect(seen.scan + seen.refund).toBe(8);
+  }, 90_000);
+
+  it('R8 okutma önce: kullanılmış bilet iade edilmez; iade önce: okutma REFUNDED reddi', async () => {
+    const { processOrderRefund } = await import('@/lib/services/order-refund');
+    const fake = await useFake();
+    const a = await paidOrder(2);
+    expect((await scan(a.tickets[0].ticketCode)).status).toBe('VALID');
+    const r1 = await processOrderRefund({ orderId: a.order.id, ticketIds: [a.tickets[0].id], actorRole: 'admin' })
+      .catch((e: Error) => ({ ok: false, message: e.message }));
+    expect(r1.ok).toBe(false);
+    expect(fake.refundCalls).toHaveLength(0);
+    const b = await paidOrder(1);
+    expect((await processOrderRefund({ orderId: b.order.id, ticketIds: [b.tickets[0].id], actorRole: 'admin' })).ok).toBe(true);
+    expect((await scan(b.tickets[0].ticketCode)).status).toBe('REFUNDED');
+    expect((await admin.purchasedTicket.findUniqueOrThrow({ where: { id: b.tickets[0].id } })).entryCount).toBe(0);
+  }, 30_000);
+
+  it('R8 çok girişli etkinlikte okutulmuş (VALID, entryCount>0) bilet para iadesine alınmaz', async () => {
+    const { processOrderRefund } = await import('@/lib/services/order-refund');
+    const fake = await useFake();
+    await admin.event.update({ where: { id: base.event }, data: { entryPolicy: 'multiple' } });
+    try {
+      const { order, tickets } = await paidOrder(2);
+      expect((await scan(tickets[0].ticketCode)).status).toBe('VALID');
+      const t = await admin.purchasedTicket.findUniqueOrThrow({ where: { id: tickets[0].id } });
+      expect(t).toMatchObject({ status: 'VALID', entryCount: 1 });
+      const r = await processOrderRefund({ orderId: order.id, ticketIds: [tickets[0].id], actorRole: 'admin' });
+      expect(r.ok).toBe(false);
+      expect(fake.refundCalls).toHaveLength(0);
+      expect((await admin.purchasedTicket.findUniqueOrThrow({ where: { id: tickets[0].id } })).status).toBe('VALID');
+    } finally {
+      await admin.event.update({ where: { id: base.event }, data: { entryPolicy: 'single' } });
+    }
+  }, 30_000);
 });

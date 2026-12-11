@@ -577,6 +577,22 @@ export async function validateTicketInput(input: {
       where: { id: ticket.id },
       select: { status: true, entryCount: true, scannedAt: true }
     });
+    // Okutma ile eşzamanlı iade sahiplenmesi / iptal kazandı: giriş verilmez,
+    // sonuç tutarlı biçimde iade/iptal olarak bildirilir.
+    if (fresh && (fresh.status === 'REFUNDED' || fresh.status === 'CANCELLED')) {
+      await logCheckIn({
+        ticketId: ticket.id,
+        eventId: checkInEventId,
+        checkedBy: input.scannerUid,
+        result: fresh.status,
+        device: input.device,
+        ipAddress: input.ipAddress,
+        scannerId: input.scannerId
+      });
+      return fresh.status === 'REFUNDED'
+        ? { status: 'REFUNDED', message: 'Bilet iade edilmiş', ticket: summary }
+        : { status: 'CANCELLED', message: 'Bilet iptal edilmiş', ticket: summary };
+    }
     if (fresh && entryBlocked(policy, fresh.entryCount, fresh.status)) {
       await logCheckIn({
         ticketId: ticket.id,

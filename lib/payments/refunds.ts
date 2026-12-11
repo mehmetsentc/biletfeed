@@ -754,14 +754,18 @@ export async function openTicketRefund(params: {
     // sistemde iade edilmiş gibi sayılmasın).
     const { reservedMinor, totalMinor } = await reservedRefundAmount(tx, order, shares);
 
+    // Koşullu sahiplenme: okutma (validateTicketInput) da VALID koşuluyla
+    // günceller → aynı bilette iade ve okutmadan yalnızca biri kazanır. Girişte
+    // okutulmuş (entryCount > 0, çok girişli politikada VALID kalır) bilet para
+    // iadesine alınmaz.
     const claim = await tx.purchasedTicket.updateMany({
-      where: { id: { in: params.ticketIds }, orderId: order.id, status: 'VALID', deletedAt: null },
+      where: { id: { in: params.ticketIds }, orderId: order.id, status: 'VALID', deletedAt: null, entryCount: 0 },
       data: { status: 'REFUNDED' }
     });
     if (claim.count !== params.ticketIds.length) {
       throw new RefundRejectedError(
         'tickets_not_refundable',
-        'Bu biletler için başka bir iade işlemi sürüyor veya tamamlandı'
+        'Bu biletler için başka bir iade işlemi sürüyor, tamamlandı veya bilet girişte okutuldu'
       );
     }
 
