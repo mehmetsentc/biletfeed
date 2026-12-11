@@ -29,3 +29,16 @@ export function resolveLostEntryClaim(
   }
   return 'INVALID';
 }
+
+/** İptal edilmiş etkinlik / seans kapısında gösterilen ret mesajı. */
+export const EVENT_CANCELLED_MESSAGE = 'Etkinlik iptal edildi — bu bilet ile giriş yapılamaz';
+
+/**
+ * Kapı etkinliği (tekli bilette etkinliğin kendisi, kombine/seri bilette
+ * okutulan seans) iptal edildiyse giriş verilmez — mevcut bilet sahipleri dahil.
+ * Ertelenen etkinlik iptal DEĞİLDİR: durum `published` kalır, yalnız tarih
+ * değişir (bkz. recordEventScheduleChange); biletler geçerlidir.
+ */
+export function isEventEntryClosed(eventStatus: string | null | undefined): boolean {
+  return eventStatus === 'cancelled';
+}

@@ -1,6 +1,6 @@
 /**
- * Kapı girişi — iade/okutma yarışı ve kombine (gün bazlı) giriş yazımı
- * (gerçek yerel PostgreSQL).
+ * Kapı girişi — iade/okutma yarışı, kombine (gün bazlı) giriş yazımı ve
+ * iptal edilmiş etkinlik / seans kapısı (gerçek yerel PostgreSQL).
  *
  * Varsayılan `npm test`'te ATLANIR. Yalnızca yerel/izole veritabanıyla:
  *   DB_INTEGRATION_URL=… DATABASE_URL=… npm run test:integration
@@ -18,12 +18,26 @@ vi.mock('next/server', async (importOriginal) => ({
 }));
 vi.mock('@/lib/accounting/email', () => ({ queueEmail: vi.fn(async () => undefined) }));
 vi.mock('@/lib/services/notifications', () => ({ createNotification: vi.fn(async () => undefined) }));
+// Sağlayıcıya hiçbir koşulda gerçek istek gitmesin; çağrılırsa test bunu görür.
+const createCheckoutSession = vi.fn(async () => ({
+  provider: 'iyzico' as const,
+  sessionId: 'test-session',
+  checkoutUrl: 'https://example.test/pay'
+}));
+vi.mock('@/lib/payments/provider', () => ({
+  getPaymentProvider: () => ({
+    name: 'iyzico',
+    isConfigured: () => true,
+    createCheckoutSession,
+    verifyCallback: vi.fn()
+  })
+}));
 
 const url = process.env.DB_INTEGRATION_URL;
 const enabled = Boolean(url) && process.env.DATABASE_URL === url;
 const suite = enabled ? describe : describe.skip;
 
-suite('kapı girişi: iade yarışı ve kombine giriş (gerçek PostgreSQL)', () => {
+suite('kapı girişi: iade yarışı, kombine giriş ve iptal edilmiş etkinlik (gerçek PostgreSQL)', () => {
   let db: PrismaClient;
   /** Kilit beklemesini gözlemek için ayrı bağlantı havuzu */
   let probe: PrismaClient;
@@ -198,10 +212,13 @@ suite('kapı girişi: iade yarışı ve kombine giriş (gerçek PostgreSQL)', ()
     const scanP = scan();
     let settledEarly = false;
     void scanP.then(() => (settledEarly = true), () => (settledEarly = true));
-    await waitForLockWaiter();
-    expect(settledEarly).toBe(false);
-    release();
-    await txDone;
+    try {
+      await waitForLockWaiter();
+      expect(settledEarly).toBe(false);
+    } finally {
+      release();
+      await txDone;
+    }
     return scanP;
   }
 
@@ -287,4 +304,163 @@ suite('kapı girişi: iade yarışı ve kombine giriş (gerçek PostgreSQL)', ()
       }
     }
   }, 60_000);
+
+  // ── İptal edilmiş etkinlik ───────────────────────────────────────────────
+
+  async function scanCode(code: string, extra: Record<string, unknown> = {}) {
+    const { validateTicketInput } = await import('./ticket-validation');
+    return validateTicketInput({ ticketCode: code, scannerUid, scannerOrganizerId: orgId, markUsed: true, ...extra });
+  }
+
+  async function expectUntouched(ticketId: string) {
+    const fresh = await db.purchasedTicket.findUniqueOrThrow({ where: { id: ticketId } });
+    expect(fresh.status).toBe('VALID');
+    expect(fresh.entryCount).toBe(0);
+    expect(fresh.scannedAt).toBeNull();
+    expect(fresh.deletedAt).toBeNull();
+    expect(await validCheckIns(ticketId)).toBe(0);
+  }
+
+  it('iptal edilmiş etkinlik: QR ve manuel bilet kodu reddedilir (kontrol ve giriş), bilet satırı değişmez', async () => {
+    const { EVENT_CANCELLED_MESSAGE } = await import('@/lib/tickets/entry-gate');
+    const { updateOrganizerEventStatus } = await import('./organizer-events');
+    const ev = await mkEvent();
+    const tt = await mkTicketType(ev.id, 'Genel');
+    const a = await mkTicket(ev.id, tt.id);
+    const b = await mkTicket(ev.id, tt.id);
+    // Gerçek organizatör iptal akışı
+    await updateOrganizerEventStatus(orgId, ev.id, 'cancelled', null);
+
+    for (const r of [
+      await scanQr(a),
+      await scanQr(a, { markUsed: false }),
+      await scanCode(b.ticketCode),
+      await scanCode(b.ticketCode, { markUsed: false })
+    ]) {
+      expect(r.status).toBe('CANCELLED');
+      expect(r.message).toBe(EVENT_CANCELLED_MESSAGE);
+    }
+    await expectUntouched(a.id);
+    await expectUntouched(b.id);
+    expect(await db.ticketCheckIn.count({ where: { ticketId: a.id, result: 'CANCELLED' } })).toBe(2);
+  }, 30_000);
+
+  it('ertelenen etkinlik iptal değildir: QR ve manuel kod ile giriş verilir', async () => {
+    const { recordEventScheduleChange } = await import('./organizer-events');
+    const ev = await mkEvent();
+    const tt = await mkTicketType(ev.id, 'Genel');
+    const a = await mkTicket(ev.id, tt.id);
+    const b = await mkTicket(ev.id, tt.id);
+    const later = { startDate: new Date(ev.startDate.getTime() + 14 * 864e5), endDate: new Date(ev.endDate.getTime() + 14 * 864e5) };
+    const after = await db.event.update({ where: { id: ev.id }, data: later });
+    await recordEventScheduleChange({ eventId: ev.id, actorUserId: null, before: ev, after, dateChanged: true });
+    expect(after.status).toBe('published');
+
+    expect((await scanQr(a)).status).toBe('VALID');
+    expect((await scanCode(b.ticketCode)).status).toBe('VALID');
+    expect((await db.purchasedTicket.findUniqueOrThrow({ where: { id: a.id } })).status).toBe('USED');
+  }, 30_000);
+
+  it('kombine bilet: iptal edilen seans yalnız o seansta reddedilir, diğer seans geçerli', async () => {
+    const { s1, s2, comboTypeId } = await mkComboSeries();
+    const t = await mkTicket(s1.id, comboTypeId);
+    await db.event.update({ where: { id: s2.id }, data: { status: 'cancelled' } });
+
+    expect((await scanQr(t, { gateEventId: s2.id })).status).toBe('CANCELLED');
+    expect((await scanCode(t.ticketCode, { gateEventId: s2.id })).status).toBe('CANCELLED');
+    expect((await scanQr(t, { gateEventId: s1.id })).status).toBe('VALID');
+    const fresh = await db.purchasedTicket.findUniqueOrThrow({ where: { id: t.id } });
+    expect(fresh.status).toBe('VALID');
+    expect(fresh.entryCount).toBe(1);
+    expect(await db.ticketCheckIn.count({ where: { ticketId: t.id, eventId: s2.id, result: 'VALID' } })).toBe(0);
+
+    // Biletin bağlı olduğu ilk seans iptal, ikinci seans açık
+    const other = await mkComboSeries();
+    const u = await mkTicket(other.s1.id, other.comboTypeId);
+    await db.event.update({ where: { id: other.s1.id }, data: { status: 'cancelled' } });
+    expect((await scanQr(u, { gateEventId: other.s1.id })).status).toBe('CANCELLED');
+    expect((await scanQr(u)).status).toBe('CANCELLED');
+    expect((await scanQr(u, { gateEventId: other.s2.id })).status).toBe('VALID');
+  }, 30_000);
+
+  it('kombine bilet: seri organizatör tarafından iptal edilince tüm seanslarda reddedilir', async () => {
+    const { updateOrganizerEventStatus } = await import('./organizer-events');
+    const { s1, s2, comboTypeId } = await mkComboSeries();
+    const t = await mkTicket(s1.id, comboTypeId);
+    await updateOrganizerEventStatus(orgId, s1.id, 'cancelled', null);
+    expect((await scanQr(t, { gateEventId: s1.id })).status).toBe('CANCELLED');
+    expect((await scanQr(t, { gateEventId: s2.id })).status).toBe('CANCELLED');
+    await expectUntouched(t.id);
+  }, 30_000);
+
+  it('iptal ile okutma eşzamanlı: okutma iptal commit\'ini bekler ve commit sonrası reddedilir (tekli)', async () => {
+    const { EVENT_CANCELLED_MESSAGE } = await import('@/lib/tickets/entry-gate');
+    const ev = await mkEvent();
+    const tt = await mkTicketType(ev.id, 'Genel');
+    const t = await mkTicket(ev.id, tt.id);
+    const r = await scanDuringUncommitted(
+      (tx) => tx.event.update({ where: { id: ev.id }, data: { status: 'cancelled' } }),
+      () => scanQr(t)
+    );
+    expect(r.status).toBe('CANCELLED');
+    expect(r.message).toBe(EVENT_CANCELLED_MESSAGE);
+    await expectUntouched(t.id);
+  }, 30_000);
+
+  it('iptal ile okutma eşzamanlı: kombine seans iptali commit sonrası okutmayı reddeder', async () => {
+    const { s1, s2, comboTypeId } = await mkComboSeries();
+    const t = await mkTicket(s1.id, comboTypeId);
+    const r = await scanDuringUncommitted(
+      (tx) => tx.event.update({ where: { id: s2.id }, data: { status: 'cancelled' } }),
+      () => scanQr(t, { gateEventId: s2.id })
+    );
+    expect(r.status).toBe('CANCELLED');
+    const fresh = await db.purchasedTicket.findUniqueOrThrow({ where: { id: t.id } });
+    expect(fresh.status).toBe('VALID');
+    expect(fresh.entryCount).toBe(0);
+    expect(await validCheckIns(t.id)).toBe(0);
+  }, 30_000);
+
+  it('iptal edilmiş etkinliğe yeni satın alma: createCheckout ve createCartCheckout reddeder, kayıt yazılmaz', async () => {
+    vi.stubEnv('PAYMENT_PROVIDER', 'iyzico');
+    vi.stubEnv('PAID_CHECKOUT_ENABLED', '');
+    try {
+      const { createCheckout } = await import('./orders');
+      const { createCartCheckout } = await import('./cart-checkout');
+      const { PaidCheckoutDisabledError } = await import('@/lib/payments/sales-lock');
+      const ev = await mkEvent();
+      const tt = await mkTicketType(ev.id, 'Genel');
+      const buyerUid = `${tag}-buyer`;
+      const base = {
+        firebaseUid: buyerUid,
+        attendeeName: 'Alıcı',
+        attendeeEmail: `${tag}-buyer@example.test`,
+        attendeePhone: '5550000000',
+        billing: {
+          isCorporate: false,
+          companyName: undefined,
+          taxNumber: undefined,
+          taxOffice: undefined,
+          billingAddress: 'Test Mah. 1, Kadıköy / İstanbul'
+        }
+      };
+      const single = () => createCheckout({ ...base, eventSlug: ev.slug, quantity: 1, ticketTypeId: tt.id });
+      const cart = () =>
+        createCartCheckout({ ...base, items: [{ eventSlug: ev.slug, quantity: 1, ticketTypeId: tt.id }] });
+
+      // Kontrol: yayında etkinlik etkinlik yüklemesini geçer ve yalnız satış kilidinde durur
+      await expect(single()).rejects.toBeInstanceOf(PaidCheckoutDisabledError);
+      await expect(cart()).rejects.toBeInstanceOf(PaidCheckoutDisabledError);
+
+      await db.event.update({ where: { id: ev.id }, data: { status: 'cancelled' } });
+      const ordersBefore = await db.order.count({ where: { eventId: ev.id } });
+      await expect(single()).rejects.toThrow('Etkinlik bulunamadı');
+      await expect(cart()).rejects.toThrow('Etkinlik bulunamadı');
+      expect(await db.order.count({ where: { eventId: ev.id } })).toBe(ordersBefore);
+      expect(createCheckoutSession).not.toHaveBeenCalled();
+      expect((await db.ticketType.findUniqueOrThrow({ where: { id: tt.id } })).sold).toBe(10);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  }, 30_000);
 });
