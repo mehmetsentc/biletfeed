@@ -494,4 +494,101 @@ suite('iade bütünlüğü R4–R8 (gerçek PostgreSQL)', () => {
     ).rejects.toMatchObject({ code: 'invalid_transition' });
     expect((await admin.bankRefundRequest.findUniqueOrThrow({ where: { id: r.bankRefundRequestId! } })).status).toBe('pending');
   }, 30_000);
+
+  // ── R5: fiyat ağırlıklı iade tutarı (kuruş, en büyük kalan) ─────
+
+  /** Çok satırlı / indirimli sipariş öde; biletleri deterministik sırada döndür */
+  async function paidCustom(params: Parameters<typeof pendingOrder>[0]) {
+    const order = await pendingOrder(params);
+    await pay(order.id, `${tag}-c${++seq}`);
+    const tickets = await admin.purchasedTicket.findMany({
+      where: { orderId: order.id },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
+    });
+    return { order, tickets };
+  }
+
+  const refundOne = async (orderId: string, ticketIds: string[]) => {
+    const { processOrderRefund } = await import('@/lib/services/order-refund');
+    return processOrderRefund({ orderId, ticketIds, actorRole: 'admin' });
+  };
+
+  it('R5 farklı fiyatlı bilet türleri: her bilet kendi ödenen tutarıyla iade edilir', async () => {
+    const fake = await useFake();
+    const vip = await ticketType(300);
+    const gen = await ticketType(100);
+    const { order, tickets } = await paidCustom({
+      lines: [{ ticketTypeId: vip.id, quantity: 1, unitPrice: 300 }, { ticketTypeId: gen.id, quantity: 2, unitPrice: 100 }]
+    });
+    const g = tickets.filter((t) => t.ticketTypeId === gen.id);
+    const v = tickets.find((t) => t.ticketTypeId === vip.id)!;
+    expect((await refundOne(order.id, [g[0].id])).ok).toBe(true);
+    expect((await refundOne(order.id, [v.id])).ok).toBe(true);
+    expect((await refundOne(order.id, [g[1].id])).ok).toBe(true);
+    expect(fake.refundCalls.map((c) => c.amount)).toEqual([100, 300, 100]); // eski hesap: 166,67 × 3
+    expect((await admin.order.findUniqueOrThrow({ where: { id: order.id } })).status).toBe('refunded');
+  }, 30_000);
+
+  it('R5 sabit kupon: indirim biletlere orantılı dağıtılır (300+100, 50 TL kupon → 262,50 / 87,50)', async () => {
+    const fake = await useFake();
+    const vip = await ticketType(300);
+    const gen = await ticketType(100);
+    const { order, tickets } = await paidCustom({
+      lines: [{ ticketTypeId: vip.id, quantity: 1, unitPrice: 300 }, { ticketTypeId: gen.id, quantity: 1, unitPrice: 100 }],
+      discount: 50
+    });
+    expect(order.total).toBe(350);
+    const g = tickets.find((t) => t.ticketTypeId === gen.id)!;
+    const v = tickets.find((t) => t.ticketTypeId === vip.id)!;
+    expect((await refundOne(order.id, [g.id])).ok).toBe(true);
+    expect((await refundOne(order.id, [v.id])).ok).toBe(true);
+    expect(fake.refundCalls.map((c) => c.amount)).toEqual([87.5, 262.5]);
+  }, 30_000);
+
+  it('R5 yüzde indirim (birim fiyata gömülü): 3 × 84,99 → her bilet 84,99', async () => {
+    const fake = await useFake();
+    const tt = await ticketType(99.99);
+    const { order, tickets } = await paidCustom({ lines: [{ ticketTypeId: tt.id, quantity: 3, unitPrice: 84.99 }] });
+    expect((await refundOne(order.id, [tickets[0].id])).ok).toBe(true);
+    expect(fake.refundCalls[0].amount).toBe(84.99);
+  }, 30_000);
+
+  it('R5 BOGO (3 bilet, 2 ücretli × 100 TL): kısmi iadeler 66,67 + 66,67 + 66,66 = 200 TL', async () => {
+    const fake = await useFake();
+    const tt = await ticketType(100);
+    const { order, tickets } = await paidCustom({
+      lines: [{ ticketTypeId: tt.id, quantity: 3, unitPrice: 66.67 }], subtotal: 200, total: 200
+    });
+    for (const t of tickets) expect((await refundOne(order.id, [t.id])).ok).toBe(true);
+    expect(fake.refundCalls.map((c) => c.amount)).toEqual([66.67, 66.67, 66.66]);
+    const sum = await admin.paymentRefund.aggregate({ where: { orderId: order.id, status: 'succeeded' }, _sum: { amountMinor: true } });
+    expect(sum._sum?.amountMinor).toBe(20000);
+  }, 30_000);
+
+  it('R5 yuvarlama + önceki kısmi iade: 100 TL / 3 bilet → 33,34 + 33,33 + 33,33, toplam tahsilatı aşmaz', async () => {
+    const fake = await useFake();
+    const tt = await ticketType(33.33);
+    const { order, tickets } = await paidCustom({
+      lines: [{ ticketTypeId: tt.id, quantity: 3, unitPrice: 33.33 }], subtotal: 100, total: 100
+    });
+    expect((await refundOne(order.id, [tickets[0].id])).ok).toBe(true);
+    expect((await refundOne(order.id, [tickets[1].id, tickets[2].id])).ok).toBe(true);
+    expect(fake.refundCalls.map((c) => c.amount)).toEqual([33.34, 66.66]);
+    const sum = await admin.paymentRefund.aggregate({ where: { orderId: order.id, status: 'succeeded' }, _sum: { amountMinor: true } });
+    expect(sum._sum?.amountMinor).toBe(10000);
+  }, 30_000);
+
+  it('R5 güvenilir kırılımı olmayan eski sipariş: tahmin yok, manual_review, PSP çağrılmaz, bilet değişmez', async () => {
+    const fake = await useFake();
+    const tt = await ticketType(100);
+    const { order, tickets } = await paidCustom({ lines: [{ ticketTypeId: tt.id, quantity: 2, unitPrice: 100 }] });
+    // Defter öncesi sipariş: satır kırılımı yok
+    await admin.orderItem.deleteMany({ where: { orderId: order.id } });
+    const r = await refundOne(order.id, [tickets[0].id]);
+    expect(r).toMatchObject({ ok: false, outcome: 'manual_review' });
+    expect(fake.refundCalls).toHaveLength(0);
+    expect(await admin.paymentRefund.count({ where: { orderId: order.id } })).toBe(0);
+    expect(await admin.purchasedTicket.count({ where: { orderId: order.id, status: 'VALID' } })).toBe(2);
+    expect(await admin.accountingAuditLog.count({ where: { entityId: order.id, action: 'refund.manual_review_required' } })).toBe(1);
+  }, 30_000);
 });

@@ -37,6 +37,7 @@ import type {
 import { PaymentNotConfiguredError } from '@/lib/payments/types';
 import { LiveOperationBlockedError } from '@/lib/runtime/deployment-env';
 import { minorToNumber, sumMinor, toMinor, toMinorStrict } from '@/lib/payments/money';
+import { allocateTicketShares } from '@/lib/payments/refund-allocation';
 import {
   isCaptureRefundEnabled,
   isIyzicoRefundV2Enabled,
@@ -102,10 +103,13 @@ export function __setRefundTimeoutForTests(ms: number | null): void {
 
 export class RefundRejectedError extends Error {
   readonly code: string;
-  constructor(code: string, message: string) {
+  /** Otomatik iade yapılmadı; kayıt manuel inceleme gerektiriyor (R5/R6) */
+  readonly manualReview: boolean;
+  constructor(code: string, message: string, opts: { manualReview?: boolean } = {}) {
     super(message);
     this.name = 'RefundRejectedError';
     this.code = code;
+    this.manualReview = opts.manualReview === true;
   }
 }
 
@@ -153,12 +157,15 @@ const RESERVING_REFUND_WHERE: Prisma.PaymentRefundWhereInput = {
 
 /**
  * Siparişin daha önce iade edilmiş / iadesi ayrılmış tutarı (kuruş).
- * Eski sistemde (defter öncesi) REFUNDED yapılmış biletler bilet payı üzerinden
- * sayılır — muhafazakârdır (iade edilebilir tutarı fazla değil, az gösterir).
+ * Eski sistemde (defter öncesi) REFUNDED yapılmış biletler, verilirse bilet
+ * başına gerçek ödenen pay (R5 `shares`) üzerinden, verilmezse yukarı
+ * yuvarlanmış eşit pay üzerinden sayılır — muhafazakârdır (iade edilebilir
+ * tutarı fazla değil, az gösterir).
  */
 export async function reservedRefundAmount(
   tx: Tx,
-  order: { id: string; total: number }
+  order: { id: string; total: number },
+  shares?: Map<string, number>
 ): Promise<{ reservedMinor: number; perTicketMinor: number; issued: number; totalMinor: number }> {
   const [ledger, tickets] = await Promise.all([
     tx.paymentRefund.findMany({
@@ -175,13 +182,9 @@ export async function reservedRefundAmount(
   // Yukarı yuvarlanmış pay: eski iadeleri fazla sayar (muhafazakâr)
   const perTicketMinor = issued > 0 ? Math.ceil(totalMinor / issued) : 0;
   const ledgerTicketIds = new Set(ledger.flatMap((r) => r.ticketIds));
-  const legacyRefunded = tickets.filter(
-    (t) => t.status === 'REFUNDED' && !ledgerTicketIds.has(t.id)
-  ).length;
-  const reservedMinor = Math.min(
-    totalMinor,
-    sumMinor(ledger.map((r) => r.amountMinor)) + legacyRefunded * perTicketMinor
-  );
+  const legacy = tickets.filter((t) => t.status === 'REFUNDED' && !ledgerTicketIds.has(t.id));
+  const legacyMinor = sumMinor(legacy.map((t) => shares?.get(t.id) ?? perTicketMinor));
+  const reservedMinor = Math.min(totalMinor, sumMinor(ledger.map((r) => r.amountMinor)) + legacyMinor);
   return { reservedMinor, perTicketMinor, issued, totalMinor };
 }
 
@@ -673,7 +676,17 @@ export async function openTicketRefund(params: {
     await lockOrder(tx, params.orderId);
     const order = await tx.order.findUnique({
       where: { id: params.orderId },
-      select: { id: true, status: true, total: true, paymentProvider: true, paymentId: true }
+      select: {
+        id: true,
+        status: true,
+        total: true,
+        subtotal: true,
+        discount: true,
+        paymentProvider: true,
+        paymentId: true,
+        cartGroupId: true,
+        items: { select: { ticketTypeId: true, quantity: true, unitPrice: true } }
+      }
     });
     if (!order) throw new RefundRejectedError('order_not_found', 'Sipariş bulunamadı');
     if (order.status !== 'paid') {
@@ -701,9 +714,37 @@ export async function openTicketRefund(params: {
     const capture = await findOrderCapture(tx, order);
     if (capture) await lockCapture(tx, capture.id);
 
+    // R5 — bilet başına gerçekten ödenen pay (satır fiyatı + kupon/BOGO,
+    // en büyük kalan yöntemi). Güvenilir kırılım yoksa tahmin yapılmaz.
+    const allTickets = await tx.purchasedTicket.findMany({
+      where: { orderId: order.id },
+      select: { id: true, ticketTypeId: true },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }]
+    });
+    const lineMinor = order.items.map((i) => ({
+      ticketTypeId: i.ticketTypeId,
+      quantity: i.quantity,
+      unitPriceMinor: toMinor(i.unitPrice) ?? -1
+    }));
+    const shareResult = allocateTicketShares({
+      totalMinor: toMinorStrict(order.total),
+      subtotalMinor: toMinor(order.subtotal) ?? -1,
+      discountMinor: toMinor(order.discount) ?? -1,
+      lines: lineMinor,
+      tickets: allTickets
+    });
+    if (!shareResult.ok) {
+      throw new RefundRejectedError(
+        'manual_review_required',
+        `Siparişin bilet bazlı ödeme kırılımı güvenilir değil (${shareResult.reason}); iade tutarı tahmin edilmedi. Manuel inceleme gerekli.`,
+        { manualReview: true }
+      );
+    }
+    const shares = shareResult.shares;
+
     // Tutar, sahiplenmeden ÖNCE hesaplanır (yeni sahiplenilen biletler eski
     // sistemde iade edilmiş gibi sayılmasın).
-    const { reservedMinor, perTicketMinor, totalMinor } = await reservedRefundAmount(tx, order);
+    const { reservedMinor, totalMinor } = await reservedRefundAmount(tx, order, shares);
 
     const claim = await tx.purchasedTicket.updateMany({
       where: { id: { in: params.ticketIds }, orderId: order.id, status: 'VALID', deletedAt: null },
@@ -724,10 +765,11 @@ export async function openTicketRefund(params: {
     const remainingActive = await tx.purchasedTicket.count({
       where: { orderId: order.id, deletedAt: null, status: { in: ['VALID', 'USED'] } }
     });
+    const selectedMinor = sumMinor(params.ticketIds.map((id) => shares.get(id) ?? 0));
+    // Son aktif biletler iade ediliyorsa kalan tahsilatın tamamı; aksi hâlde
+    // seçilen biletlerin gerçek payları (kalan tahsilatla sınırlı)
     const amountMinor =
-      remainingActive === 0
-        ? refundableMinor
-        : Math.min(refundableMinor, perTicketMinor * params.ticketIds.length);
+      remainingActive === 0 ? refundableMinor : Math.min(refundableMinor, selectedMinor);
     if (!(amountMinor > 0)) {
       throw new RefundRejectedError('nothing_refundable', 'İade edilebilir tutar kalmadı');
     }

@@ -284,7 +284,26 @@ export async function processOrderRefund(
       requestedByRole: params.actorRole ?? 'admin'
     });
   } catch (err) {
-    if (err instanceof RefundRejectedError) return { ok: false, message: err.message };
+    if (err instanceof RefundRejectedError) {
+      if (err.manualReview) {
+        // Para hareketi yok, bilet sahiplenilmedi; inceleme izi bırakılır
+        try {
+          const { logAccountingAudit } = await import('@/lib/accounting/audit');
+          await logAccountingAudit({
+            action: 'refund.manual_review_required',
+            entityType: 'order',
+            entityId: order.id,
+            actorId: params.actorId ?? null,
+            actorRole: params.actorRole ?? 'admin',
+            after: { code: err.code, message: err.message, ticketIds: claimIds }
+          });
+        } catch (auditErr) {
+          console.error('[refund] manual review audit', order.id, auditErr);
+        }
+        return { ok: false, message: err.message, outcome: 'manual_review' };
+      }
+      return { ok: false, message: err.message };
+    }
     throw err;
   }
 
