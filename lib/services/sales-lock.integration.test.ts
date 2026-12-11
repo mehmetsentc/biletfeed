@@ -129,6 +129,18 @@ suite('ücretli satış kilidi (gerçek PostgreSQL)', () => {
     await admin?.$disconnect();
   });
 
+  /**
+   * Kilit açık: iyzico yerelde yalnız sandbox adresi + `sandbox-` önekli
+   * anahtarla kabul edilir (sağlayıcı modülü taklit; gerçek istek gitmez).
+   */
+  function lockOpen() {
+    vi.stubEnv('PAYMENT_PROVIDER', 'iyzico');
+    vi.stubEnv('PAID_CHECKOUT_ENABLED', 'true');
+    vi.stubEnv('IYZICO_BASE_URL', 'https://sandbox-api.iyzipay.com');
+    vi.stubEnv('IYZICO_API_KEY', 'sandbox-test-key');
+    vi.stubEnv('IYZICO_SECRET_KEY', 'sandbox-test-secret');
+  }
+
   function lockClosed() {
     vi.stubEnv('PAYMENT_PROVIDER', 'iyzico');
     vi.stubEnv('PAID_CHECKOUT_ENABLED', '');
@@ -198,8 +210,7 @@ suite('ücretli satış kilidi (gerçek PostgreSQL)', () => {
   }, 30_000);
 
   it('kilit açık (PAID_CHECKOUT_ENABLED=true): ücretli ödeme sağlayıcıya ulaşır', async () => {
-    vi.stubEnv('PAYMENT_PROVIDER', 'iyzico');
-    vi.stubEnv('PAID_CHECKOUT_ENABLED', 'true');
+    lockOpen();
     const { createCheckout } = await import('./orders');
     const result = await createCheckout({
       firebaseUid: ids.uid,
@@ -239,8 +250,7 @@ suite('ücretli satış kilidi (gerçek PostgreSQL)', () => {
 
   it('kilit kapalı: kilit öncesi açılmış bekleyen sipariş tekrar denemede yeniden kullanılmaz', async () => {
     // Kilit açıkken bekleyen sipariş oluşur (önceki testte de bir tane var).
-    vi.stubEnv('PAYMENT_PROVIDER', 'iyzico');
-    vi.stubEnv('PAID_CHECKOUT_ENABLED', 'true');
+    lockOpen();
     const { createCheckout } = await import('./orders');
     const input = {
       firebaseUid: ids.uid,

@@ -108,6 +108,15 @@ suite('ücretli ödeme başlangıç korumaları (gerçek PostgreSQL)', () => {
     vi.stubEnv('PAID_CHECKOUT_ENABLED', '');
   }
 
+  /** Kilit açık iyzico; yerelde sandbox adresi + sandbox- önekli sahte anahtar. */
+  function iyzicoOpen() {
+    vi.stubEnv('PAYMENT_PROVIDER', 'iyzico');
+    vi.stubEnv('PAID_CHECKOUT_ENABLED', 'true');
+    vi.stubEnv('IYZICO_BASE_URL', 'https://sandbox-api.iyzipay.com');
+    vi.stubEnv('IYZICO_API_KEY', 'sandbox-test-key');
+    vi.stubEnv('IYZICO_SECRET_KEY', 'sandbox-test-secret');
+  }
+
   beforeAll(async () => {
     if (/neon\.tech|biletfeed\.com/i.test(url!)) throw new Error('Yalnızca yerel veritabanı');
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -275,5 +284,40 @@ suite('ücretli ödeme başlangıç korumaları (gerçek PostgreSQL)', () => {
     } finally {
       await admin.organizer.update({ where: { id: readyOrg }, data: { status: 'approved' } });
     }
+  }, 30_000);
+  // --- B. Sağlayıcı yapılandırması yazımdan önce (R13) -------------------
+
+  it('B: sağlayıcı yapılandırılmamış → tekli ve sepet ödemesinde sipariş satırı oluşmaz', async () => {
+    iyzicoOpen();
+    providerState.configured = false;
+    const { createCheckout } = await import('./orders');
+    const { createCartCheckout } = await import('./cart-checkout');
+    const { PaymentProviderUnavailableError } = await import('@/lib/payments/checkout-provider-guard');
+    const before = await counts();
+    await expect(createCheckout(single(ev.ready))).rejects.toBeInstanceOf(PaymentProviderUnavailableError);
+    await expect(createCartCheckout(cart([ev.ready]))).rejects.toBeInstanceOf(PaymentProviderUnavailableError);
+    expect(await counts()).toEqual(before);
+    expect(createCheckoutSession).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('B: canlı (sandbox olmayan) iyzico adresi yerelde yazımdan önce reddedilir', async () => {
+    iyzicoOpen();
+    vi.stubEnv('IYZICO_BASE_URL', 'https://api.iyzipay.com');
+    const { createCheckout } = await import('./orders');
+    const { PaymentProviderUnavailableError } = await import('@/lib/payments/checkout-provider-guard');
+    const before = await counts();
+    await expect(createCheckout(single(ev.ready))).rejects.toBeInstanceOf(PaymentProviderUnavailableError);
+    expect(await counts()).toEqual(before);
+  }, 30_000);
+
+  it('B: Tosla ile yeni ücretli ödeme (kilit açık olsa da) kayıt yazılmadan reddedilir', async () => {
+    vi.stubEnv('PAYMENT_PROVIDER', 'tosla');
+    vi.stubEnv('PAID_CHECKOUT_ENABLED', 'true');
+    const { createCheckout } = await import('./orders');
+    const { PaymentProviderUnavailableError } = await import('@/lib/payments/checkout-provider-guard');
+    const before = await counts();
+    await expect(createCheckout(single(ev.ready))).rejects.toBeInstanceOf(PaymentProviderUnavailableError);
+    expect(await counts()).toEqual(before);
+    expect(createCheckoutSession).not.toHaveBeenCalled();
   }, 30_000);
 });
