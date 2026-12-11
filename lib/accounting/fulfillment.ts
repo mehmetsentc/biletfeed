@@ -9,6 +9,43 @@ import { deferRevenueRecognition } from '@/lib/accounting/revenue';
 import { sendInvoiceEmail } from '@/lib/accounting/email';
 import { getEInvoiceConfig } from '@/lib/accounting/einvoice/config';
 import { submitInvoiceToGib } from '@/lib/accounting/einvoice/submit';
+import {
+  EMPTY_ORDER_BILLING_SNAPSHOT,
+  parseOrderBillingSnapshot
+} from '@/lib/services/user-billing';
+
+type InvoiceBillingSource = {
+  isCorporate: boolean;
+  companyName: string | null;
+  taxOffice: string | null;
+  taxNumber: string | null;
+  billingAddress: string | null;
+};
+
+/**
+ * Faturada kullanılacak alıcı fatura bilgisi. Sırası: sipariş snapshot'ı →
+ * (yalnız snapshot'ı NULL/okunamayan legacy sipariş) kullanıcı fatura profili → boş.
+ * Fatura/iade faturası üreten başka bir yer bu sırayı izlemelidir.
+ */
+export function resolveOrderInvoiceBilling(order: {
+  billingSnapshot: unknown;
+  user: { billingProfile: InvoiceBillingSource | null };
+}): InvoiceBillingSource & { source: 'snapshot' | 'profile' | 'none' } {
+  const snapshot = parseOrderBillingSnapshot(order.billingSnapshot);
+  if (snapshot) return { ...snapshot, source: 'snapshot' };
+  const profile = order.user.billingProfile;
+  if (profile) {
+    return {
+      isCorporate: profile.isCorporate,
+      companyName: profile.companyName,
+      taxOffice: profile.taxOffice,
+      taxNumber: profile.taxNumber,
+      billingAddress: profile.billingAddress,
+      source: 'profile'
+    };
+  }
+  return { ...EMPTY_ORDER_BILLING_SNAPSHOT, source: 'none' };
+}
 
 /**
  * Ödeme tamamlandıktan sonra muhasebe işlemlerini çalıştırır.
@@ -33,18 +70,20 @@ export async function processOrderAccounting(orderId: string): Promise<void> {
   });
   if (alreadyInvoiced) return;
 
-  const profile = order.user.billingProfile;
+  // Önce siparişin kendi fatura snapshot'ı (checkout'ta alıcının girdiği veri);
+  // kullanıcı profili yalnız snapshot'ı olmayan legacy siparişler için yedektir.
+  const billing = resolveOrderInvoiceBilling(order);
   const isCorporate =
-    profile?.isCorporate === true &&
-    (profile.taxNumber ?? '').replace(/\D/g, '').length === 10;
+    billing.isCorporate === true &&
+    (billing.taxNumber ?? '').replace(/\D/g, '').length === 10;
 
   const buyerName = isCorporate
-    ? profile?.companyName?.trim() ||
+    ? billing.companyName?.trim() ||
       order.attendeeName?.trim() ||
       order.user.displayName?.trim() ||
       'Kurumsal Müşteri'
     : order.attendeeName?.trim() ||
-      profile?.companyName?.trim() ||
+      billing.companyName?.trim() ||
       order.user.displayName?.trim() ||
       'Bireysel Müşteri';
 
@@ -53,11 +92,9 @@ export async function processOrderAccounting(orderId: string): Promise<void> {
     orderId: order.id,
     userId: order.userId,
     buyerName,
-    buyerTaxNumber: isCorporate ? profile?.taxNumber : null,
-    buyerTaxOffice: isCorporate ? profile?.taxOffice : null,
-    buyerAddress: isCorporate
-      ? profile?.billingAddress
-      : (profile?.billingAddress ?? null),
+    buyerTaxNumber: isCorporate ? billing.taxNumber : null,
+    buyerTaxOffice: isCorporate ? billing.taxOffice : null,
+    buyerAddress: billing.billingAddress ?? null,
     totalGross: order.total,
     currency: 'TRY',
     lines: order.items.map((item) => ({
