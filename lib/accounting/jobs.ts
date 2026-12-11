@@ -125,11 +125,13 @@ function deps(): AccountingJobDeps {
 export async function enqueueSaleAccounting(
   db: Db,
   orderIds: string[],
-  source = 'fulfillment'
+  source = 'fulfillment',
+  /** İlk çalıştırma zamanı (cron kendi `now`unu verir); varsayılan şimdi */
+  at: Date = new Date()
 ): Promise<void> {
   const ids = [...new Set(orderIds)].filter(Boolean);
   if (ids.length === 0) return;
-  const now = new Date();
+  const now = at;
   await db.accountingJob.createMany({
     data: ids.map((orderId) => ({
       dedupeKey: saleJobKey(orderId),
@@ -146,7 +148,8 @@ export async function enqueueSaleAccounting(
 export async function enqueueRefundAccounting(
   db: Db,
   refund: { id: string; orderId: string },
-  source = 'refund'
+  source = 'refund',
+  at: Date = new Date()
 ): Promise<void> {
   await db.accountingJob.createMany({
     data: [
@@ -156,7 +159,7 @@ export async function enqueueRefundAccounting(
         orderId: refund.orderId,
         refundId: refund.id,
         source,
-        nextAttemptAt: new Date()
+        nextAttemptAt: at
       }
     ],
     skipDuplicates: true
@@ -609,12 +612,15 @@ export async function runAccountingSweep(params: {
   now?: Date;
   limit?: number;
   lookbackDays?: number;
+  /** Yalnızca bu siparişler (hedefli yeniden çalıştırma / testler); verilmezse tümü */
+  orderIds?: string[];
 } = {}): Promise<AccountingSweepResult> {
   await ensureDbConnection();
   const now = params.now ?? new Date();
   const limit = Math.max(1, Math.min(params.limit ?? 25, 100));
   const lookbackDays = params.lookbackDays ?? 3;
   const since = new Date(now.getTime() - lookbackDays * 24 * 60 * 60 * 1000);
+  const scope = params.orderIds ? { in: params.orderIds } : undefined;
 
   const missingSaleRecords: Prisma.OrderWhereInput = {
     OR: [
@@ -625,6 +631,7 @@ export async function runAccountingSweep(params: {
     ]
   };
   const baseSale: Prisma.OrderWhereInput = {
+    ...(scope ? { id: scope } : {}),
     status: 'paid',
     deletedAt: null,
     paymentProvider: { notIn: NON_INVOICED_PROVIDERS },
@@ -638,10 +645,11 @@ export async function runAccountingSweep(params: {
     orderBy: { paidAt: 'asc' },
     take: limit
   });
-  await enqueueSaleAccounting(prisma, saleGaps.map((o) => o.id), 'sweep');
+  await enqueueSaleAccounting(prisma, saleGaps.map((o) => o.id), 'sweep', now);
 
   const olderPaidWithoutInvoice = await prisma.order.count({
     where: {
+      ...(scope ? { id: scope } : {}),
       status: 'paid',
       deletedAt: null,
       paymentProvider: { notIn: NON_INVOICED_PROVIDERS },
@@ -653,6 +661,7 @@ export async function runAccountingSweep(params: {
 
   const refundGaps = await prisma.paymentRefund.findMany({
     where: {
+      ...(scope ? { orderId: scope } : {}),
       createdAt: { gte: since },
       ticketIds: { isEmpty: false },
       OR: [{ status: 'succeeded' }, { status: 'failed', errorCode: BANK_FALLBACK_CODE }],
@@ -665,11 +674,12 @@ export async function runAccountingSweep(params: {
     orderBy: { createdAt: 'asc' },
     take: limit
   });
-  for (const r of refundGaps) await enqueueRefundAccounting(prisma, r, 'sweep');
+  for (const r of refundGaps) await enqueueRefundAccounting(prisma, r, 'sweep', now);
 
   const staleBefore = new Date(now.getTime() - ACCOUNTING_JOB_STALE_MS);
   const due = await prisma.accountingJob.findMany({
     where: {
+      ...(scope ? { orderId: scope } : {}),
       OR: [
         { status: { in: ['pending', 'failed'] }, nextAttemptAt: { lte: now } },
         { status: 'processing', lockedAt: { lt: staleBefore } }
