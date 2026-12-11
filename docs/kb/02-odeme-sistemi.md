@@ -296,7 +296,7 @@ Not: Kısmi iadede sipariş `paid` kalır; `refunded` yalnız tüm aktif biletle
 | R10 | Kupon `maxUses` yarışı | Doğrulama checkout'ta (`coupons.ts:66`), artırma ödemeden sonra `after()`'da (`orders.ts:1233-1238`). | Aynı anda çok sayıda pending sipariş limiti aşabilir. |
 | R11 | Misafir → kayıtlı hesap | `findOrCreateGuestUser` e-postayla **kayıtlı** kullanıcıyı döndürür (`guest-user.ts:11-26`). | Herkes başka birinin e-postasıyla misafir alışveriş yapıp siparişi o hesaba yazdırabilir (ve displayName yalnız guest'te güncellenir). |
 | R12 | Init sonrası hata | Pending sipariş + SeatHold commit edildikten sonra iyzico init başarısızsa (`orders.ts:699`) sipariş session'sız `pending` kalır, koltuk 15 dk kilitli; `findReusablePendingCheckout` `paymentSessionId: {not:null}` filtrelediği için tekrar denemede yeni sipariş açılır. (PR #16 bunu düzeltiyor.) | Geçici koltuk kilidi / yetim pending. |
-| R13 | `assertProductionPaymentConfig` ölü kod | Hiçbir yerden çağrılmıyor (grep). | `ENABLE_MOCK_PAYMENTS=true` prod kontrolü fiilen yok (ama `isMockPaymentAllowed` prod'da zaten false). |
+| R13 | `assertProductionPaymentConfig` ölü kod — **2026-12-11 çözüldü (bkz. §11)** | Hiçbir yerden çağrılmıyordu; artık `assertCheckoutProviderReady` içinden, sipariş yazımından önce. | `ENABLE_MOCK_PAYMENTS=true` prod kontrolü fiilen yok (ama `isMockPaymentAllowed` prod'da zaten false). |
 | R14 | `Transaction.amount` = subtotal | `orders.ts:682`, `cart-checkout.ts:243` | Kuponlu siparişte Transaction tutarı tahsilattan büyük; raporlamada `Order.total` kullanın. |
 
 ---
@@ -420,6 +420,69 @@ Tüm işlemler `orders.refund` izni gerektirir ve `accounting_audit_logs`'a yaz�
 
 ### Testler
 `lib/payments/financial.integration.test.ts` (25 senaryo, gerçek PostgreSQL + sahte PSP; `npm run test:integration`), `lib/payments/providers/iyzico-refund.test.ts` (7 birim testi).
+
+## 11. Ücretli ödeme başlangıç korumaları ve pilot politikası (2026-12-11)
+
+Yeni ücretli ödeme (`createCheckout` / `createCartCheckout`, toplam > 0, ücretsiz etkinlik değil) şu sırayla,
+**sipariş, Transaction, SeatHold veya fatura profili yazılmadan önce** kontrol edilir. Ücretsiz etkinlik, harici
+bağlantı, mevcut biletler, transfer, QR girişi ve başlamış ödemelerin callback'i (`fulfillPaidOrder`) bu
+kontrollerden geçmez — sağlayıcıda başlamış/tahsil edilmiş ödemeyi reddetmek parası alınmış ama biletsiz müşteri yaratır.
+
+1. **Satış kilidi** — `lib/payments/sales-lock.ts` (`PAID_CHECKOUT_ENABLED=true` olmadan gerçek sağlayıcıyla ücretli ödeme yok; mock hariç).
+2. **Sağlayıcı yapılandırması (R13)** — `lib/payments/checkout-provider-guard.ts#assertCheckoutProviderReady`:
+   yeni ücretli ödemeyi yalnız **iyzico** başlatır; Tosla (pasif), PayTR ve Stripe (uygulanmamış) reddedilir; mock/free
+   yalnız production dışı (`assertProductionPaymentConfig` artık bağlı; `ENABLE_MOCK_PAYMENTS=true` veya
+   `PAYMENT_PROVIDER=mock` production'da red). Anahtar yoksa ya da production dışında sandbox adresi/`sandbox-` anahtarı
+   yoksa yazımdan önce red. `startPaymentCheckout` aynı kontrolü ikinci savunma hattı olarak yapar.
+3. **Organizatör/etkinlik hazırlığı** — `lib/services/paid-checkout-guard.ts` (`evaluatePaidEventReadiness`):
+   organizatör onaylı, askıda değil, işletme doğrulamalı; fatura/IBAN profili tam (`organizer-sales-readiness.ts`);
+   etkinlik yayında, silinmemiş, harici değil, bitmemiş; bilet türü aktif, satışa açık, ücretli, satış penceresi açık,
+   gerçek kalan kapasite (`min(capacity, quantity) − sold`) yeterli. Taze DB okuması.
+4. **Pilot politikası** — `lib/payments/paid-pilot-policy.ts` (pilot açıkken).
+
+Tekli ve sepet ödemesi **aynı** fonksiyonu çağırır: `assertPaidCheckoutAllowed` (3 + 4). Müşteriye yalnız genel Türkçe
+mesaj döner; ret gerekçeleri sunucu kaydındadır (`[paid-checkout]`), organizatör verisi sızdırılmaz.
+
+### 11.1 Pilot politikası (sunucu tarafı, fail-closed)
+
+Buton gizlemek yeterli değildir; kurallar backend'de uygulanır. Pilot **varsayılan olarak açıktır**.
+
+| Env (yalnız adlar) | Anlam |
+|---|---|
+| `PAID_PILOT_MODE` | Yalnız `off` pilotu kapatır (bilinçli tercih; o zaman yalnız 1–3 uygulanır). Tanımsız/başka değer = pilot açık. |
+| `PAID_PILOT_EVENT_IDS` | Virgüllü etkinlik id listesi. **Boş/tanımsız = hiçbir ücretli satış yok.** |
+| `PAID_PILOT_ORGANIZER_IDS` | İsteğe bağlı; doluysa organizatör listede olmalı. |
+| `PAID_PILOT_MAX_TICKETS_PER_ORDER` | Sipariş başına üst sınır; varsayılan 4 (geçersiz değer = 4). |
+
+Pilot kuralları (`evaluatePaidPilot`):
+- giriş yapmış kullanıcı zorunlu (misafir ödeme yok);
+- sağlayıcı yalnız iyzico (mock yalnız production dışı testte);
+- yalnız tekli etkinlik ödemesi — `/api/orders/cart-checkout` ile ücretli sepet (tek etkinlik olsa da) reddedilir;
+- kupon, yüzde indirim kampanyası ve BOGO yok;
+- yalnız genel giriş standart bilet: koltuk haritalı mekân / koltuk seçimi, kombine (`isComboTicketName`),
+  masa/loca paketi (`seatsPerUnit > 1` veya ad), davetiye/basın/personel/sponsor/backstage türleri reddedilir
+  (izinli `TicketTypeEnum`: general, early_bird, student, vip, custom);
+- toplam adet ≤ `PAID_PILOT_MAX_TICKETS_PER_ORDER`.
+
+Uygulama kapsamı (`paidPilotApplies`): pilot açıkken gerçek sağlayıcıyla her ücretli ödeme; mock ile yalnız
+`PAID_CHECKOUT_ENABLED=true` verilmişse (entegrasyon testi). Mock + kilit değişkeni tanımsız (yerel geliştirme) pilot dışıdır.
+
+Bilinen sınırlar: misafir reddi `resolveCheckoutUser` sonrası yapılır (misafir kullanıcı kaydı oluşabilir, sipariş oluşmaz);
+kapasite kontrolü bekleyen (pending) siparişleri saymaz — nihai kontrol ödeme tamamlanırken `fulfillPaidOrder`'dadır.
+
+### 11.2 Hata maskeleme ve callback
+
+- `lib/http/public-error.ts`: ödeme uçları ham `err.message` döndürmez. Bilinen alan hataları ve düz `Error` ile
+  fırlatılan Türkçe alan mesajları korunur; alt sınıf/iç görünümlü hatalar genel Türkçe mesaj + 500. PR #16'dan yalnız
+  maskeleme fikri alındı — yazma ve iyzico initialize **otomatik yeniden denenmez**.
+- `POST/GET /api/payments/callback/{paytr,stripe}` kontrollü **410** döner (doğrulama/DB yok). Tosla callback'i geçmiş
+  siparişler için aynen işlenir.
+
+Testler: `lib/payments/paid-pilot-policy.test.ts`, `lib/payments/checkout-provider-guard.test.ts`,
+`lib/services/paid-checkout-guard.test.ts`, `lib/http/public-error.test.ts`, `app/api/orders/checkout/route.test.ts`,
+`app/api/payments/callback/[provider]/route.test.ts`; gerçek PostgreSQL: `lib/services/paid-checkout-guards.integration.test.ts`.
+
+---
 
 ## Hızlı referans: "X nerede?"
 

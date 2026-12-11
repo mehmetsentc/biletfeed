@@ -13,6 +13,8 @@ import {
 } from '@/lib/payments/config';
 import { startPaymentCheckout } from '@/lib/payments/process';
 import { assertPaidCheckoutEnabled } from '@/lib/payments/sales-lock';
+import { assertPaidCheckoutAllowed } from '@/lib/services/paid-checkout-guard';
+import { assertCheckoutProviderReady } from '@/lib/payments/checkout-provider-guard';
 import { checkoutBasketKey } from '@/lib/payments/checkout-basket';
 import { createPaymentAccessToken } from '@/lib/payments/payment-access-token';
 // Muhasebe/pdfkit — checkout serverless bundle'ına girmesin (Vercel ENOENT)
@@ -654,6 +656,15 @@ export async function createCheckout(params: {
   if (isPaidCheckout) {
     // Satış kilidi: sipariş, koltuk tutma veya fatura profili yazılmadan önce.
     assertPaidCheckoutEnabled();
+    // Sağlayıcı yapılandırması (R13): yetim sipariş/koltuk tutma kalmasın.
+    assertCheckoutProviderReady();
+    // Organizatör/etkinlik/bilet hazırlığı + pilot politikası — sepetle aynı kural.
+    await assertPaidCheckoutAllowed({
+      kind: 'single',
+      authenticated: Boolean(params.firebaseUid) && user.firebaseUid === params.firebaseUid,
+      couponCode: appliedCouponCode ?? params.couponCode,
+      events: [{ eventId: event.id, lines }]
+    });
   }
   const billingSnapshot = await prepareCheckoutBilling({
     user,
