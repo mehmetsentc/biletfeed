@@ -428,4 +428,66 @@ suite('ödeme bekleyen sipariş rezervasyonları (gerçek PostgreSQL)', () => {
     expect(await admin.couponRedemption.count({ where: { couponId: k.id, status: 'confirmed' } })).toBe(1);
     expect(await counters(tt.id)).toMatchObject({ sold: 1, held: 0 });
   }, 30_000);
+
+  // ── R12: PSP oturumu olmayan bekleyen sipariş ────────────────────
+
+  it('R12: oturumsuz bekleyen siparişe otomatik yeni PSP oturumu açılmaz; süre dolunca iptal, rezervasyon bırakılır', async () => {
+    enablePaidCheckout();
+    const { __setReconciliationProviderResolverForTests, runPaymentReconciliation } = await import('@/lib/payments/reconciliation');
+    const { resolveIyzicoPaymentPageAccess } = await import('./payment-page');
+    const { createPaymentAccessToken } = await import('@/lib/payments/payment-access-token');
+    const tt = await ticketType(5);
+    const k = await coupon(2, 0);
+    const email = `${tag}-r12@example.test`;
+    // iyzico initialize hata verir (otomatik yeniden denenmez) → sipariş oturumsuz kalır
+    createCheckoutSession.mockImplementationOnce(async () => { throw new Error('ETIMEDOUT'); });
+    await expect(checkout(tt.id, { email, couponCode: k.code })).rejects.toThrow('ETIMEDOUT');
+    const orphan = await admin.order.findFirstOrThrow({
+      where: { attendeeEmail: email, items: { some: { ticketTypeId: tt.id } } }
+    });
+    expect(orphan).toMatchObject({ status: 'pending', paymentSessionId: null });
+    expect(await counters(tt.id)).toMatchObject({ held: 1 });
+    expect(await used(k.id)).toBe(1);
+
+    // Ödeme sayfası oturumsuz siparişi açmaz (yeni oturum üretmez)
+    const callsBefore = createCheckoutSession.mock.calls.length;
+    const page = await resolveIyzicoPaymentPageAccess({
+      orderId: orphan.id,
+      accessToken: createPaymentAccessToken(orphan.id)
+    });
+    expect(page.type).toBe('denied');
+
+    // Aynı alıcının yeni denemesi oturumsuz siparişi yeniden KULLANMAZ: yeni sipariş + kendi oturumu
+    const again = await checkout(tt.id, { email, couponCode: k.code });
+    expect(again.orderId).not.toBe(orphan.id);
+    expect(createCheckoutSession.mock.calls.length).toBe(callsBefore + 1);
+    const initInput = createCheckoutSession.mock.calls.at(-1) as unknown as [{ orderId: string }];
+    expect(initInput[0].orderId).toBe(again.orderId);
+    expect((await admin.order.findUniqueOrThrow({ where: { id: orphan.id } })).paymentSessionId).toBeNull();
+
+    // Mutabakat: sorgulanacak oturum yok → PSP sorgulanmaz, oturum açılmaz, sipariş iptal
+    const retrieved: string[] = [];
+    const provider: PaymentProvider = {
+      name: 'iyzico',
+      isConfigured: () => true,
+      createCheckoutSession: async () => { throw new Error('mutabakat oturum açmamalı'); },
+      verifyCallback: async () => { throw new Error('not used'); },
+      retrieveCheckoutStatus: async (o) => {
+        retrieved.push(o.id);
+        return { valid: true, orderId: o.id, providerPaymentId: '', status: 'failed' };
+      }
+    };
+    __setReconciliationProviderResolverForTests(() => provider);
+    await expire(orphan.id);
+    await runPaymentReconciliation();
+    expect(retrieved).not.toContain(orphan.id);
+    expect(createCheckoutSession.mock.calls.length).toBe(callsBefore + 1);
+    const after = await admin.order.findUniqueOrThrow({ where: { id: orphan.id } });
+    expect(after).toMatchObject({ status: 'cancelled', paymentSessionId: null });
+    expect((await admin.ticketHold.findFirstOrThrow({ where: { orderId: orphan.id } })).status).toBe('released');
+    expect((await admin.couponRedemption.findUniqueOrThrow({ where: { orderId: orphan.id } })).status).toBe('released');
+    // Yalnızca yeni siparişin rezervasyonu kaldı
+    expect(await counters(tt.id)).toMatchObject({ held: 1 });
+    expect(await used(k.id)).toBe(1);
+  }, 30_000);
 });
