@@ -7,15 +7,13 @@ import {
 import { startPaymentCheckout } from '@/lib/payments/process';
 import { assertPaidCheckoutEnabled } from '@/lib/payments/sales-lock';
 import { createPaymentAccessToken } from '@/lib/payments/payment-access-token';
-import {
-  upsertUserBillingProfile,
-  type UserBillingInput
-} from '@/lib/services/user-billing';
+import { type UserBillingInput } from '@/lib/services/user-billing';
 import type { PaymentProviderName } from '@/lib/payments/types';
 import {
   fulfillFreeOrder,
   loadCheckoutContext,
   pendingExpiresAt,
+  prepareCheckoutBilling,
   resolveCheckoutUser,
   type CheckoutLineItem,
   type CheckoutResult
@@ -153,14 +151,12 @@ export async function createCartCheckout(params: {
     assertPaidCheckoutEnabled();
   }
 
-  if (isPaidCheckout) {
-    if (!params.billing) {
-      throw new Error('Ücretli siparişler için fatura bilgileri zorunludur');
-    }
-    await upsertUserBillingProfile(user.id, params.billing);
-  } else if (params.billing) {
-    await upsertUserBillingProfile(user.id, params.billing);
-  }
+  const billingSnapshot = await prepareCheckoutBilling({
+    user,
+    firebaseUid: params.firebaseUid,
+    billing: params.billing,
+    isPaidCheckout
+  });
 
   const cartGroupId = randomUUID();
 
@@ -175,7 +171,8 @@ export async function createCartCheckout(params: {
         lines: p.lines,
         attendeeName,
         attendeeEmail,
-        attendeePhone
+        attendeePhone,
+        billingSnapshot
       });
       await prisma.order.update({
         where: { id: orderId },
@@ -232,6 +229,7 @@ export async function createCartCheckout(params: {
           attendeeName,
           attendeeEmail,
           attendeePhone,
+          billingSnapshot,
           items: {
             create: p.lines.map((line) => ({
               ticketTypeId: line.ticketTypeId,

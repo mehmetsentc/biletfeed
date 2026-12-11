@@ -25,7 +25,13 @@ import {
 } from '@/lib/services/coupons';
 import { notifyTicketPurchase } from '@/lib/services/notifications';
 import { findOrCreateGuestUser } from '@/lib/services/guest-user';
-import { upsertUserBillingProfile } from '@/lib/services/user-billing';
+import {
+  EMPTY_ORDER_BILLING_SNAPSHOT,
+  normalizeBillingInput,
+  sameOrderBillingSnapshot,
+  upsertUserBillingProfile,
+  type OrderBillingSnapshot
+} from '@/lib/services/user-billing';
 import {
   calculateOrderCommission,
   resolveOrganizerCommissionRate
@@ -88,6 +94,8 @@ async function findReusablePendingCheckout(params: {
   total: number;
   lines: CheckoutLineItem[];
   provider: PaymentProviderName;
+  /** Yalnız aynı fatura bilgisiyle açılmış bekleyen sipariş yeniden kullanılır. */
+  billingSnapshot: OrderBillingSnapshot;
 }): Promise<{ id: string } | null> {
   const wantedSeats = params.lines
     .flatMap((line) => line.seatUnitIds ?? [])
@@ -122,6 +130,9 @@ async function findReusablePendingCheckout(params: {
   });
 
   const match = existing.find((order) => {
+    // Farklı fatura bilgisi (veya snapshot'sız legacy sipariş) → yeni sipariş açılır;
+    // aksi halde bir alıcının faturası başka bir alıcının verisiyle kesilebilirdi.
+    if (!sameOrderBillingSnapshot(order.billingSnapshot, params.billingSnapshot)) return false;
     const held = order.seatHolds
       .map((hold) => hold.seatUnitId)
       .slice()
@@ -156,6 +167,36 @@ export async function resolveCheckoutUser(params: {
   }
 
   return findOrCreateGuestUser(params.attendeeName, params.attendeeEmail);
+}
+
+/**
+ * Checkout fatura bilgisi: doğrulanmış, normalize edilmiş sipariş snapshot'ı döner
+ * (sipariş oluşturan transaction içinde `orders.billing_snapshot`'a yazılır).
+ * Kullanıcı fatura profili yalnız oturumlu (misafir olmayan) kullanıcıda, formu
+ * önceden doldurma önerisi olarak güncellenir; misafir gölge kullanıcının profili
+ * yazılmaz. Fatura bilgisi girilmeyen siparişte boş bireysel snapshot yazılır;
+ * böylece snapshot'ı NULL olan sipariş yalnız legacy siparişlerdir.
+ */
+export async function prepareCheckoutBilling(params: {
+  user: { id: string; firebaseUid: string };
+  firebaseUid?: string;
+  billing?: UserBillingInput;
+  isPaidCheckout: boolean;
+}): Promise<OrderBillingSnapshot> {
+  if (params.isPaidCheckout && !params.billing) {
+    throw new Error('Ücretli siparişler için fatura bilgileri zorunludur');
+  }
+  if (!params.billing) return { ...EMPTY_ORDER_BILLING_SNAPSHOT };
+
+  const snapshot = normalizeBillingInput(params.billing);
+  const authenticated =
+    Boolean(params.firebaseUid) &&
+    params.user.firebaseUid === params.firebaseUid &&
+    !params.user.firebaseUid.startsWith('guest-');
+  if (authenticated) {
+    await upsertUserBillingProfile(params.user.id, snapshot);
+  }
+  return snapshot;
 }
 
 export type CheckoutLineItem = {
@@ -611,16 +652,17 @@ export async function createCheckout(params: {
   if (isPaidCheckout) {
     // Satış kilidi: sipariş, koltuk tutma veya fatura profili yazılmadan önce.
     assertPaidCheckoutEnabled();
-    if (!params.billing) {
-      throw new Error('Ücretli siparişler için fatura bilgileri zorunludur');
-    }
-    await upsertUserBillingProfile(user.id, params.billing);
-  } else if (params.billing) {
-    await upsertUserBillingProfile(user.id, params.billing);
   }
+  const billingSnapshot = await prepareCheckoutBilling({
+    user,
+    firebaseUid: params.firebaseUid,
+    billing: params.billing,
+    isPaidCheckout
+  });
 
   if (total <= 0 || event.isFree) {
     const orderId = await fulfillFreeOrder({
+      billingSnapshot,
       userId: user.id,
       eventId: event.id,
       organizerId: event.organizerId,
@@ -648,7 +690,8 @@ export async function createCheckout(params: {
     eventId: event.id,
     total,
     lines,
-    provider: providerName
+    provider: providerName,
+    billingSnapshot
   });
   if (reusable) {
     return {
@@ -685,6 +728,7 @@ export async function createCheckout(params: {
         attendeeName,
         attendeeEmail,
         attendeePhone,
+        billingSnapshot,
         items: {
           create: lines.map((line) => ({
             ticketTypeId: line.ticketTypeId,
@@ -765,6 +809,8 @@ export async function fulfillFreeOrder(params: {
   discount?: number;
   couponCode?: string;
   couponId?: string;
+  /** Sipariş fatura snapshot'ı; verilmezse boş bireysel snapshot yazılır. */
+  billingSnapshot?: OrderBillingSnapshot;
 }): Promise<string> {
   const subtotal = params.lines.reduce(
     (s, l) => s + l.unitPrice * l.quantity,
@@ -799,6 +845,7 @@ export async function fulfillFreeOrder(params: {
         attendeeName: params.attendeeName,
         attendeeEmail: params.attendeeEmail,
         attendeePhone: params.attendeePhone,
+        billingSnapshot: params.billingSnapshot ?? { ...EMPTY_ORDER_BILLING_SNAPSHOT },
         items: {
           create: params.lines.map((line) => ({
             ticketTypeId: line.ticketTypeId,
