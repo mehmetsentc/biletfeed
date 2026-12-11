@@ -18,7 +18,13 @@ import {
   loadSeriesSessionTargets,
   pickComboTicketForGate
 } from '@/lib/tickets/combo-sessions';
-import { Prisma, type EntryPolicy, type TicketTypeEnum } from '@prisma/client';
+import {
+  EVENT_CANCELLED_MESSAGE,
+  entryBlocked,
+  isEventEntryClosed,
+  resolveLostEntryClaim
+} from '@/lib/tickets/entry-gate';
+import { Prisma, type TicketTypeEnum } from '@prisma/client';
 import type { UserRole } from '@/types';
 
 /** Yetkisiz bilette gösterilen genel ret mesajı — başka organizatöre dair bilgi içermez. */
@@ -117,19 +123,36 @@ async function logCheckIn(params: {
   });
 }
 
-function isEventExpired(endDate: Date): boolean {
-  return endDate.getTime() < Date.now();
+/** Koşullu giriş yazımı işlem içinde kaybedildi: işlem geri alınır. */
+class EntryClaimLostError extends Error {
+  constructor() {
+    super('entry claim lost');
+    this.name = 'EntryClaimLostError';
+  }
 }
 
-function entryBlocked(
-  policy: EntryPolicy,
-  entryCount: number,
-  status: string
-): boolean {
-  if (policy === 'single') {
-    return status === 'USED' || entryCount > 0;
-  }
-  return false;
+/**
+ * Giriş yazımından ÖNCE, aynı işlem içinde kapı etkinliği satırını paylaşımlı
+ * kilitler (FOR SHARE) ve güncel durumunu döner. Etkinlik iptali
+ * (`UPDATE events SET status`) bu kilitle çakışır: iptal önce commit olduysa
+ * okutma güncel `cancelled` durumunu görür ve reddedilir; okutma önce
+ * kilitlediyse iptal okutmanın commit'ini bekler. Böylece iptal commit olduktan
+ * sonra hiçbir giriş yazılamaz. (Eşzamanlı okutmalar FOR SHARE ile birbirini
+ * engellemez.)
+ */
+async function lockGateEventStatus(
+  tx: Prisma.TransactionClient,
+  eventId: string
+): Promise<string | null> {
+  const rows = await tx.$queryRaw<Array<{ status: string }>>`
+    SELECT status::text AS status FROM events
+    WHERE id = ${eventId}::uuid AND deleted_at IS NULL
+    FOR SHARE`;
+  return rows[0]?.status ?? null;
+}
+
+function isEventExpired(endDate: Date): boolean {
+  return endDate.getTime() < Date.now();
 }
 
 export async function validateTicketInput(input: {
@@ -243,7 +266,8 @@ export async function validateTicketInput(input: {
           title: true,
           listingType: true,
           endDate: true,
-          entryPolicy: true
+          entryPolicy: true,
+          status: true
         }
       },
       ticketType: { select: { name: true, type: true } },
@@ -359,7 +383,7 @@ export async function validateTicketInput(input: {
       ? ticket.event
       : await prisma.event.findFirst({
           where: { id: checkInEventId, deletedAt: null },
-          select: { endDate: true, title: true }
+          select: { endDate: true, title: true, status: true }
         });
   if (!gateEvent) {
     return { status: 'INVALID', message: 'Kapı etkinliği bulunamadı', ticket: summary };
@@ -391,6 +415,26 @@ export async function validateTicketInput(input: {
     return { status: 'CANCELLED', message: 'Bilet iptal edilmiş', ticket: summary };
   }
 
+  const rejectEventCancelled = async (): Promise<TicketValidationResult> => {
+    await logCheckIn({
+      ticketId: ticket.id,
+      eventId: checkInEventId,
+      checkedBy: input.scannerUid,
+      result: 'CANCELLED',
+      device: input.device,
+      ipAddress: input.ipAddress,
+      scannerId: input.scannerId
+    });
+    return { status: 'CANCELLED', message: EVENT_CANCELLED_MESSAGE, ticket: summary };
+  };
+
+  // İptal edilmiş etkinlik / okutulan seans: mevcut bilet sahipleri dahil kimse
+  // girmez (yalnız kontrol modunda da). Yazım yolları aşağıda kilit altında
+  // yeniden doğrular.
+  if (isEventEntryClosed(gateEvent.status)) {
+    return rejectEventCancelled();
+  }
+
   if (isEventExpired(gateEvent.endDate) && policy !== 'unlimited') {
     await logCheckIn({
       ticketId: ticket.id,
@@ -403,6 +447,44 @@ export async function validateTicketInput(input: {
     });
     return { status: 'EXPIRED', message: 'Etkinlik süresi dolmuş', ticket: summary };
   }
+
+  /** Koşullu yazım kaybedildi: taze durumla tutarlı tek sonuç döner. */
+  const rejectLostClaim = async (): Promise<TicketValidationResult> => {
+    const fresh = await prisma.purchasedTicket.findFirst({
+      where: { id: ticket.id },
+      select: { status: true, entryCount: true, scannedAt: true, deletedAt: true }
+    });
+    const outcome = resolveLostEntryClaim(fresh, policy);
+    if (outcome === 'INVALID') {
+      return { status: 'INVALID', message: 'Bilet doğrulanamadı', ticket: summary };
+    }
+    await logCheckIn({
+      ticketId: ticket.id,
+      eventId: checkInEventId,
+      checkedBy: input.scannerUid,
+      result: outcome,
+      device: input.device,
+      ipAddress: input.ipAddress,
+      scannerId: input.scannerId
+    });
+    const message =
+      outcome === 'REFUNDED'
+        ? 'Bilet iade edilmiş'
+        : outcome === 'CANCELLED'
+          ? 'Bilet iptal edilmiş'
+          : useDayScopedCombo
+            ? 'Bu kombine bilet bu gün için zaten kullanılmış'
+            : 'Bilet daha önce kullanılmış';
+    return {
+      status: outcome,
+      message,
+      ticket: {
+        ...summary,
+        entryCount: fresh?.entryCount ?? summary.entryCount,
+        scannedAt: fresh?.scannedAt?.toISOString() ?? summary.scannedAt
+      }
+    };
+  };
 
   const dayAlreadyUsed = useDayScopedCombo
     ? Boolean(
@@ -449,16 +531,30 @@ export async function validateTicketInput(input: {
   if (useDayScopedCombo) {
     try {
       const claimed = await prisma.$transaction(async (tx) => {
-        // Token okutmadan sonra değiştiyse (ör. eşzamanlı aktarım) giriş verilmez.
+        // Okutulan seans kilit altında yeniden okunur: iptal commit olduysa giriş yok.
+        const gateStatus = await lockGateEventStatus(tx, checkInEventId);
+        if (gateStatus === null) return { gateMissing: true as const };
+        if (isEventEntryClosed(gateStatus)) return { eventCancelled: true as const };
+
+        // Koşullu atomik sahiplenme: yalnız VALID ve silinmemiş bilet. Token
+        // okutmadan sonra değiştiyse (eşzamanlı aktarım) ya da bilet iade/iptal
+        // edildiyse giriş verilmez; REFUNDED → USED üzerine yazma olmaz. Bu
+        // UPDATE satırı kilitler: eşzamanlı iade sahiplenmesi (status VALID →
+        // REFUNDED) bu işlem bitene kadar bekler ve sonra koşulu yeniden dener.
         const touched = await tx.purchasedTicket.updateMany({
-          where: { id: ticket.id, validationToken: ticket.validationToken },
+          where: {
+            id: ticket.id,
+            deletedAt: null,
+            status: 'VALID',
+            validationToken: ticket.validationToken
+          },
           data: {
             scannedAt: ticket.scannedAt ?? now,
             scannedBy: input.scannerUid
           }
         });
         if (touched.count !== 1) {
-          return { duplicate: false as const, stale: true as const, nextEntryCount: ticket.entryCount };
+          return { stale: true as const };
         }
 
         const existingDay = await tx.ticketCheckIn.findFirst({
@@ -494,13 +590,15 @@ export async function validateTicketInput(input: {
           validCheckInEventIds: validDays.map((row) => row.eventId)
         });
 
-        await tx.purchasedTicket.update({
-          where: { id: ticket.id },
+        const counted = await tx.purchasedTicket.updateMany({
+          where: { id: ticket.id, deletedAt: null, status: 'VALID' },
           data: {
             entryCount: { increment: 1 },
             ...(allDaysUsed ? { status: 'USED' } : {})
           }
         });
+        // Satır yukarıda kilitlendi; yine de koşul tutmazsa tüm giriş geri alınır.
+        if (counted.count !== 1) throw new EntryClaimLostError();
 
         return {
           duplicate: false as const,
@@ -509,8 +607,14 @@ export async function validateTicketInput(input: {
         };
       });
 
+      if ('gateMissing' in claimed) {
+        return { status: 'INVALID', message: 'Kapı etkinliği bulunamadı', ticket: summary };
+      }
+      if ('eventCancelled' in claimed) {
+        return rejectEventCancelled();
+      }
       if ('stale' in claimed) {
-        return { status: 'INVALID', message: 'Bilet doğrulanamadı', ticket: summary };
+        return rejectLostClaim();
       }
 
       if (claimed.duplicate) {
@@ -538,6 +642,9 @@ export async function validateTicketInput(input: {
         message: entryLabel
       };
     } catch (err) {
+      if (err instanceof EntryClaimLostError) {
+        return rejectLostClaim();
+      }
       if (
         err instanceof Prisma.PrismaClientKnownRequestError &&
         err.code === 'P2002'
@@ -554,50 +661,40 @@ export async function validateTicketInput(input: {
 
   const markAsUsed = policy === 'single';
 
-  const claimed = await prisma.purchasedTicket.updateMany({
-    where: {
-      id: ticket.id,
-      deletedAt: null,
-      status: 'VALID',
-      // Doğrulanan token hâlâ geçerli olmalı: okutma ile aktarım aynı anda
-      // gelirse aktarım token'ı yenilediği için okutma başarısız olur.
-      validationToken: ticket.validationToken,
-      ...(markAsUsed ? { entryCount: 0 } : {})
-    },
-    data: {
-      entryCount: { increment: 1 },
-      scannedAt: ticket.scannedAt ?? now,
-      scannedBy: input.scannerUid,
-      ...(markAsUsed ? { status: 'USED' } : {})
-    }
+  const claim = await prisma.$transaction(async (tx) => {
+    // Etkinlik kilit altında yeniden okunur: iptal commit olduysa giriş yok.
+    const gateStatus = await lockGateEventStatus(tx, checkInEventId);
+    if (gateStatus === null) return 'gate_missing' as const;
+    if (isEventEntryClosed(gateStatus)) return 'event_cancelled' as const;
+
+    const claimed = await tx.purchasedTicket.updateMany({
+      where: {
+        id: ticket.id,
+        deletedAt: null,
+        status: 'VALID',
+        // Doğrulanan token hâlâ geçerli olmalı: okutma ile aktarım aynı anda
+        // gelirse aktarım token'ı yenilediği için okutma başarısız olur.
+        validationToken: ticket.validationToken,
+        ...(markAsUsed ? { entryCount: 0 } : {})
+      },
+      data: {
+        entryCount: { increment: 1 },
+        scannedAt: ticket.scannedAt ?? now,
+        scannedBy: input.scannerUid,
+        ...(markAsUsed ? { status: 'USED' } : {})
+      }
+    });
+    return claimed.count === 1 ? ('claimed' as const) : ('lost' as const);
   });
 
-  if (claimed.count === 0) {
-    const fresh = await prisma.purchasedTicket.findFirst({
-      where: { id: ticket.id },
-      select: { status: true, entryCount: true, scannedAt: true }
-    });
-    if (fresh && entryBlocked(policy, fresh.entryCount, fresh.status)) {
-      await logCheckIn({
-        ticketId: ticket.id,
-        eventId: checkInEventId,
-        checkedBy: input.scannerUid,
-        result: 'USED',
-        device: input.device,
-        ipAddress: input.ipAddress,
-        scannerId: input.scannerId
-      });
-      return {
-        status: 'USED',
-        message: 'Bilet daha önce kullanılmış',
-        ticket: {
-          ...summary,
-          entryCount: fresh.entryCount,
-          scannedAt: fresh.scannedAt?.toISOString() ?? summary.scannedAt
-        }
-      };
-    }
-    return { status: 'INVALID', message: 'Bilet doğrulanamadı', ticket: summary };
+  if (claim === 'gate_missing') {
+    return { status: 'INVALID', message: 'Kapı etkinliği bulunamadı', ticket: summary };
+  }
+  if (claim === 'event_cancelled') {
+    return rejectEventCancelled();
+  }
+  if (claim === 'lost') {
+    return rejectLostClaim();
   }
 
   const nextEntryCount = ticket.entryCount + 1;
