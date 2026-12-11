@@ -6,7 +6,7 @@ import { getServerTranslations } from '@/lib/i18n/server';
 import { IframeBreaker } from '@/components/payments/iframe-breaker';
 
 interface Props {
-  searchParams: Promise<{ order?: string }>;
+  searchParams: Promise<{ order?: string; durum?: string }>;
 }
 
 export async function generateMetadata() {
@@ -20,7 +20,9 @@ export async function generateMetadata() {
 
 export default async function PaymentFailurePage({ searchParams }: Props) {
   const { t } = await getServerTranslations();
-  const { order: orderId } = await searchParams;
+  const { order: orderId, durum } = await searchParams;
+  // GÖREV 02: PSP tahsil etti ama bilet oluşturulamadı → kullanıcı tekrar ödemesin
+  const paymentReceived = durum === 'inceleme';
 
   return (
     <div className="container mx-auto flex min-h-[60vh] max-w-lg flex-col items-center justify-center px-4 py-20 text-center">
@@ -29,7 +31,9 @@ export default async function PaymentFailurePage({ searchParams }: Props) {
         <XCircle className="size-10 text-destructive" />
       </div>
       <h1 className="mt-6 text-2xl font-bold">{t.purchase.failTitle}</h1>
-      <p className="mt-2 text-muted-foreground">{t.purchase.failBody}</p>
+      <p className="mt-2 text-muted-foreground">
+        {paymentReceived ? t.purchase.paymentReceivedNeedsReview : t.purchase.failBody}
+      </p>
       {orderId && (
         <p className="mt-2 text-xs text-muted-foreground">
           {orderId.slice(0, 8)}…

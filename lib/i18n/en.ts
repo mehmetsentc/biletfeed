@@ -328,6 +328,8 @@ export const en: TranslationKeys = {
     viewMyTickets: 'View My Tickets',
     moreEvents: 'More Events',
     failTitle: 'Payment Incomplete',
+    paymentReceivedNeedsReview:
+      'Your payment was received but your ticket could not be issued automatically. Our team is reviewing it and will contact you about your ticket or refund. Please do not pay again.',
     failBody: 'The transaction was cancelled or payment failed. Please try again.',
     backToEvents: 'Back to Events',
     getHelp: 'Get Help',

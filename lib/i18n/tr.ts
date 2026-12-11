@@ -329,6 +329,8 @@ export const tr = {
     viewMyTickets: 'Biletlerimi Gör',
     moreEvents: 'Daha Fazla Etkinlik',
     failTitle: 'Ödeme Tamamlanamadı',
+    paymentReceivedNeedsReview:
+      'Ödemeniz alındı ancak biletiniz otomatik oluşturulamadı. Kayıt ekibimizin incelemesine düştü; biletiniz ya da iadeniz için sizinle iletişime geçeceğiz. Lütfen tekrar ödeme yapmayın.',
     failBody: 'İşlem iptal edildi veya ödeme alınamadı. Lütfen tekrar deneyin.',
     backToEvents: 'Etkinliklere Dön',
     getHelp: 'Yardım Al',

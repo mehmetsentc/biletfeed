@@ -3,11 +3,8 @@ import type { PaymentProviderName } from '@/lib/payments/types';
 import { getAppBaseUrl, isMockPaymentAllowed } from '@/lib/payments/config';
 import { logPaymentAudit } from '@/lib/payments/payment-audit';
 import { verifyPaymentCallback } from '@/lib/payments/process';
-import { verifyOrderPaymentAmount } from '@/lib/payments/verify-order-payment';
-import {
-  failPendingOrder,
-  fulfillPaidOrder
-} from '@/lib/services/orders';
+import { handleVerifiedPayment } from '@/lib/payments/captures';
+import { failPendingOrder } from '@/lib/services/orders';
 
 /** Browser POST + 302 — Tosla / İyzico Checkout Form */
 const BROWSER_REDIRECT_PROVIDERS: PaymentProviderName[] = ['tosla', 'iyzico'];
@@ -22,6 +19,15 @@ function redirectResponse(provider: PaymentProviderName, orderId: string, succes
     ? `${base}/odeme/basarili?order=${orderId}`
     : `${base}/odeme/basarisiz?order=${orderId}`;
   return NextResponse.redirect(url, { status: 302 });
+}
+
+/** Para alındı ama bilet oluşturulamadı — kullanıcı tekrar ödemesin */
+function receivedNeedsReviewRedirect(orderId: string) {
+  const base = getAppBaseUrl();
+  return NextResponse.redirect(
+    `${base}/odeme/basarisiz?order=${orderId}&durum=inceleme`,
+    { status: 302 }
+  );
 }
 
 function errorRedirect(provider: PaymentProviderName) {
@@ -93,31 +99,36 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     });
 
     if (verified.status === 'paid') {
-      const amountCheck = await verifyOrderPaymentAmount({
-        orderId: verified.orderId,
-        amount: verified.amount,
-        currency: verified.currency,
-        provider
-      });
-      if (!amountCheck.ok) {
-        if (isBrowserRedirectProvider(provider)) return redirectResponse(provider, verified.orderId, false);
-        return NextResponse.json({ error: amountCheck.reason }, { status: 400 });
+      // GÖREV 02: tahsilat bilet oluşturmadan önce kalıcı kaydedilir; bilet
+      // oluşturulamazsa ödeme refund_required / manual_review kuyruğuna düşer.
+      const result = await handleVerifiedPayment({ provider, verified });
+
+      if (result.outcome === 'fulfilled') {
+        if (isBrowserRedirectProvider(provider)) return redirectResponse(provider, result.orderId, true);
+        return NextResponse.json({
+          success: true,
+          orderId: result.orderId,
+          ticketCount: result.ticketCount,
+          alreadyFulfilled: result.alreadyFulfilled
+        });
       }
 
-      const result = await fulfillPaidOrder({
-        orderId: verified.orderId,
+      logPaymentAudit('callback_failed', {
         provider,
-        providerPaymentId: verified.providerPaymentId
+        orderId: result.orderId,
+        reason: `capture_${result.outcome}:${result.reason}`
       });
-
-      logPaymentAudit('callback_fulfilled', {
-        provider,
-        orderId: verified.orderId,
-        ticketCount: result.ticketCount
-      });
-
-      if (isBrowserRedirectProvider(provider)) return redirectResponse(provider, result.orderId, true);
-      return NextResponse.json({ success: true, ...result });
+      if (isBrowserRedirectProvider(provider)) {
+        // retry_later: tahsilat kayıtlı, cron yeniden deneyecek — kullanıcıya
+        // yine "ödeme alındı, inceleniyor" gösterilir (tekrar ödeme yapmasın).
+        return receivedNeedsReviewRedirect(result.orderId);
+      }
+      // Sunucu-sunucu bildirimlerinde retry_later için 5xx: PSP yeniden denerse
+      // aynı tahsilat satırı üzerinden idempotent işlenir.
+      return NextResponse.json(
+        { success: false, outcome: result.outcome },
+        { status: result.outcome === 'retry_later' ? 503 : 200 }
+      );
     }
 
     await failPendingOrder({

@@ -74,6 +74,29 @@
 - Favicon seti yeniden üretildi (hareketli "B" bilet, geometri aynı, #D9F61A + siyah zemin): `favicon.png`, `favicon-192.png`, `app/icon.png`, `app/apple-icon.png`, `app/favicon.ico`; `brandAssetsVersion` 23. Üretim betiği `scripts/brand/generate-favicons.py`. Kopya `* 2.png/ico` dosyaları silindi.
 - `lib/config/design-tokens.test.ts`: theme.css ↔ TS senkronu ve WCAG AA kontrast testleri (18 test).
 - `docs/DESIGN_SYSTEM.md` v3 olarak yeniden yazıldı.
+## 2026-12-07 — GÖREV 02, dal `claude/gorev-02-finansal-butunluk` (production'a ALINMADI)
+
+### Veritabanı (additive migration, production'da çalıştırılmadı)
+- `payment_captures` (tahsilat defteri; `(provider, provider_payment_id)` tekil) ve `payment_refunds` (iade defteri) tabloları, `PaymentCaptureStatus` / `PaymentRefundStatus` enum'ları. Mevcut tablo/kolon değişmez.
+
+### Ödeme
+- Callback: doğrulanmış her tahsilat önce kaydedilir; bilet üretimi başarısızsa ödeme kaybolmaz (`refund_required`, `manual_review` veya geçici hatada `retry_later` + PSP tekrarı).
+- İptal edilmiş sipariş tahsil edilirse ve kullanıcının aynı etkinlikte başka ödenmiş siparişi varsa artık o siparişe yönlendirilip yutulmaz; stok varsa biletlenir, `possible_duplicate_purchase` işaretlenir (meşru çoklu alım engellenmez).
+- Aynı siparişe farklı ödeme kimliğiyle ikinci tahsilat ve tutar uyuşmazlığı `manual_review`.
+- İade defteri: tekil kayıt, tutar ve tavan kontrolü (önceki kısmi/tam iadeler dahil), sipariş kilidi yalnızca kayıt aşamasında (PSP çağrısında kilit yok), zaman aşımı/çözümlenemeyen yanıt `unknown` → yeniden gönderilmez, admin PSP panelinden doğrulayıp işler.
+- iyzico iade: v1 çok kalemli ödemede istek gönderilmez (önceden ilk kalemi iade ediyordu); `IYZICO_REFUND_API=v2` seçeneği (sandbox doğrulaması bekliyor).
+- Mutabakat cron'u (`/api/cron/expire-orders`): süresi dolan bekleyen siparişi iptal etmeden önce PSP'ye sorar (ödenmişse biletler), `captured` tahsilatları yeniden dener, takılı iadeleri `unknown` yapar. Otomatik iade PASİF.
+- Ödeme başarısız sayfası: "ödemeniz alındı, bilet oluşturulamadı, tekrar ödeme yapmayın" durumu (4 dil).
+
+### Admin
+- İade işlemleri sayfasına finansal inceleme kuyruğu (özet sayılar, biletsiz tahsilatlar, açık/belirsiz iadeler, son iadeler); `orders.refund` izni, kişisel veri yok, tüm işlemler audit log'da.
+
+### Test
+- 25 finansal entegrasyon senaryosu (gerçek PostgreSQL, sahte PSP) + 7 iyzico iade birim testi.
+
+## 2026-12-07 — GÖREV 01.3, production release
+- `main` = `83f6044`, deployment `dpl_DsJFRuDgxmx2PvQ8Hnap7Z4NiPsE`. Rollback hedefi `dpl_8JLwdRHpQseHy1Dxt3MJZkRYD3Qu` (af01792).
+- **Feed görüntülenme sayım yöntemi değişikliği: 2026-12-07 ~23:36 UTC.** Bu tarihten itibaren sekme başına sayım; öncesiyle karşılaştırılmaz.
 
 ## 2026-12-07 — GÖREV 01.2, dal `claude/dazzling-gates-ob9pb1` (production'a ALINMADI)
 
