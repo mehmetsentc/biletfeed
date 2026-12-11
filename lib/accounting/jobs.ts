@@ -448,9 +448,15 @@ async function runRefund(ctx: Ctx): Promise<void> {
   }
 
   // Satış muhasebesi bitmeden iade faturası kesilmez
-  const saleJob = await prisma.accountingJob.findUnique({ where: { dedupeKey: saleJobKey(refund.orderId) } });
+  let saleJob = await prisma.accountingJob.findUnique({ where: { dedupeKey: saleJobKey(refund.orderId) } });
   if (saleJob && saleJob.status !== 'succeeded' && saleJob.status !== 'manual_review') {
-    throw new DeferError('sale_accounting_pending');
+    // Vadesi gelmiş satış işi önce çalıştırılır (ör. EFT tamamlandığında satış
+    // muhasebesi hâlâ kuyruktaysa); bitmezse iade işi ertelenir.
+    await runAccountingJob(saleJob.id);
+    saleJob = await prisma.accountingJob.findUnique({ where: { id: saleJob.id } });
+    if (saleJob && saleJob.status !== 'succeeded' && saleJob.status !== 'manual_review') {
+      throw new DeferError('sale_accounting_pending');
+    }
   }
 
   const fullyRefunded = refund.order.status === 'refunded';
@@ -508,6 +514,20 @@ async function runRefund(ctx: Ctx): Promise<void> {
   });
   await dbStep(ctx, 'reconciliationRefund', async () => {
     await markReconciliationRefunded(refund.orderId);
+  });
+  // Tam iade ters kaydının denetim izi (önceki processOrderRefundAccounting ile aynı eylem; iş başına bir kez)
+  await dbStep(ctx, 'refundAudit', async () => {
+    await logAccountingAudit({
+      action: 'refund.processed',
+      entityType: 'order',
+      entityId: refund.orderId,
+      after: {
+        refundId: refund.id,
+        creditNoteId: creditId,
+        cancelledInvoiceId: originalId,
+        accountingJobId: job.id
+      }
+    });
   });
 }
 
