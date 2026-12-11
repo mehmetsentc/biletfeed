@@ -13,7 +13,9 @@ describe('financial-flags', () => {
       autoRefund: false,
       refundV2: false,
       multiItemRefund: false,
-      signatureMode: 'log'
+      signatureMode: 'log',
+      reconCronMode: 'off',
+      reconRepair: false
     });
   });
 
@@ -28,5 +30,16 @@ describe('financial-flags', () => {
   it('Refund V2 yalnızca sandbox doğrulama bayrağıyla açılır', () => {
     expect(isIyzicoRefundV2Enabled(E({ IYZICO_REFUND_API: 'v2' }))).toBe(false);
     expect(isIyzicoRefundV2Enabled(E({ IYZICO_REFUND_API: 'v2', IYZICO_REFUND_V2_VERIFIED: 'true' }))).toBe(true);
+  });
+});
+
+describe('reconciliationCronMode (FAZ 7.1)', () => {
+  it('varsayılan ve bilinmeyen değer: off (sağlayıcı çağrısı yok)', async () => {
+    const { reconciliationCronMode } = await import('./financial-flags');
+    const env = (v?: string) => ({ RECON_CRON_MODE: v }) as unknown as NodeJS.ProcessEnv;
+    expect(reconciliationCronMode(env())).toBe('off');
+    expect(reconciliationCronMode(env('evet'))).toBe('off');
+    expect(reconciliationCronMode(env(' DRY_RUN '))).toBe('dry_run');
+    expect(reconciliationCronMode(env('reconciliation'))).toBe('reconciliation');
   });
 });
