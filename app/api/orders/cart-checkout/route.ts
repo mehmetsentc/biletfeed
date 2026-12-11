@@ -4,6 +4,7 @@ import { isSameOriginRequest } from '@/lib/auth/csrf';
 import { verifySessionCookie } from '@/lib/auth/session';
 import { createCartCheckout } from '@/lib/services/cart-checkout';
 import { rateLimitOrNullAsync } from '@/lib/security/rate-limit';
+import { isMaskedError, logServerError, publicApiErrorMessage } from '@/lib/http/public-error';
 import { checkoutAttendeeSchema } from '@/lib/validation/checkout-attendee';
 import { checkoutBillingSchema } from '@/lib/validation/checkout-billing';
 
@@ -35,7 +36,10 @@ export async function POST(request: NextRequest) {
     }
 
     const session = await verifySessionCookie();
-    const json = await request.json();
+    const json = await request.json().catch(() => undefined);
+    if (json === undefined) {
+      return NextResponse.json({ error: 'Geçersiz istek gövdesi' }, { status: 400 });
+    }
     const parsed = bodySchema.safeParse(json);
     if (!parsed.success) {
       const first = parsed.error.issues[0];
@@ -65,9 +69,11 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ success: true, ...result });
   } catch (err) {
-    const message =
-      err instanceof Error ? err.message : 'Sepet ödemesi oluşturulamadı';
-    console.error('[cart-checkout] error:', message, err);
-    return NextResponse.json({ error: message }, { status: 400 });
+    // Ham hata müşteriye dönmez (bkz. lib/http/public-error.ts).
+    logServerError('cart-checkout', err);
+    return NextResponse.json(
+      { error: publicApiErrorMessage(err) },
+      { status: isMaskedError(err) ? 500 : 400 }
+    );
   }
 }

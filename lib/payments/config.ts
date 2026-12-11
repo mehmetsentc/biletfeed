@@ -44,15 +44,23 @@ export function isMockPaymentAllowed(): boolean {
   return getPaymentProviderName() === 'mock';
 }
 
-/** Production deploy öncesi mock ödeme bayrağını reddeder */
-export function assertProductionPaymentConfig(): void {
-  if (
-    process.env.NODE_ENV === 'production' &&
-    process.env.ENABLE_MOCK_PAYMENTS === 'true'
-  ) {
-    throw new Error(
-      'ENABLE_MOCK_PAYMENTS production ortamında kullanılamaz'
-    );
+/**
+ * Production benzeri ortamda (NODE_ENV=production — Preview dahil — veya
+ * VERCEL_ENV=production) mock ödeme bayrağını ve mock/free sağlayıcıyı reddeder.
+ * Ücretli ödeme başlangıcında `assertCheckoutProviderReady` içinden çağrılır.
+ */
+export function assertProductionPaymentConfig(
+  env: Record<string, string | undefined> = process.env
+): void {
+  const productionLike =
+    env.NODE_ENV === 'production' || env.VERCEL_ENV?.trim() === 'production';
+  if (!productionLike) return;
+  if (env.ENABLE_MOCK_PAYMENTS === 'true') {
+    throw new Error('ENABLE_MOCK_PAYMENTS production ortamında kullanılamaz');
+  }
+  const raw = env.PAYMENT_PROVIDER?.trim().toLowerCase();
+  if (raw === 'mock' || raw === 'free') {
+    throw new Error(`PAYMENT_PROVIDER=${raw} production ortamında kullanılamaz`);
   }
 }
 

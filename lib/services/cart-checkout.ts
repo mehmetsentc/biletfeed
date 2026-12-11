@@ -6,6 +6,8 @@ import {
 } from '@/lib/payments/config';
 import { startPaymentCheckout } from '@/lib/payments/process';
 import { assertPaidCheckoutEnabled } from '@/lib/payments/sales-lock';
+import { assertPaidCheckoutAllowed } from '@/lib/services/paid-checkout-guard';
+import { assertCheckoutProviderReady } from '@/lib/payments/checkout-provider-guard';
 import { createPaymentAccessToken } from '@/lib/payments/payment-access-token';
 import {
   upsertUserBillingProfile,
@@ -151,6 +153,17 @@ export async function createCartCheckout(params: {
   // Satış kilidi: ücretli sepet sipariş veya koltuk tutma yazılmadan reddedilir.
   if (isPaidCheckout && grandTotal > 0) {
     assertPaidCheckoutEnabled();
+    // Sağlayıcı yapılandırması (R13): yazımdan önce.
+    assertCheckoutProviderReady();
+    // Tekli ödemeyle aynı kural (hazırlık + pilot); hazırlık yalnız ücretli
+    // etkinlik satırlarına uygulanır. Pilot açıkken ücretli sepet reddedilir.
+    await assertPaidCheckoutAllowed({
+      kind: 'cart',
+      authenticated: Boolean(params.firebaseUid) && user.firebaseUid === params.firebaseUid,
+      events: prepared
+        .filter((p) => p.subtotal > 0 && !p.event.isFree)
+        .map((p) => ({ eventId: p.event.id, lines: p.lines }))
+    });
   }
 
   if (isPaidCheckout) {
